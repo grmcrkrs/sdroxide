@@ -992,7 +992,7 @@ impl IcomNetSource {
                 // ring ever runs dry, hold again until it re-fills rather than
                 // drip-feeding the underrun. The cost is a fixed 150 ms of
                 // latency, which is what wfview ships as its default anyway.
-                const PRIME: usize = 9_600; // 200 ms at 48 kHz
+                const PRIME: usize = 18_432; // 384 ms at 48 kHz — deep enough to ride out the G7250 sender's smaller loss waves
                 if !self.audio_primed {
                     if self.audio.slots() >= PRIME {
                         self.audio_primed = true;
@@ -1009,7 +1009,7 @@ impl IcomNetSource {
                 // and flood the downstream ring.
                 // A dry ring mid-buffer ends the buffer short without
                 // re-arming the prime — a lone late packet then costs a hole
-                // its own size, not 200 ms of re-buffering. Only if the ring
+                // its own size, not hundreds of milliseconds of re-buffering. Only if the ring
                 // stays dry for a sustained stretch (the stream has actually
                 // collapsed, not jittered) do we re-arm, so playback resumes
                 // behind a full cushion instead of alternating holes.
