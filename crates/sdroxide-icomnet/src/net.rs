@@ -411,6 +411,8 @@ impl SessionThread {
         let mut audio_inner: u16 = 0;
         let mut radios: Vec<RadioCap> = Vec::new();
         let mut chosen: Option<RadioCap> = None;
+        let mut last_stream_request: Option<Instant> = None;
+        let mut stream_request_retries: u8 = 0;
         let mut info: Option<SessionInfo> = None;
 
         let started = Instant::now();
@@ -525,6 +527,7 @@ impl SessionThread {
                             &mut token,
                             &mut radios,
                             &mut chosen,
+                            &mut last_stream_request,
                             civ_port,
                             audio_port,
                             codec,
@@ -597,12 +600,42 @@ impl SessionThread {
                 }
             }
 
+            // A stream request can be dropped without a refusal while the radio
+            // is still publishing its connection-info announcement. Repeat it
+            // while this phase is open; the request itself is idempotent.
+            if phase == Phase::Opening
+                && last_stream_request.is_some_and(|t| {
+                    t.elapsed() >= Duration::from_millis(timing::STREAM_REQUEST_RETRY_MS)
+                })
+            {
+                if let Some(radio) = chosen.clone() {
+                    let (a, b) = control.ids();
+                    let p = self.build_stream_request(
+                        &radio,
+                        &mut auth_seq,
+                        token_request,
+                        token,
+                        civ_port,
+                        audio_port,
+                        codec,
+                        a,
+                        b,
+                    );
+                    control.send_tracked(p);
+                    last_stream_request = Some(Instant::now());
+                    stream_request_retries = stream_request_retries.saturating_add(1);
+                    if stream_request_retries == 1 {
+                        self.trace.note("no stream status yet; repeating the stream request");
+                    }
+                }
+            }
+
             // --- CI-V stream --------------------------------------------------
             if let Some(c) = civ.as_mut() {
                 loop {
                     match c.poll(&mut buf) {
                         Event::Idle => break,
-                        Event::Ready => {
+                        Event::IAmHere | Event::Ready => {
                             // The radio stays silent until asked to open.
                             let (a, b) = c.ids();
                             let p = proto::open_close(true, next_seq(&mut civ_inner), a, b);
@@ -649,6 +682,16 @@ impl SessionThread {
                     && now.duration_since(last_civ_data) > Duration::from_secs(2)
                 {
                     next_civ_open = now + Duration::from_millis(500);
+                    // wfview-compatible servers may answer neither "are you
+                    // there" nor "ready" on the CI-V socket. wfview's watchdog
+                    // still sends the open request after two seconds, and the
+                    // radio accepts it; commands queued meanwhile have to go
+                    // with it rather than wait forever for a handshake that is
+                    // not coming.
+                    if !civ_ready {
+                        civ_ready = true;
+                        civ_preamble = std::mem::take(&mut civ_pending);
+                    }
                     let (a, b) = c.ids();
                     let p = proto::open_close(true, next_seq(&mut civ_inner), a, b);
                     c.send_tracked(p);
@@ -791,6 +834,7 @@ impl SessionThread {
         token: &mut u32,
         radios: &mut Vec<RadioCap>,
         chosen: &mut Option<RadioCap>,
+        last_stream_request: &mut Option<Instant>,
         civ_port: u16,
         audio_port: u16,
         codec: AudioCodec,
@@ -834,6 +878,7 @@ impl SessionThread {
                             b,
                         );
                         control.send_tracked(p);
+                        *last_stream_request = Some(Instant::now());
                     }
                 }
                 Ok(None)
@@ -896,6 +941,7 @@ impl SessionThread {
                     b,
                 );
                 control.send_tracked(p);
+                *last_stream_request = Some(Instant::now());
                 Ok(None)
             }
         }

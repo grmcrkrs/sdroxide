@@ -101,6 +101,11 @@ pub mod timing {
     /// "won't connect reliably every time"). A genuinely wedged port answers
     /// none of the ten and is still caught, two seconds later.
     pub const HANDSHAKE_MS: u64 = 5_000;
+    /// How long to wait for the status reply before repeating a stream request.
+    /// Some radios — the G7250's wfview-compatible server among them — can drop
+    /// one issued before their connection-info announcement without answering
+    /// it. The request is idempotent, and the established clients retry it.
+    pub const STREAM_REQUEST_RETRY_MS: u64 = 1_000;
     /// How many sent packets to keep for retransmit.
     pub const TX_BUFFER: usize = 500;
     /// More missing than this is a broken network, not a lost packet — drop the
@@ -951,6 +956,28 @@ pub const MODELS: &[Model] = &[
         antenna_sockets: 1,
     },
     Model {
+        civ_address: 0xA0,
+        name: "Xiegu G7250",
+        // Xiegu's wfview-compatible server identifies the radio as an
+        // IC-7300 but answers at A0h. G7250.rig gives the IC-7300-generation
+        // sweep shape: 475 bins on a 0..160 scale.
+        scope_bins: 475,
+        scope_full_scale: 160,
+        // G7250.rig: 1A 05 00 66 = DATA OFF MOD and 00 67 = DATA1 MOD.
+        // Both range 0..3; the list is the short IC-705-style one, so LAN is
+        // 03 rather than the IC-7300 family's 05.
+        lan_mod_input: Some((&[0x0066, 0x0067], 0x03)),
+        // No LAN AF/IF output-select item exists in Xiegu's rig definition;
+        // the wfview-mode network stream is AF.
+        lan_afif_select: None,
+        // The network CI-V emulation accepts the Icom DATA switch even though
+        // the radio's USB CI-V uses Xiegu's combined 26 V M D K frame.
+        data_mode_sub: Some(0x06),
+        if_inverted: false,
+        // ANT1/ANT2 on the main unit.
+        antenna_sockets: 2,
+    },
+    Model {
         civ_address: 0xA4,
         name: "IC-705",
         scope_bins: 475,
@@ -1503,6 +1530,15 @@ mod tests {
         assert_eq!(ic705.name, "IC-705");
         assert_eq!(ic705.lan_mod_input, Some((&[0x0118u16, 0x0119][..], 0x03)));
         assert_eq!(ic705.lan_afif_select, Some(0x0114));
+
+        // The G7250 calls itself "IC-7300" in the wfview capability block,
+        // so only its A0h address can identify it.
+        let g7250 = model_for_radio("IC-7300", 0xA0);
+        assert_eq!(g7250.name, "Xiegu G7250");
+        assert_eq!(g7250.scope_bins, 475);
+        assert_eq!(g7250.scope_full_scale, 160);
+        assert_eq!(g7250.lan_mod_input, Some((&[0x0066u16, 0x0067][..], 0x03)));
+        assert_eq!(g7250.lan_afif_select, None);
 
         // An unknown rig still works — it just does not get menu writes, which
         // is the whole point of the table. `88h` is the IC-7100, which has no

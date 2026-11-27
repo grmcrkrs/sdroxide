@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- WiX v3 port of main.wxs for wixl/msitools (which cannot read v4).
+     Build: wixl -a x64 -D Version=<ver> -D BinDir=target-win/x86_64-pc-windows-gnu/release \
+         -o out.msi main-v3.wxs   (any -D dir must be RELATIVE to cwd)
+     After building, add the PATH Environment table with msibuild (add_path_env.sh)
+     and fix/verify the cab (fix_mszip_cab.py + cabextract -t). -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="sdroxide"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="Josef Jahn"
+           UpgradeCode="25EB3168-CB22-48C3-B5C1-1DE8FCFBEA34">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine"
+             Description="Software-defined-radio transceiver"
+             Manufacturer="Josef Jahn" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <Media Id="1" Cabinet="sdroxide.cab" EmbedCab="yes" />
+
+    <Icon Id="SdroxideIcon" SourceFile="packaging/windows/sdroxide.ico" />
+    <Property Id="ARPPRODUCTICON" Value="SdroxideIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/dividebysandwich/sdroxide" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="sdroxide">
+          <Component Id="MainExe" Guid="AE3DD3A4-EB4B-4921-BF67-60089CA6230E" Win64="yes">
+            <File Id="SdroxideExe" Source="$(var.BinDir)/sdroxide.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="LicenseFile" Guid="8D0E1A6B-4C2F-4B7A-9E3D-51A9C7F0B2D4" Win64="yes">
+            <File Id="LicenseTxt" Source="LICENSE" Name="LICENSE.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="Rx888FirmwareLicenseFile" Guid="39C601A1-A18D-4371-A4BE-9C2DA17E18EC" Win64="yes">
+            <File Id="Rx888FirmwareLicenseTxt"
+                  Source="crates/sdroxide-rx888/firmware/LICENSE.txt"
+                  Name="LICENSE-rx888-firmware.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="VoiceLicenseFile" Guid="15C8C546-3DCB-4153-B15A-E4F886945ED6" Win64="yes">
+            <File Id="VoiceLicenseTxt"
+                  Source="assets/voices/LICENSE-voice.txt"
+                  Name="LICENSE-voice.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="CmudictLicenseFile" Guid="032C49BD-7CA0-4883-A75C-45B23FC0256E" Win64="yes">
+            <File Id="CmudictLicenseTxt"
+                  Source="crates/sdroxide-speech/assets/LICENSE-cmudict.txt"
+                  Name="LICENSE-cmudict.txt" KeyPath="yes" />
+          </Component>
+          <Component Id="DeepcwLicenseFile" Guid="5B2E9C47-0D8A-4F61-A3B5-7E19C4D2F806" Win64="yes">
+            <File Id="DeepcwLicenseTxt"
+                  Source="crates/sdroxide-deepcw/LICENSE"
+                  Name="LICENSE-deepcw.txt" KeyPath="yes" />
+          </Component>
+          <Directory Id="VoicesFolder" Name="voices">
+            <Component Id="VoiceModel" Guid="C1052875-84CF-4257-8F03-24280E266EAC" Win64="yes">
+              <File Id="VoiceOnnx"
+                    Source="assets/voices/en_US-hfc_female-medium.onnx"
+                    KeyPath="yes" />
+              <File Id="VoiceOnnxJson"
+                    Source="assets/voices/en_US-hfc_female-medium.onnx.json" />
+              <File Id="VoiceModelCard"
+                    Source="assets/voices/en_US-hfc_female-medium.MODEL_CARD" />
+            </Component>
+          </Directory>
+          <Component Id="PathEnv" Guid="603FD0CB-F87B-47EF-98D0-28669884B706" Win64="yes">
+            <RegistryValue Root="HKLM" Key="Software\sdroxide" Name="PathEnv" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenuShortcut" Guid="E7E821FD-FCFF-4A51-9CEE-22EB5BA5E8C8" Win64="yes">
+          <Shortcut Id="AppShortcut"
+                    Name="sdroxide"
+                    Description="Software-defined-radio transceiver"
+                    Target="[INSTALLFOLDER]sdroxide.exe"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="SdroxideIcon" />
+          <RegistryValue Root="HKCU" Key="Software\sdroxide" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+
+      <Directory Id="DesktopFolder">
+        <Component Id="DesktopShortcut" Guid="9F4B5C21-7A6E-4D38-8C0A-3B1E9D2F6A47" Win64="yes">
+          <Shortcut Id="DesktopAppShortcut"
+                    Name="sdroxide"
+                    Description="Software-defined-radio transceiver"
+                    Target="[INSTALLFOLDER]sdroxide.exe"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Icon="SdroxideIcon" />
+          <RegistryValue Root="HKCU" Key="Software\sdroxide" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="sdroxide" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="LicenseFile" />
+      <ComponentRef Id="Rx888FirmwareLicenseFile" />
+      <ComponentRef Id="VoiceLicenseFile" />
+      <ComponentRef Id="CmudictLicenseFile" />
+      <ComponentRef Id="DeepcwLicenseFile" />
+      <ComponentRef Id="VoiceModel" />
+      <ComponentRef Id="PathEnv" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Product>
+</Wix>
