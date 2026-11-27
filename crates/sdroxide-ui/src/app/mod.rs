@@ -28,7 +28,6 @@ pub(in crate::app) mod drm;
 mod duo_power;
 pub(in crate::app) mod frame;
 pub(in crate::app) mod grid_tracker;
-pub(in crate::app) mod hd;
 pub(in crate::app) mod hfdl;
 pub(in crate::app) mod ism;
 pub(in crate::app) mod logbook;
@@ -87,7 +86,8 @@ use self::panels::rf_paint::RfPaintUi;
 use self::panels::sstv::SstvUi;
 use self::persist::{
     load_alerts_settings, load_broadcast_stations, load_filter_presets, load_hfdl_channels,
-    load_morse_progress, load_qso_log, load_speech_settings, load_ui_settings,
+    load_morse_progress, load_qso_log, load_speech_settings, load_sw_broadcast_last,
+    load_ui_settings,
 };
 use self::settings::servers::TciServerStatus;
 use self::settings::{SatEditState, SettingsTab, TestOutcome};
@@ -470,13 +470,6 @@ pub struct SdroxideApp {
     /// here from the status stream rather than sent: the engine would be
     /// resending the same history several times a second to say one new thing.
     drm_history: std::collections::VecDeque<(f32, f32)>,
-    /// The HD Radio window's open state, and the latest snapshot from the
-    /// decoder. A whole snapshot each time, like DRM.
-    show_hd: bool,
-    hd: Option<sdroxide_types::HdRadioStatus>,
-    /// Lower and upper sideband MER over the last minute, as (lower, upper)
-    /// dB pairs, accumulated here from the status stream rather than sent.
-    hd_history: std::collections::VecDeque<(f32, f32)>,
     /// Which half of the RDS window is showing.
     rds_tab: rds::RdsTab,
     /// The station picture from the engine's RDS decoder, minus the group log —
@@ -511,13 +504,24 @@ pub struct SdroxideApp {
     /// own table rather than the decode log's, so an aircraft stays on the map
     /// after its earliest decodes have scrolled out of the log.
     hfdl_map: crate::hfdl_map::HfdlMapState,
+    /// Last HFDL fix time the globe was centred on, so only a new decode swings it.
+    hfdl_globe_centered_at: i64,
     /// HFDL: filter for the decode log; matches a kind, a ground station or the
     /// payload details.
     hfdl_filter: String,
+    /// HFDL: decode kinds hidden from the log, one bit per [`hfdl::HFDL_KIND_GROUPS`] entry.
+    hfdl_hidden_kinds: u8,
+    /// HFDL: aircraft photos fetched for the card above the map, by ICAO address.
+    hfdl_photos: crate::aircraft_photo::PhotoCache,
     /// The operator's own HFDL channels, in kHz (`hfdl_channels.json`) — the
     /// busy assigned frequencies that are not in the published plan, drawn as
     /// one-click chips beside it in the HFDL panel.
     hfdl_channels: Vec<u32>,
+    /// Where the dial was last left in each SW broadcast band, `(label, Hz)`
+    /// (`sw_broadcast_last.json`); the band menu's SW presets return there.
+    sw_bc_last: Vec<(String, f64)>,
+    /// `sw_bc_last` has moved since it was last written.
+    sw_bc_dirty: bool,
     /// The operator's own filter presets (`filter_presets.json`), each in
     /// place of one of a mode's built-in chips in the BW popup.
     filter_presets: Vec<sdroxide_types::CustomFilterPreset>,
@@ -1704,9 +1708,6 @@ impl SdroxideApp {
             drm_channel: sdroxide_types::DrmChannel::Msc,
             drm_const_req: None,
             drm_history: std::collections::VecDeque::new(),
-            show_hd: false,
-            hd: None,
-            hd_history: std::collections::VecDeque::new(),
             rds_tab: rds::RdsTab::default(),
             rds: None,
             rds_log: std::collections::VecDeque::new(),
@@ -1720,8 +1721,13 @@ impl SdroxideApp {
             qo100_status: None,
             hfdl_status: None,
             hfdl_map: crate::hfdl_map::HfdlMapState::default(),
+            hfdl_globe_centered_at: 0,
             hfdl_filter: String::new(),
+            hfdl_hidden_kinds: 0,
+            hfdl_photos: Default::default(),
             hfdl_channels: load_hfdl_channels(storage),
+            sw_bc_last: load_sw_broadcast_last(storage),
+            sw_bc_dirty: false,
             filter_presets: load_filter_presets(storage),
             preset_edit: None,
             show_settings: false,

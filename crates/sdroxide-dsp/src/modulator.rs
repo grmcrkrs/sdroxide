@@ -82,6 +82,7 @@ pub fn make_modulator(mode: Mode, rate: f64, passband: (f32, f32)) -> Option<Box
         Mode::Isb => None,
         // ACARS is receive only — an airline service, not an amateur one.
         Mode::Acars => None,
+        Mode::Time => None,
         // VHF SSTV modulates the carrier through the voice FM path — see the
         // demodulator, which is its other half: the picture goes into an FM
         // transmitter exactly as speech would.
@@ -120,7 +121,6 @@ pub fn make_modulator(mode: Mode, rate: f64, passband: (f32, f32)) -> Option<Box
         | Mode::Wfm
         | Mode::Spec
         | Mode::Drm
-        | Mode::HdRadio
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais

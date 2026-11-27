@@ -3,7 +3,12 @@
 //! Written from ICAO Annex 10 Volume IV (3.1.2.6 for the surveillance replies,
 //! 3.1.2.8.6 for the extended squitter) and RTCA DO-260B Appendix A (the ME
 //! payloads), which between them fix every bit position below. Nothing here is
-//! ported from an existing decoder.
+//! ported from an existing decoder, with one acknowledged exception: the
+//! Gillham decode in [`gillham`] follows the steps of `ModeAToModeC` in
+//! [dump1090] (BSD 3-clause licence), rewritten here against the standard and
+//! checked by an encoder built from the standard's own description.
+//!
+//! [dump1090]: https://github.com/antirez/dump1090
 //!
 //! # The shape of a reply
 //!
@@ -14,20 +19,18 @@
 //! Two field encodings recur and are handled once here:
 //!
 //! * **AC** — an altitude, 13 bits in a surveillance reply and 12 in a position
-//!   squitter (the same field without its metric flag).
+//!   squitter (the same field without its metric flag). With its Q bit set it
+//!   counts in 25-foot steps; with Q clear it is the 100-foot Gillham (Gray)
+//!   code inherited from Mode C, used above 50 175 feet and by older
+//!   transponders.
 //! * **ID** — a Mode A identity, 13 bits, interleaved as C1 A1 C2 A2 C4 A4 X
 //!   B1 D1 B2 D2 B4 D4 for reasons that date from pulse-position Mode A radar.
 //!
 //! # Deliberately not decoded
 //!
-//! **The 100-foot Gillham altitude encoding.** An AC field with its Q bit clear
-//! is a Gray-coded altitude in hundred-foot steps, used above 50 175 feet and by
-//! a few older transponders. It is not implemented, so an aircraft using it
-//! shows no altitude rather than a wrong one; everything civil below the
-//! flight levels where it matters uses the 25-foot encoding that is.
-//!
-//! **The metric altitude encoding** (AC with its M bit set), for the same
-//! reason: it is provided for in the standard and used by nothing.
+//! **The metric altitude encoding** (AC with its M bit set): it is provided
+//! for in the standard and used by nothing, and its step size is not pinned
+//! down well enough to answer with a number rather than a guess.
 //!
 //! **Target state and status (TC 29) and operational status (TC 31).** They
 //! carry selected altitude, autopilot modes and integrity figures — real
@@ -310,14 +313,13 @@ fn category(tc: u8, ca: u8) -> Option<&'static str> {
 }
 
 /// The 12-bit altitude in a position squitter: the AC field without its metric
-/// flag. Q set means 25-foot steps; see the module note for why Q clear is not
-/// decoded.
+/// flag. Q set means 25-foot steps, Q clear the 100-foot Gillham code.
 pub fn ac12(v: u32) -> Option<i32> {
     if v == 0 {
         return None;
     }
     if v & 0x10 == 0 {
-        return None;
+        return gillham(((v & 0x0FC0) << 1) | (v & 0x003F));
     }
     let n = ((v & 0x0FE0) >> 1) | (v & 0x000F);
     let ft = n as i32 * 25 - 1000;
@@ -335,11 +337,56 @@ pub fn ac13(v: u32) -> Option<i32> {
         return None;
     }
     if v & 0x0010 == 0 {
-        return None;
+        return gillham(v);
     }
     let n = ((v & 0x1F80) >> 2) | ((v & 0x0020) >> 1) | (v & 0x000F);
     let ft = n as i32 * 25 - 1000;
     (ft > -1000).then_some(ft)
+}
+
+/// The 100-foot Gillham altitude in a 13-bit AC field laid out
+/// C1 A1 C2 A2 C4 A4 M B1 Q B2 D2 B4 D4, with M and Q clear. The 500-foot
+/// count is a Gray code over D2 D4 A1 A2 A4 B1 B2 B4; the 100-foot step within
+/// it is a five-state code on C1 C2 C4 that runs backwards when the 500-foot
+/// count is odd (ICAO Annex 10 Vol IV, 3.1.1.7.12.2.3).
+fn gillham(v: u32) -> Option<i32> {
+    let bit = |n: u32| (v >> n) & 1;
+    let (c1, a1, c2, a2, c4, a4) = (bit(12), bit(11), bit(10), bit(9), bit(8), bit(7));
+    let (b1, b2, d2, b4, d4) = (bit(5), bit(3), bit(2), bit(1), bit(0));
+    if c1 | c2 | c4 == 0 {
+        return None;
+    }
+    let mut hundreds = 0u32;
+    for (b, x) in [(c1, 7), (c2, 3), (c4, 1)] {
+        if b == 1 {
+            hundreds ^= x;
+        }
+    }
+    if hundreds & 5 == 5 {
+        hundreds ^= 2;
+    }
+    if hundreds > 5 {
+        return None;
+    }
+    let mut fives = 0u32;
+    for (b, x) in [
+        (d2, 0xFF),
+        (d4, 0x7F),
+        (a1, 0x3F),
+        (a2, 0x1F),
+        (a4, 0x0F),
+        (b1, 0x07),
+        (b2, 0x03),
+        (b4, 0x01),
+    ] {
+        if b == 1 {
+            fives ^= x;
+        }
+    }
+    if fives & 1 == 1 {
+        hundreds = 6 - hundreds;
+    }
+    Some((fives as i32 * 5 + hundreds as i32 - 13) * 100)
 }
 
 /// The 13-bit Mode A identity, as the four digits an operator reads.
@@ -476,8 +523,40 @@ mod tests {
         let v = ((n & 0x7F0) << 1) | 0x10 | (n & 0x00F);
         assert_eq!(ac12(v), Some(38_000));
         assert_eq!(ac12(0), None, "an all-zero field is 'no altitude'");
-        assert_eq!(ac12(v & !0x10), None, "Gillham is declined, not guessed at");
-        assert_eq!(ac13(0x0040), None, "and so is metric");
+        assert_eq!(ac12(0), None, "an all-zero field is 'no altitude'");
+        assert_eq!(ac13(0x0040), None, "metric is declined, not guessed at");
+    }
+
+    /// Encode a Gillham altitude straight from the standard's description —
+    /// a reflected Gray code of the 500-foot count, a five-state 100-foot code
+    /// that reverses on odd counts — and check every 100 feet from −1 200 to
+    /// 126 700 decodes back, through both the 13- and the 12-bit fields.
+    #[test]
+    fn the_hundred_foot_gillham_encoding_round_trips() {
+        const C_CODE: [u32; 6] = [0, 0b001, 0b011, 0b010, 0b110, 0b100];
+        for ft in (-1200..=126_700).step_by(100) {
+            let m = (ft / 100 + 13) as u32;
+            let fives = (m - 1) / 5;
+            let step = (m - 1) % 5 + 1;
+            let c = C_CODE[if fives % 2 == 1 { 6 - step } else { step } as usize];
+            let g = fives ^ (fives >> 1);
+            let at = |i: u32| (g >> (7 - i)) & 1; // D2 D4 A1 A2 A4 B1 B2 B4
+            let v13 = (c >> 2 & 1) << 12
+                | at(2) << 11
+                | (c >> 1 & 1) << 10
+                | at(3) << 9
+                | (c & 1) << 8
+                | at(4) << 7
+                | at(5) << 5
+                | at(6) << 3
+                | at(0) << 2
+                | at(7) << 1
+                | at(1);
+            assert_eq!(ac13(v13), Some(ft), "13-bit {ft}");
+            let v12 = ((v13 >> 1) & 0x0FC0) | (v13 & 0x003F);
+            assert_eq!(ac12(v12), Some(ft), "12-bit {ft}");
+        }
+        assert_eq!(gillham(0b0_1000_0010_0000), None, "no C bit is not an altitude");
     }
 
     /// A surveillance reply's altitude sits at the same offset whatever the

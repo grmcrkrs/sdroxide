@@ -871,7 +871,8 @@ impl SdroxideApp {
     /// invisible.
     pub(in crate::app) fn memory_overlay(&self) -> Vec<crate::widgets::memories::MemMark> {
         let (lo, hi) = (self.view.view_lo_hz, self.view.view_hi_hz);
-        self.memories
+        let mut marks: Vec<_> = self
+            .memories
             .iter()
             .filter(|m| (lo..=hi).contains(&m.freq_hz))
             .map(|m| {
@@ -882,15 +883,18 @@ impl SdroxideApp {
                     .and_then(|id| self.mem_folders.iter().find(|f| f.id == id))
                     .map(|f| f.name.as_str());
                 crate::widgets::memories::MemMark {
-                    id: m.id,
+                    target: crate::widgets::memories::MarkTarget::Memory(m.id),
                     freq_hz: m.freq_hz,
                     text: match folder {
                         Some(f) => tr!("spectrum-mem", f = f, value = m.name),
                         None => tr!("spectrum-mem-2", value = m.name),
                     },
+                    tag: String::new(),
                 }
             })
-            .collect()
+            .collect();
+        marks.extend(self.hfdl_waterfall_marks(lo, hi));
+        marks
     }
 
     /// Whether a spot at `hz` gets its label under the S/N filter: always

@@ -19,8 +19,10 @@
 
 use std::time::SystemTime;
 
-use sdroxide_rade::RadeWorker;
-use sdroxide_types::{DigiConfig, DigiStatus, Mode, QsoStep, RadeStatus, TranscriptLine};
+use sdroxide_rade::{ClassicMode, ClassicWorker, RadeStats, RadeTextRx, RadeWorker};
+use sdroxide_types::{
+    DigiConfig, DigiStatus, FreeDvMode, Mode, QsoStep, RadeStatus, TranscriptLine,
+};
 use tracing::error;
 
 use crate::DigiEngine;
@@ -44,7 +46,8 @@ pub struct RadeController {
     cfg: DigiConfig,
     /// `None` when the modem could not be opened — the mode then behaves as a
     /// plain SSB receiver rather than taking the app down.
-    worker: Option<RadeWorker>,
+    worker: Option<Voice>,
+    tap_rate: f64,
 
     tx_active: bool,
     keyed: bool,
@@ -67,17 +70,33 @@ pub struct RadeController {
 
     last_status: DigiStatus,
     status_dirty: bool,
+    /// FreeDV data modes: the received-frame log shown on the panel.
+    data_log: String,
+}
+
+/// Received data frames kept on the panel.
+const DATA_LOG_LINES: usize = 60;
+
+/// One received data frame as a log line: UTC, size, then the bytes as
+/// text where printable and hex for the first few.
+fn data_line(now: SystemTime, mode: FreeDvMode, frame: &[u8]) -> String {
+    let secs = now.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+    let hex: Vec<String> = frame.iter().take(8).map(|b| format!("{b:02X}")).collect();
+    let text: String =
+        frame.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+    format!(
+        "{h:02}:{m:02}:{s:02} {} {:3} B  {}  {}",
+        mode.label(),
+        frame.len(),
+        hex.join(" "),
+        text.trim_end_matches('.')
+    )
 }
 
 impl RadeController {
     pub fn new(cfg: DigiConfig, tap_rate: f64) -> Self {
-        let worker = match RadeWorker::new(tap_rate, OUT_RATE) {
-            Ok(w) => Some(w),
-            Err(e) => {
-                error!(?e, "could not start the RADE modem; audio will pass through");
-                None
-            }
-        };
+        let worker = open_voice(&cfg, tap_rate);
         if let Some(w) = worker.as_ref() {
             w.set_callsign(&cfg.my_call);
         }
@@ -85,6 +104,7 @@ impl RadeController {
         RadeController {
             cfg,
             worker,
+            tap_rate,
             tx_active: false,
             keyed: false,
             tx_done: false,
@@ -94,6 +114,7 @@ impl RadeController {
             presence_at: None,
             last_status,
             status_dirty: true,
+            data_log: String::new(),
         }
     }
 }
@@ -131,6 +152,7 @@ fn build_status(
         packet: None,
         navtex: None,
         acars: None,
+        time: None,
         aprs: None,
         js8: None,
         atchat: None,
@@ -206,6 +228,23 @@ impl DigiEngine for RadeController {
             }
         }
 
+        if let Some(w) = self.worker.as_mut() {
+            for f in w.pop_frames() {
+                self.data_log.push_str(&data_line(now, self.cfg.freedv_mode, &f));
+                self.data_log.push('\n');
+                self.status_dirty = true;
+            }
+            let lines = self.data_log.lines().count();
+            if lines > DATA_LOG_LINES {
+                let cut = self
+                    .data_log
+                    .match_indices('\n')
+                    .nth(lines - DATA_LOG_LINES - 1)
+                    .map_or(0, |(i, _)| i + 1);
+                self.data_log.drain(..cut);
+            }
+        }
+
         let rade = self.worker.as_ref().map(stats_of);
         // In sync but not yet identified: report that we are hearing
         // *something*, so the transmitting station can see it is being heard
@@ -249,7 +288,8 @@ impl DigiEngine for RadeController {
             }
         }
 
-        let status = build_status(&self.cfg, self.keyed, rade, self.last_dx_call.clone());
+        let mut status = build_status(&self.cfg, self.keyed, rade, self.last_dx_call.clone());
+        status.text_rx = self.data_log.clone();
         if self.status_dirty || status.rade != self.last_status.rade {
             self.status_dirty = false;
             self.last_status = status.clone();
@@ -312,7 +352,7 @@ impl DigiEngine for RadeController {
         self.tx_done = false;
         // The receiver has been fed our own transmit audio for the length of
         // the over; start it clean.
-        if let Some(w) = self.worker.as_ref() {
+        if let Some(w) = self.worker.as_mut() {
             w.reset();
         }
         self.status_dirty = true;
@@ -327,7 +367,7 @@ impl DigiEngine for RadeController {
         // latch set, or nothing can ever key again.
         self.keyed = false;
         self.tx_active = false;
-        if let Some(w) = self.worker.as_ref() {
+        if let Some(w) = self.worker.as_mut() {
             w.set_tx(false);
         }
         self.tx_done = true;
@@ -340,7 +380,17 @@ impl DigiEngine for RadeController {
         {
             w.set_callsign(&cfg.my_call);
         }
+        let reopen = cfg.freedv_mode != self.cfg.freedv_mode;
         self.cfg = cfg;
+        if reopen {
+            self.worker = None;
+            self.worker = open_voice(&self.cfg, self.tap_rate);
+            if self.tx_active
+                && let Some(w) = self.worker.as_mut()
+            {
+                w.set_tx(true);
+            }
+        }
         self.status_dirty = true;
     }
 
@@ -362,7 +412,8 @@ impl DigiEngine for RadeController {
     }
 
     fn set_tx_active(&mut self, on: bool) {
-        if on == self.tx_active {
+        // The data modems are receive only.
+        if on == self.tx_active || (on && self.cfg.freedv_mode.is_data()) {
             return;
         }
         if on {
@@ -372,14 +423,14 @@ impl DigiEngine for RadeController {
             self.dx_call_at = None;
         }
         self.tx_active = on;
-        if let Some(w) = self.worker.as_ref() {
+        if let Some(w) = self.worker.as_mut() {
             w.set_tx(on);
         }
         self.status_dirty = true;
     }
 }
 
-fn stats_of(w: &RadeWorker) -> RadeStatus {
+fn stats_of(w: &Voice) -> RadeStatus {
     let s = w.stats();
     RadeStatus {
         sync: s.sync,
@@ -388,6 +439,128 @@ fn stats_of(w: &RadeWorker) -> RadeStatus {
         rx_level: s.rx_level,
         eoo_count: s.eoo_count,
         dropped: s.dropped,
+        data_ok: w.data_counts().0,
+        data_bad: w.data_counts().1,
+    }
+}
+
+/// The modem behind the mode: RADE, or a classic codec2 FreeDV mode.
+enum Voice {
+    Rade(RadeWorker),
+    Classic(Box<ClassicWorker>),
+}
+
+fn open_voice(cfg: &DigiConfig, tap_rate: f64) -> Option<Voice> {
+    let classic = match cfg.freedv_mode {
+        FreeDvMode::Rade => None,
+        FreeDvMode::M700D => Some(ClassicMode::M700D),
+        FreeDvMode::M700E => Some(ClassicMode::M700E),
+        FreeDvMode::M1600 => Some(ClassicMode::M1600),
+        FreeDvMode::DataC0 => Some(ClassicMode::DataC0),
+        FreeDvMode::DataC1 => Some(ClassicMode::DataC1),
+        FreeDvMode::DataC3 => Some(ClassicMode::DataC3),
+        FreeDvMode::DataC4 => Some(ClassicMode::DataC4),
+        FreeDvMode::DataC13 => Some(ClassicMode::DataC13),
+    };
+    match classic {
+        None => match RadeWorker::new(tap_rate, OUT_RATE) {
+            Ok(w) => Some(Voice::Rade(w)),
+            Err(e) => {
+                error!(?e, "could not start the RADE modem; audio will pass through");
+                None
+            }
+        },
+        Some(m) => match ClassicWorker::new(m, tap_rate, OUT_RATE) {
+            Some(w) => Some(Voice::Classic(Box::new(w))),
+            None => {
+                error!(?m, "could not start the FreeDV modem; audio will pass through");
+                None
+            }
+        },
+    }
+}
+
+impl Voice {
+    fn push_rx(&mut self, a: &[f32]) {
+        match self {
+            Voice::Rade(w) => w.push_rx(a),
+            Voice::Classic(w) => w.push_rx(a),
+        }
+    }
+    fn pop_rx(&mut self, out: &mut Vec<f32>) -> usize {
+        match self {
+            Voice::Rade(w) => w.pop_rx(out),
+            Voice::Classic(w) => w.pop_rx(out),
+        }
+    }
+    fn push_mic(&mut self, a: &[f32]) {
+        match self {
+            Voice::Rade(w) => w.push_mic(a),
+            Voice::Classic(w) => w.push_mic(a),
+        }
+    }
+    fn pop_tx(&mut self, out: &mut [f32]) -> usize {
+        match self {
+            Voice::Rade(w) => w.pop_tx(out),
+            Voice::Classic(w) => w.pop_tx(out),
+        }
+    }
+    fn set_tx(&mut self, on: bool) {
+        match self {
+            Voice::Rade(w) => w.set_tx(on),
+            Voice::Classic(w) => w.set_tx(on),
+        }
+    }
+    #[cfg(test)]
+    fn tx_pending(&self) -> usize {
+        match self {
+            Voice::Rade(w) => w.tx_pending(),
+            Voice::Classic(w) => w.tx_pending(),
+        }
+    }
+    fn tx_drained(&self) -> bool {
+        match self {
+            Voice::Rade(w) => w.tx_drained(),
+            Voice::Classic(w) => w.tx_drained(),
+        }
+    }
+    fn reset(&mut self) {
+        match self {
+            Voice::Rade(w) => w.reset(),
+            Voice::Classic(w) => w.reset(),
+        }
+    }
+    fn stats(&self) -> RadeStats {
+        match self {
+            Voice::Rade(w) => w.stats(),
+            Voice::Classic(w) => w.stats(),
+        }
+    }
+    /// The callsign sent in RADE's End-of-Over frame; classic modes have none.
+    fn set_callsign(&self, call: &str) {
+        if let Voice::Rade(w) = self {
+            w.set_callsign(call);
+        }
+    }
+    fn pop_frames(&mut self) -> Vec<Vec<u8>> {
+        match self {
+            Voice::Rade(_) => Vec::new(),
+            Voice::Classic(w) => w.pop_frames(),
+        }
+    }
+
+    fn data_counts(&self) -> (u64, u64) {
+        match self {
+            Voice::Rade(_) => (0, 0),
+            Voice::Classic(w) => w.data_counts(),
+        }
+    }
+
+    fn poll_text(&self) -> Vec<RadeTextRx> {
+        match self {
+            Voice::Rade(w) => w.poll_text(),
+            Voice::Classic(_) => Vec::new(),
+        }
     }
 }
 

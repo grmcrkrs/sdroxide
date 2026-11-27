@@ -1555,6 +1555,7 @@ impl DigiEngine for Js8Controller {
             packet: None,
             navtex: None,
             acars: None,
+            time: None,
             aprs: None,
             js8: Some(Js8Status {
                 speed: self.speed,

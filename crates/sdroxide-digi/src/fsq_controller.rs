@@ -215,6 +215,7 @@ impl FsqController {
             packet: None,
             navtex: None,
             acars: None,
+            time: None,
             aprs: None,
             js8: None,
             atchat: None,

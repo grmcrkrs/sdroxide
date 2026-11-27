@@ -226,8 +226,8 @@ mod tests {
         assert_eq!(s.unix, 1_791_280_805);
 
         let first =
-            parse_recording_name("sdroxide_1970-01-01_00-00-00Z_0.010000MHz_HDRADIO.mp3").unwrap();
-        assert_eq!((first.unix, first.radio, first.mode), (0, 0, Some(Mode::HdRadio)));
+            parse_recording_name("sdroxide_1970-01-01_00-00-00Z_0.010000MHz_WFM.mp3").unwrap();
+        assert_eq!((first.unix, first.radio, first.mode), (0, 0, Some(Mode::Wfm)));
     }
 
     /// An unknown mode keeps the rest of the stamp; anything else that is not

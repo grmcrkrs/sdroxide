@@ -1721,7 +1721,17 @@ use sdroxide_types::{
 ///
 /// v211: ELAD monitoring. `CatConfig` gains `elad_mute_on_radio_ptt` and
 /// `EladConfig` gains `hear_own_tx`, which changes every `RadioConfig`.
-pub const PROTO_VERSION: u16 = 211;
+///
+/// v212: the receive-monitoring fork's additions, on top of v211. `Mode`
+/// gains `Time`, `Selcal`, `Dsc`, `Util` and `Ale` after `Contestia`;
+/// `DigiStatus` gains `time`, `selcal`, `dsc`, `util` and `ale` on its tail;
+/// [`sdroxide_types::HfdlSettings`] gains `all_channels`; `DigiConfig` gains
+/// `freedv_mode`; `FreeDvMode` gains the DATAC modes, `RadeStatus` gains
+/// `data_ok`/`data_bad`, `Fst4Period` gains the FST4W periods,
+/// [`sdroxide_types::NrLevel`] gains `BcLow`, `BcMed` and `BcHigh`, and
+/// [`sdroxide_types::HfdlStatus`] gains `crc_ok`, `crc_bad_frames` and
+/// `crc_bad_msgs` on its tail. A v211 peer reads all of these out of step.
+pub const PROTO_VERSION: u16 = 212;
 const VERSION_BYTE: u8 = 0x12;
 
 #[derive(Debug, thiserror::Error)]
@@ -2159,16 +2169,6 @@ pub enum ServerMsg {
     ///
     /// Appended last, for the usual reason.
     CapabilitiesUpdated(DeviceCaps),
-
-    /// What the HD Radio decoder has made of the digital FM broadcast on the
-    /// main receiver. A snapshot — see [`sdroxide_types::HdRadioStatus`].
-    ///
-    /// Like DRM, the decoding happens where the radio is and only the result
-    /// travels, because the whole decoder sits in a vendored C library that
-    /// never reaches the browser.
-    ///
-    /// Appended last, for the usual reason.
-    Hd(sdroxide_types::HdRadioStatus),
 
     /// `RadioEvent::Profiles`: the names of the station's saved profiles
     /// (issue #197), the list the settings dialog's Profiles tab offers. Sent
@@ -3215,29 +3215,6 @@ mod tests {
             assert_eq!(s.config.psk_speed, PskSpeed::Bps250);
             assert_eq!(s.config.psk_modulation, PskModulation::Psk8);
             assert_eq!(s.config.psk_coded, PskCoded::Psk1000Rc2);
-        }
-    }
-
-    /// Why HD Radio is greyed out is the station's to say, and it reaches a
-    /// remote client on the state, in the connect reply and in every update.
-    #[test]
-    fn roundtrip_hd_radio_unavailable() {
-        let state = RadioState {
-            hd_radio_unavailable: Some("no libnrsc5 on the station".into()),
-            ..RadioState::default()
-        };
-        let msgs = [
-            ServerMsg::State(state.clone()),
-            ServerMsg::HelloAck {
-                proto: PROTO_VERSION,
-                caps: DeviceCaps::default(),
-                state,
-                rx_codec: AudioCodec::Opus48kMono,
-                tx_codec: AudioCodec::Pcm16_48k,
-            },
-        ];
-        for m in &msgs {
-            assert_eq!(&decode::<ServerMsg>(&encode(m).unwrap()).unwrap(), m);
         }
     }
 

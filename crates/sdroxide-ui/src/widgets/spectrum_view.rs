@@ -2195,7 +2195,24 @@ pub fn show_ext(
                     // memory window does (issue #320). Ahead of the spot boxes
                     // and of click-to-tune because the operator is pointing at
                     // a named thing, not at a frequency.
-                    cmds.push(Command::RecallMemory(mem[mb.idx].id));
+                    let mark = &mem[mb.idx];
+                    match mark.target {
+                        crate::widgets::memories::MarkTarget::Memory(id) => {
+                            cmds.push(Command::RecallMemory(id));
+                        }
+                        // An HFDL channel: into HFDL, the dial and the decoder's
+                        // lane both onto it.
+                        crate::widgets::memories::MarkTarget::Hfdl => {
+                            let mut hfdl = state.hfdl;
+                            hfdl.frequency_hz = mark.freq_hz;
+                            cmds.push(Command::SetMode {
+                                rx: sdroxide_types::RxId::Main,
+                                mode: sdroxide_types::Mode::Hfdl,
+                            });
+                            cmds.push(Command::SetVfo { vfo: state.active_vfo, hz: mark.freq_hz });
+                            cmds.push(Command::SetHfdlConfig(hfdl));
+                        }
+                    }
                 } else if let Some(nb) = net_boxes.iter().find(|b| b.rect.contains(pos)) {
                     // Network spot: tune + set mode, and hand the spot back so the
                     // app can pre-fill a log entry (and optionally look it up).

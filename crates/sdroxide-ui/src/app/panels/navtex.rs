@@ -78,6 +78,10 @@ impl SdroxideApp {
             return;
         };
         let pane = self.phone_pane(ui, sdroxide_types::Mode::Navtex);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("NAVTEX").size(12.0).strong().color(theme::CYAN()));
+            self.navtex_station_chip(ui, cmds);
+        });
 
         ui.horizontal(|ui| {
             if pane.is_none_or(|p| p == 0) {
@@ -97,6 +101,171 @@ impl SdroxideApp {
                 });
             }
         });
+    }
+
+    /// The NAVTEX transmitters, as a chip that opens a station picker.
+    ///
+    /// Every station on a channel shares it by time, so the useful questions
+    /// are who is on the air now and who is next; the picker answers those
+    /// first, nearest first when the setup has a grid, then lists every
+    /// NAVAREA. Picking one tunes the dial 1.7 kHz below its channel.
+    fn navtex_station_chip(&self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
+        use sdroxide_types::{NAVTEX_STATIONS, NavtexStation};
+        let dial = self.state.active_freq_hz();
+        let utc_min = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() / 60 % 1440)
+            .unwrap_or(0)) as u16;
+        let grid = self.digi_cfg_edit.my_grid.trim();
+        let home = (!grid.is_empty()).then(|| sdroxide_types::grid_to_latlon(grid)).flatten();
+        let km = |s: &NavtexStation| {
+            home.map_or(0.0, |h| sdroxide_types::distance_km(h, (s.lat, s.lon)))
+        };
+        let by_distance = |v: &mut Vec<&'static NavtexStation>| {
+            v.sort_by(|a, b| km(a).total_cmp(&km(b)));
+        };
+        let tuned = |s: &NavtexStation| (s.dial_hz() - dial).abs() < NavtexStation::NEAR_HZ;
+
+        let mut live: Vec<&'static NavtexStation> =
+            NAVTEX_STATIONS.iter().filter(|s| s.on_air(utc_min)).collect();
+        by_distance(&mut live);
+        let mut next: Vec<&'static NavtexStation> = NAVTEX_STATIONS
+            .iter()
+            .filter(|s| (1..=10).contains(&s.minutes_to_slot(utc_min)))
+            .collect();
+        by_distance(&mut next);
+        let nearest = home.and_then(|_| {
+            NAVTEX_STATIONS.iter().min_by(|a, b| km(a).total_cmp(&km(b))).map(|s| s.navarea)
+        });
+
+        let here = live.iter().find(|s| tuned(s));
+        let face = match here {
+            Some(s) => format!("{} {} · ON AIR", s.id, s.name),
+            None => "STATIONS".to_string(),
+        };
+        let btn = crate::chrome::chip(ui, here.is_some(), RichText::new(face).size(11.0))
+            .on_hover_text("NAVTEX transmitters and their time slots — picking one tunes the dial");
+
+        let station = |ui: &mut egui::Ui, s: &'static NavtexStation, pick: &mut Option<f64>| {
+            let wait = s.minutes_to_slot(utc_min);
+            let on = wait == 0 && tuned(s);
+            let mut hover = format!(
+                "{} · {} · {} kHz → dial {:.1} kHz USB\nSlots (UTC): {}\n{}",
+                s.call,
+                s.country,
+                s.khz,
+                s.dial_hz() / 1000.0,
+                s.slot_times(),
+                if wait == 0 {
+                    "On the air now".to_string()
+                } else {
+                    format!("Next slot in {wait} min")
+                },
+            );
+            if !s.lang.is_empty() {
+                hover.push_str(&format!("\nLanguage: {}", s.lang));
+            }
+            if !s.season.is_empty() {
+                hover.push_str(&format!("\nSeasonal: {}", s.season));
+            }
+            if home.is_some() {
+                hover.push_str(&format!("\n{:.0} km away", km(s)));
+            }
+            let mut text =
+                RichText::new(format!("{} {} {}", s.id, s.name, s.khz as u32)).size(10.5);
+            if wait == 0 {
+                text = text.color(theme::GREEN());
+            }
+            if crate::chrome::chip(ui, on, text).on_hover_text(hover).clicked() {
+                *pick = Some(s.dial_hz());
+            }
+        };
+
+        let mut pick = None;
+        let resp = egui::Popup::from_toggle_button_response(&btn)
+            .frame(crate::chrome::window_frame())
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                crate::chrome::window_body_bg(ui);
+                ui.set_max_width(460.0);
+                egui::ScrollArea::vertical().id_salt("navtex-stations").max_height(420.0).show(
+                    ui,
+                    |ui| {
+                        for (title, list) in [("ON THE AIR NOW", &live), ("NEXT 10 MINUTES", &next)] {
+                            ui.label(RichText::new(title).color(theme::CYAN_DIM()).size(10.0).strong());
+                            ui.horizontal_wrapped(|ui| {
+                                if list.is_empty() {
+                                    ui.label(RichText::new("none").weak().size(10.0));
+                                }
+                                for &s in list.iter().take(12) {
+                                    station(ui, s, &mut pick);
+                                }
+                            });
+                            ui.add_space(4.0);
+                        }
+                        let mut area = "";
+                        for (i, s) in NAVTEX_STATIONS.iter().enumerate() {
+                            if s.navarea == area {
+                                continue;
+                            }
+                            area = s.navarea;
+                            let members: Vec<&'static NavtexStation> = NAVTEX_STATIONS[i..]
+                                .iter()
+                                .take_while(|t| t.navarea == area)
+                                .collect();
+                            egui::CollapsingHeader::new(RichText::new(area).size(10.5))
+                                .id_salt(("navtex-area", area))
+                                .default_open(nearest == Some(area))
+                                .show(ui, |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        for &t in &members {
+                                            station(ui, t, &mut pick);
+                                        }
+                                    });
+                                });
+                        }
+                        egui::CollapsingHeader::new(RichText::new("HF FEC WEATHER (SITOR-B)").size(10.5))
+                            .id_salt("navtex-fec")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    for b in sdroxide_types::FEC_BROADCASTS {
+                                        let hover = format!(
+                                            "{} · {} · {} kHz → dial {:.1} kHz USB\nBroadcasts (UTC): {}\n\
+                                             Meteo weather in FEC — the same SITOR-B waveform NAVTEX uses, so \
+                                             this mode decodes it. Not a NAVTEX service station: no slots.",
+                                            b.call,
+                                            b.country,
+                                            b.khz,
+                                            b.dial_hz() / 1000.0,
+                                            b.times,
+                                        );
+                                        let text = RichText::new(format!("{} {:.1}", b.name, b.khz)).size(10.5);
+                                        let on = (b.dial_hz() - dial).abs() < NavtexStation::NEAR_HZ;
+                                        if crate::chrome::chip(ui, on, text).on_hover_text(hover).clicked() {
+                                            pick = Some(b.dial_hz());
+                                        }
+                                    }
+                                });
+                            });
+                        ui.label(
+                            RichText::new(
+                                "Green: in its ten-minute slot now. Times are UTC and repeat every \
+                                 four hours. Station list: DX Info Centre (W. R. Hepburn), after \
+                                 the IMO GMDSS Master Plan — stations change, so treat it as a guide.",
+                            )
+                            .color(theme::LINE_LIT())
+                            .size(10.0),
+                        );
+                    },
+                );
+            });
+        if let Some(r) = &resp {
+            crate::chrome::paint_popup_cut_border(ui.ctx(), &r.response, 1.0);
+        }
+        if let Some(hz) = pick {
+            cmds.push(Command::SetVfo { vfo: self.state.active_vfo, hz });
+        }
     }
 
     /// The messages received, newest first.

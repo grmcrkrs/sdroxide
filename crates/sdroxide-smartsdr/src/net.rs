@@ -1759,7 +1759,7 @@ fn mode_to_flex(m: Mode) -> &'static str {
     match m {
         Mode::Lsb => "LSB",
         Mode::Cw => "CW",
-        Mode::Am | Mode::Drm | Mode::Acars => "AM",
+        Mode::Am | Mode::Drm | Mode::Acars | Mode::Time => "AM",
         Mode::Sam => "SAM",
         Mode::Dsb | Mode::Isb => "DSB",
         // The radio has one FM; wideband FM is ours to do from the IQ.
@@ -1772,8 +1772,7 @@ fn mode_to_flex(m: Mode) -> &'static str {
         | Mode::RttyFm
         | Mode::Adsb
         | Mode::Vdl2
-        | Mode::Ais
-        | Mode::HdRadio => "FM",
+        | Mode::Ais => "FM",
         Mode::Digl => "DIGL",
         Mode::Digu
         | Mode::Ft8

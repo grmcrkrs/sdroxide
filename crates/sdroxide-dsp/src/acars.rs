@@ -25,6 +25,11 @@
 //! built on it be distributed under the ordinary GPL, version 2 or later,
 //! instead (section 3); this file is, as part of a GPL-3.0-or-later program.
 //!
+//! Repairing a damaged block — using the characters' failed parity to find
+//! the damage and the block check to say which bit — is acarsdec's method
+//! too (its `fixprerr`/`fixdberr`). The code in [`repair`] is written afresh
+//! for this decoder rather than ported.
+//!
 //! [acarsdec]: https://github.com/TLeconte/acarsdec
 
 use crate::resample::MonoResampler;
@@ -52,6 +57,9 @@ pub struct AcarsFrame {
     pub text: String,
     /// Whether the block-check sequence matched.
     pub crc_ok: bool,
+    /// Bits put right with the block check before it matched; 0 for a frame
+    /// that arrived clean.
+    pub repaired: u8,
 }
 
 /// What the decoder produces.
@@ -76,15 +84,20 @@ fn parity_ok(b: u8) -> bool {
 /// the same reflected polynomial; the difference here is the initial value and
 /// that ACARS carries the parity bits into the sum.
 fn crc16(data: &[u8]) -> u16 {
-    let mut crc: u16 = 0;
-    for &b in data {
-        crc ^= u16::from(b);
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0x8408 } else { crc >> 1 };
-        }
+    data.iter().fold(0, |crc, &b| crc16_step(crc, b))
+}
+
+fn crc16_step(mut crc: u16, b: u8) -> u16 {
+    crc ^= u16::from(b);
+    for _ in 0..8 {
+        crc = if crc & 1 != 0 { (crc >> 1) ^ 0x8408 } else { crc >> 1 };
     }
     crc
 }
+
+/// Most characters with failed parity one block may have and still be offered
+/// for repair. acarsdec's limit too; past it a guess is more likely than a fix.
+const MAX_REPAIRS: usize = 2;
 
 /// Assemble bytes from a bit slice, least-significant bit first, eight bits
 /// each — every bit inverted when `invert` is set.
@@ -154,37 +167,53 @@ fn printable(b: u8) -> char {
     }
 }
 
-/// Parse the header and text that follow `SOH`.
+/// Parse the header and text that follow `SOH`, repairing up to
+/// [`MAX_REPAIRS`] damaged characters against the block check.
 fn parse_from(rest: &[u8]) -> Option<AcarsFrame> {
+    let (idx, bad) = frame_extent(rest)?;
+    // The check runs over the header and text exactly as received — parity and
+    // all — from the mode character (the caller skipped SOH) through ETX, and
+    // the transmitted BCS carries the low byte first.
+    let bcs = u16::from_le_bytes([rest[idx], rest[idx + 1]]);
+    let syndrome = crc16(&rest[..idx]) ^ bcs;
+    if syndrome == 0 && bad.is_empty() {
+        return Some(decode(rest, idx, true, 0));
+    }
+    if let Some(flips) = repair(&rest[..idx], &bad, syndrome) {
+        let mut fixed = rest[..idx + 3].to_vec();
+        for &(i, mask) in &flips {
+            fixed[i] ^= mask;
+        }
+        // A repair has to leave a frame that stands on its own: same extent,
+        // every character's parity good.
+        if matches!(frame_extent(&fixed), Some((i, b)) if i == idx && b.is_empty()) {
+            return Some(decode(&fixed, idx, true, flips.len().max(1) as u8));
+        }
+    }
+    Some(decode(rest, idx, false, 0))
+}
+
+/// Where a block's check sequence starts, and which characters failed parity.
+/// `None` when it does not frame, or has more parity failures than can be
+/// repaired.
+fn frame_extent(rest: &[u8]) -> Option<(usize, Vec<usize>)> {
     // mode(1) address(7) ack(1) label(2) block_id(1) STX-or-ETX(1)
     if rest.len() < 13 {
         return None;
     }
-    let ch = printable;
-    let ck = |b: u8| -> Option<()> { parity_ok(b).then_some(()) };
-    ck(rest[0])?;
-    let mode = ch(rest[0]).to_string();
-    let mut address = String::new();
-    for &b in &rest[1..8] {
-        ck(b)?;
-        address.push(ch(b));
+    let mut bad = Vec::new();
+    let mut check = |i: usize| -> Option<()> {
+        if !parity_ok(rest[i]) {
+            bad.push(i);
+            if bad.len() > MAX_REPAIRS {
+                return None;
+            }
+        }
+        Some(())
+    };
+    for i in 0..13 {
+        check(i)?;
     }
-    ck(rest[8])?;
-    // A negative acknowledgement is the NAK control character, written out.
-    let ack = match rest[8] & 0x7f {
-        0x15 => "NAK".to_string(),
-        c => ch(c).to_string(),
-    };
-    ck(rest[9])?;
-    ck(rest[10])?;
-    // `_` and DEL is the general-response label, written `_d` by convention.
-    let label: String = match (rest[9] & 0x7f, rest[10] & 0x7f) {
-        (b'_', 0x7f) => "_d".to_string(),
-        (a, b) => [ch(a), ch(b)].iter().collect(),
-    };
-    ck(rest[11])?;
-    let block_id = ch(rest[11]).to_string();
-    ck(rest[12])?;
     // STX when text follows, ETX when the block has none — an uplink's
     // acknowledgement or a `_d` general response is only the header. Requiring
     // STX dropped every one of those.
@@ -193,44 +222,72 @@ fn parse_from(rest: &[u8]) -> Option<AcarsFrame> {
         0x03 => true,
         _ => return None,
     };
-
     // Text up to ETX/ETB, which carries parity like the rest.
-    let mut text = String::new();
     let mut idx = 13;
     while !ended && idx < rest.len().min(13 + 220) {
-        let b = rest[idx];
-        ck(b)?;
+        check(idx)?;
+        let c = rest[idx] & 0x7f;
         idx += 1;
-        if b & 0x7f == 0x03 || b & 0x7f == 0x17 {
-            ended = true;
-            break;
-        }
-        text.push(ch(b));
+        ended = c == 0x03 || c == 0x17;
     }
-    if !ended {
-        return None;
-    }
-
     // The block check is two unparitied bytes, then DEL.
-    if rest.len() < idx + 3 {
+    if !ended || rest.len() < idx + 3 {
         return None;
     }
-    // The check runs over the header and text exactly as received — parity and
-    // all — from the mode character (the caller skipped SOH) through ETX, and
-    // the transmitted BCS carries the low byte first.
-    let bcs = u16::from_le_bytes([rest[idx], rest[idx + 1]]);
-    let crc_ok = crc16(&rest[..idx]) == bcs;
+    Some((idx, bad))
+}
 
-    Some(AcarsFrame {
-        mode,
+/// The bit flips that make a damaged block check out, as (index, mask) pairs,
+/// or `None`. The parity failures say which characters were hit and the CRC
+/// says which bit: CRC-16 from a zero start is linear, so flipping one bit
+/// changes the sum by an amount that depends only on where the bit sits. A
+/// repair is one flip per failed character whose changes cancel the syndrome
+/// exactly. With every character's parity good, a syndrome of a single bit is
+/// a flipped bit in the check sequence itself, and the text stands.
+fn repair(data: &[u8], bad: &[usize], syndrome: u16) -> Option<Vec<(usize, u8)>> {
+    let effect = |i: usize, bit: u8| -> u16 {
+        (i + 1..data.len()).fold(crc16_step(0, 1 << bit), |c, _| crc16_step(c, 0))
+    };
+    match *bad {
+        [] => (syndrome.count_ones() == 1).then(Vec::new),
+        [i] => (0..8).find(|&b| effect(i, b) == syndrome).map(|b| vec![(i, 1u8 << b)]),
+        [i, j] => (0..8).find_map(|bi| {
+            let ei = effect(i, bi);
+            (0..8)
+                .find(|&bj| ei ^ effect(j, bj) == syndrome)
+                .map(|bj| vec![(i, 1u8 << bi), (j, 1u8 << bj)])
+        }),
+        _ => None,
+    }
+}
+
+/// The frame's fields, read without checking: [`frame_extent`] has framed it.
+fn decode(rest: &[u8], idx: usize, crc_ok: bool, repaired: u8) -> AcarsFrame {
+    let ch = printable;
+    // A negative acknowledgement is the NAK control character, written out.
+    let ack = match rest[8] & 0x7f {
+        0x15 => "NAK".to_string(),
+        c => ch(c).to_string(),
+    };
+    // `_` and DEL is the general-response label, written `_d` by convention.
+    let label: String = match (rest[9] & 0x7f, rest[10] & 0x7f) {
+        (b'_', 0x7f) => "_d".to_string(),
+        (a, b) => [ch(a), ch(b)].iter().collect(),
+    };
+    let address: String = rest[1..8].iter().map(|&b| ch(b)).collect();
+    let text =
+        if idx > 14 { rest[13..idx - 1].iter().map(|&b| ch(b)).collect() } else { String::new() };
+    AcarsFrame {
+        mode: ch(rest[0]).to_string(),
         // Right-aligned in its seven characters, padded with dots.
         address: address.trim_matches(|c| c == '.' || c == ' ').to_string(),
         ack,
         label,
-        block_id,
+        block_id: ch(rest[11]).to_string(),
         text,
         crc_ok,
-    })
+        repaired,
+    }
 }
 
 /// The ACARS demodulator: real audio in, bits out.
@@ -282,6 +339,8 @@ pub struct AcarsRx {
     /// Frames decoded with a good block check, and frames whose check failed.
     frames: u64,
     bad: u64,
+    /// Of the good frames, those the block check repaired.
+    repaired: u64,
 }
 
 impl AcarsRx {
@@ -317,6 +376,7 @@ impl AcarsRx {
             level: 0.0,
             frames: 0,
             bad: 0,
+            repaired: 0,
         }
     }
 
@@ -333,6 +393,10 @@ impl AcarsRx {
     /// Frames whose block check failed.
     pub fn bad(&self) -> u64 {
         self.bad
+    }
+
+    pub fn repaired(&self) -> u64 {
+        self.repaired
     }
 
     /// Consume audio, appending any messages found.
@@ -424,6 +488,9 @@ impl AcarsRx {
         match find_frame(&self.bits) {
             Some((msg, _)) if msg.crc_ok => {
                 self.frames += 1;
+                if msg.repaired > 0 {
+                    self.repaired += 1;
+                }
                 out.push(AcarsEvent::Message(msg));
                 self.drop_bits(self.bits.len());
             }
@@ -512,6 +579,7 @@ mod tests {
             block_id: "1".into(),
             text: "HELLO FROM ACARS".into(),
             crc_ok: true,
+            repaired: 0,
         }
     }
 
@@ -539,6 +607,7 @@ mod tests {
             block_id: "A".into(),
             text: String::new(),
             crc_ok: true,
+            repaired: 0,
         };
         let got = parse_frame(&encode(&msg)).expect("a header-only frame");
         assert_eq!(got.label, "_d", "the general-response label, as it is written");
@@ -609,16 +678,66 @@ mod tests {
         assert!(got.crc_ok);
     }
 
+    /// A bit knocked off anywhere in the text is put back: the character's
+    /// parity says where, the block check says which bit.
     #[test]
-    fn a_corrupt_block_check_is_reported_not_hidden() {
-        let mut bits = encode(&sample());
-        // Flip a text bit; the CRC must catch it.
-        let n = bits.len();
-        bits[n / 2] ^= 1;
-        match parse_frame(&bits) {
-            Some(m) => assert!(!m.crc_ok, "a corrupted frame must not claim a good check"),
-            None => {}
+    fn a_single_bit_error_is_repaired() {
+        let clean = encode(&sample());
+        // Bit-sync, char-sync, SOH: 5 bytes after the pre-key; the text starts
+        // 13 characters after SOH plus STX.
+        let text_at = 16 * 8 + (5 + 13) * 8;
+        for bit in 0..8 {
+            let mut bits = clean.clone();
+            bits[text_at + 8 * 3 + bit] ^= 1;
+            let got = parse_frame(&bits).expect("a frame");
+            assert!(got.crc_ok, "bit {bit}");
+            assert_eq!(got.repaired, 1, "bit {bit}");
+            assert_eq!(got.text, sample().text, "bit {bit}");
         }
+    }
+
+    /// One bit in each of two characters, header and text, is still a repair.
+    #[test]
+    fn two_damaged_characters_are_repaired() {
+        let mut bits = encode(&sample());
+        let soh = 16 * 8 + 4 * 8;
+        bits[soh + 8 * 3 + 2] ^= 1; // in the address
+        bits[soh + 8 * 20 + 5] ^= 1; // in the text
+        let got = parse_frame(&bits).expect("a frame");
+        assert!(got.crc_ok);
+        assert_eq!(got.repaired, 2);
+        assert_eq!(got.address, "N12345");
+        assert_eq!(got.text, sample().text);
+    }
+
+    /// A flipped bit in the check sequence leaves the text alone.
+    #[test]
+    fn a_damaged_check_sequence_does_not_reject_good_text() {
+        let mut bits = encode(&sample());
+        let n = bits.len();
+        bits[n - 8 * 3 + 4] ^= 1; // the BCS's low byte
+        let got = parse_frame(&bits).expect("a frame");
+        assert!(got.crc_ok);
+        assert_eq!(got.repaired, 1);
+        assert_eq!(got.text, sample().text);
+    }
+
+    /// Damage the parity cannot see — two bits in one character — is not
+    /// guessed at; and neither is a block with more failures than can be fixed.
+    #[test]
+    fn damage_past_repair_is_reported_not_hidden() {
+        let clean = encode(&sample());
+        let text_at = 16 * 8 + (5 + 13) * 8;
+        let mut two_in_one = clean.clone();
+        two_in_one[text_at] ^= 1;
+        two_in_one[text_at + 1] ^= 1;
+        let got = parse_frame(&two_in_one).expect("it still frames");
+        assert!(!got.crc_ok, "a corrupted frame must not claim a good check");
+        let mut three = clean;
+        for c in 0..3 {
+            three[text_at + 8 * c] ^= 1;
+        }
+        assert!(parse_frame(&three).is_none_or(|m| !m.crc_ok));
     }
 
     #[test]

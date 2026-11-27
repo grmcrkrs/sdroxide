@@ -755,6 +755,14 @@ struct Civ {
     po_meter: bool,
     /// Whether the AGC is commanded — see [`Civ::without_agc`].
     agc: bool,
+    /// Whether the antenna socket is probed on connect — see
+    /// [`Civ::without_antenna_probe`]. A radio that answers an unsupported
+    /// probe with silence instead of a NAK reads, to the link, as gone.
+    probe_antennas: bool,
+    /// Whether the mode is set with the G7250's `0x26 V M D K` frame — see
+    /// [`civ::set_mode_frame_g7250`]. Its `0x06` form carries no DATA field, so
+    /// the Icom pair cannot reach USB-D.
+    g7250_mode: bool,
 }
 
 /// How long after a broadcast a disagreeing polled answer is put down to the
@@ -785,6 +793,8 @@ impl Civ {
             rx_ant: None,
             po_meter: true,
             agc: true,
+            probe_antennas: true,
+            g7250_mode: false,
         }
     }
 
@@ -804,6 +814,23 @@ impl Civ {
     /// worse than none; SWR and ALC still show.
     fn without_po_meter(mut self) -> Civ {
         self.po_meter = false;
+        self
+    }
+
+    /// Do not probe the antenna socket on connect. The Xiegu and Icom profiles
+    /// ask which aerial the rig is on; a radio that does not implement the read
+    /// and answers with silence rather than a NAK leaves the probe waiting out
+    /// its timeout, over and over, which the link cannot tell from a rig that
+    /// has gone away.
+    fn without_antenna_probe(mut self) -> Civ {
+        self.probe_antennas = false;
+        self
+    }
+
+    /// Set the mode with the G7250's `0x26 V M D K` frame, which carries the
+    /// DATA bit its `0x06` form cannot express — see [`civ::set_mode_frame_g7250`].
+    fn g7250_mode(mut self) -> Civ {
+        self.g7250_mode = true;
         self
     }
 
@@ -856,6 +883,9 @@ impl Protocol for Civ {
     }
     fn set_mode(&mut self, m: Mode) -> Vec<u8> {
         self.seen_mode = Some(civ::mode_to_civ(m));
+        if self.g7250_mode {
+            return civ::set_mode_frame_g7250(self.radio, m);
+        }
         civ::set_mode_frames(self.radio, m, self.data_sub).concat()
     }
     fn ptt(&self, on: bool) -> Vec<u8> {
@@ -969,7 +999,7 @@ impl Protocol for Civ {
         if self.sockets > 1 { &civ::ANTENNAS[..self.sockets.min(civ::ANTENNAS.len())] } else { &[] }
     }
     fn antennas_probed(&self) -> bool {
-        true
+        self.probe_antennas
     }
     /// `18 00` / `18 01`, with the wake-up run in front of a power-on — see
     /// [`civ::power_frames`].
@@ -1313,6 +1343,17 @@ fn make_protocol(cfg: &CatConfig) -> Box<dyn Protocol> {
         CatFamily::TrUsdx => Box::new(trusdx::TrUsdx::new(cfg.trusdx_audio)),
         CatFamily::Rigctld => Box::new(rigctld::Rigctld::new()),
         CatFamily::Flrig => Box::new(flrig::Flrig::new(cfg.flrig_addr.trim().to_string())),
+        // The G7250 speaks the CI-V dialect but answers the connect-time
+        // probes — antenna socket above all — with silence, not a NAK, which
+        // the link reads as a radio that has gone away. Ask only what its CI-V
+        // reference documents: dial, mode and PTT.
+        CatFamily::G7250 => Box::new(
+            Civ::new(cfg.icom_radio_id, None, 0)
+                .without_po_meter()
+                .without_agc()
+                .without_antenna_probe()
+                .g7250_mode(),
+        ),
     }
 }
 
@@ -3023,6 +3064,7 @@ fn serial_thread(
                         }
                     }
                     Ok(CatCmd::Ptt(on)) => {
+                        tracing::info!(on, method = ?cfg.ptt, "CAT thread received a PTT command");
                         // Key-down has to land at the level the engine asserted
                         // for it — the drive, or the tune level under TUNE — so
                         // the rate limit below is not allowed to leave that
@@ -3099,6 +3141,7 @@ fn serial_thread(
                             PttMethod::Cat => {
                                 let f = protocol.ptt(on);
                                 ptt_written = on.then(Instant::now);
+                                tracing::info!(on, "writing CAT PTT frame to the radio");
                                 write_frame(
                                     &mut *port,
                                     &mut *protocol,

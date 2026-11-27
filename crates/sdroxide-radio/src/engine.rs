@@ -17,22 +17,22 @@ use sdroxide_adsb::{AdsbAction, AdsbController};
 use sdroxide_ais::{AisAction, AisController};
 use sdroxide_config::BandStacks;
 use sdroxide_digi::{
-    AcarsController, AprsController, AtChatController, CwController, DigiAction, DigiController,
-    DigiEngine, Fsk441Controller, FsqController, Fst4Controller, HellController, Js8Controller,
-    JtController, JttyController, Msk144Controller, NavtexController, PacketController,
-    Pi4Controller, Q65Controller, RadeController, RfPaintController, RifpController,
-    SstvController, TextModemController, TncController, WefaxController, WsprController,
+    AcarsController, AprsController, AtChatController, CwController, DigiAction,
+    DigiController, DigiEngine, Fsk441Controller, FsqController, Fst4Controller,
+    HellController, Js8Controller, JtController, JttyController, Msk144Controller,
+    NavtexController, PacketController, Pi4Controller, Q65Controller, RadeController,
+    RfPaintController, RifpController, SstvController, TextModemController,
+    TimeController, TncController, WefaxController, WsprController,
 };
 use sdroxide_drm::DrmDemod;
 use sdroxide_dsp::{
     AdcMeter, Agc, AutoNotch, Binaural, Cessb, DcBlock, Ddc, Decimator, DeepFilterNr, Demodulator,
     Duc, HumFilter, Modulator, MonoResampler, Nco, NeuralNr, NoiseBlanker, Nr2, SkFilter,
     SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler, SubToneGen, ToneBurst, VoiceChain,
-    channel_target_at, hd_radio_is_am, make_demod, make_modulator,
+    channel_target_at, make_demod, make_modulator,
 };
 use sdroxide_hfdl::HfdlController;
 use sdroxide_ism::{IsmAction, IsmController};
-use sdroxide_nrsc5::{HdDemod, Mode as HdMode};
 use sdroxide_qo100::Qo100Controller;
 use sdroxide_rigctld::{RigState, RigctldController};
 use sdroxide_skimmer::{SkimmerAction, SkimmerController};
@@ -506,13 +506,11 @@ const DRM_RETUNE_HZ: f64 = 2_000.0;
 /// How often the HD Radio status is polled. Faster than RDS, like DRM: the
 /// sync and the sideband MER are what an operator watches while tuning one in,
 /// and a half-second lag on those reads as a decoder that is not working.
-const HD_RADIO_INTERVAL: Duration = Duration::from_millis(250);
 
 /// How far the dial has to move before the HD Radio decoder is told to
 /// re-acquire. A commercial FM channel is 200 kHz wide and stations are spaced
 /// at least that far apart on the band, so half of one is comfortably inside
 /// "the same station" and anything past it is somebody else.
-const HD_RADIO_RETUNE_HZ: f64 = 100_000.0;
 
 /// How far the dial has to move before the RDS decoder is told to forget the
 /// station.
@@ -993,20 +991,12 @@ impl RxChain {
         // not early-return when the mode has not actually changed — so a rig
         // reporting its mode back can trigger it at any moment.
         self.demod = None;
-        // Every mode but these two comes from `make_demod`. Their decoders are
-        // C libraries — DRM's linked in, HD Radio's loaded at run time — which
-        // `sdroxide-dsp` cannot depend on and still build for the browser, so
-        // they are constructed here instead — see `Demodulator::take_drm` and
-        // `Demodulator::take_hd_radio`.
+        // Every mode but this one comes from `make_demod`. Its decoder is a
+        // C++ library linked in — which `sdroxide-dsp` cannot depend on and
+        // still build for the browser, so it is constructed here instead — see
+        // `Demodulator::take_drm`.
         self.demod = match rx.mode {
             Mode::Drm => Some(Box::new(DrmDemod::new(self.ddc.out_rate())) as Box<dyn Demodulator>),
-            Mode::HdRadio => {
-                // HD Radio is two decoders on two channel rates, and which one
-                // is wanted is a property of the dial: the FM hybrid or HD on
-                // AM (issue #489).
-                let hd = if hd_radio_is_am(dial_hz) { HdMode::Am } else { HdMode::Fm };
-                Some(Box::new(HdDemod::new(self.ddc.out_rate(), hd)) as Box<dyn Demodulator>)
-            }
             _ => make_demod(rx.mode, self.ddc.out_rate()),
         };
         if let Some(d) = self.demod.as_mut() {
@@ -1179,12 +1169,13 @@ impl RxChain {
                     let (db, whiten) = now.spec_params();
                     self.sbnr.set_params(db, whiten);
                 }
-                Some(NrEngine::Nr2) => {
+                Some(NrEngine::Nr2) | Some(NrEngine::Broadcast) => {
                     if switched {
                         self.nr2.reset();
                     }
                     let (over, floor) = now.nr2_params();
                     self.nr2.set_params(over, floor);
+                    self.nr2.set_music(now.engine() == Some(NrEngine::Broadcast));
                 }
                 Some(NrEngine::Spectral) => {
                     if switched {
@@ -1224,7 +1215,7 @@ impl RxChain {
                     self.sbnr.set_rate(fs);
                     self.sbnr.process(&mut self.audio_buf);
                 }
-                Some(NrEngine::Nr2) => {
+                Some(NrEngine::Nr2) | Some(NrEngine::Broadcast) => {
                     self.nr2.set_rate(fs);
                     self.nr2.process(&mut self.audio_buf);
                 }
@@ -1407,25 +1398,6 @@ impl RxChain {
         }
     }
 
-    /// What the HD Radio decoder has made of the broadcast since the last poll,
-    /// or `None` when nothing has moved. Only HD Radio ever answers.
-    fn take_hd_radio(&mut self) -> Option<sdroxide_types::HdRadioStatus> {
-        self.demod.as_mut().and_then(|d| d.take_hd_radio())
-    }
-
-    /// Re-acquire, for the same reason as [`RxChain::reset_rds`].
-    fn reset_hd_radio(&mut self) {
-        if let Some(d) = self.demod.as_mut() {
-            d.reset_hd_radio();
-        }
-    }
-
-    /// Decode a different programme of the HD Radio multiplex, 0-based.
-    fn set_hd_program(&mut self, program: u8) {
-        if let Some(d) = self.demod.as_mut() {
-            d.set_hd_program(program);
-        }
-    }
 }
 
 /// Where a running scan has got to.
@@ -3220,6 +3192,10 @@ struct Engine {
     /// see `sync_hfdl_window`.
     hfdl_ddc: Option<Ddc>,
     hfdl: Option<HfdlController>,
+    /// With `HfdlSettings::all_channels`, a lane for every other network
+    /// channel inside the span: frequency, mixer, decoder, last status.
+    hfdl_extra: Vec<(f64, Ddc, HfdlController, Option<sdroxide_types::HfdlStatus>)>,
+    hfdl_main_status: Option<sdroxide_types::HfdlStatus>,
     hfdl_buf: Vec<Complex32>,
     /// The stream rate `hfdl_ddc` was built to decimate — the same reason
     /// `qo100_in_rate` exists.
@@ -3298,8 +3274,6 @@ struct Engine {
     rds_dial_hz: f64,
     /// The same, for the DRM decoder — see [`DRM_RETUNE_HZ`].
     drm_dial_hz: f64,
-    /// The same, for the HD Radio decoder — see [`HD_RADIO_RETUNE_HZ`].
-    hd_dial_hz: f64,
     /// WSJT-X UDP broadcast: decodes, status and logged QSOs sent out for
     /// GridTracker, JTAlert, N1MM+ and Log4OM. Present while enabled.
     wsjtx: Option<sdroxide_wsjtx::WsjtxUdp>,
@@ -4206,13 +4180,6 @@ fn engine_thread(
     // Published so every UI attached to this engine — including a remote one
     // started by somebody else — can warn about it.
     state.oob_tx = !engine_cfg.tx_ham_only;
-    // Whether this machine has an nrsc5 to decode HD Radio with. Asked here, on
-    // the machine the decoder would run on, so a remote client greys the mode
-    // out for the station's reason rather than its own.
-    state.hd_radio_unavailable = source
-        .mode_unavailable(Mode::HdRadio)
-        .or_else(sdroxide_nrsc5::unavailable_reason)
-        .map(str::to_string);
     // Seeded here, next to the other config-derived state, so the very first
     // broadcast carries the real guard settings and no client ever renders the
     // 0.0 that `TxState::default()` would give it.
@@ -4745,6 +4712,8 @@ fn engine_thread(
         qo100_auto: Qo100Auto::default(),
         hfdl_ddc: None,
         hfdl: None,
+        hfdl_extra: Vec::new(),
+        hfdl_main_status: None,
         hfdl_buf: Vec::new(),
         hfdl_in_rate: 0.0,
         // Session-scoped only, for the same reason as `qo100_cfg`.
@@ -4777,7 +4746,6 @@ fn engine_thread(
         last_s_dbm: -127.0,
         rds_dial_hz: 0.0,
         drm_dial_hz: 0.0,
-        hd_dial_hz: 0.0,
         tci_srv: None,
         tci_cfg: TciServerConfig::default(),
         tci_srv_err: None,
@@ -5082,7 +5050,6 @@ fn engine_thread(
     let mut lane_sweeps: u64 = 0;
     let mut next_rds = Instant::now();
     let mut next_drm = Instant::now();
-    let mut next_hd = Instant::now();
     let mut next_session = Instant::now() + SESSION_SAVE_INTERVAL;
 
     // The band-dependent gain ranges, once, before anything is published: the
@@ -5649,12 +5616,6 @@ fn engine_thread(
                 let _ = engine.event_tx.send(RadioEvent::Drm(drm));
             }
         }
-        if now >= next_hd {
-            next_hd = now + HD_RADIO_INTERVAL;
-            if let Some(hd) = engine.main.as_mut().and_then(|c| c.take_hd_radio()) {
-                let _ = engine.event_tx.send(RadioEvent::HdRadio(hd));
-            }
-        }
         if now >= next_session {
             next_session = now + SESSION_SAVE_INTERVAL;
             engine.save_session();
@@ -5779,9 +5740,20 @@ impl Drop for Engine {
 }
 
 impl Engine {
+    /// The main receiver as the speakers should hear it: muted while HFDL's
+    /// monitor audio is switched off, so the operator can decode in silence
+    /// without touching the mute they use everywhere else.
+    fn speaker_rx0(&self) -> RxState {
+        let mut rx0 = self.state.rx[0];
+        if rx0.mode.is_hfdl() && !self.state.hfdl.monitor_audio {
+            rx0.muted = true;
+        }
+        rx0
+    }
+
     fn run_audio(&mut self, iq: &[Complex32]) {
         let want_rec_main = self.recorder.is_some() && !self.caps.rx_audio_external;
-        let rx0 = self.state.rx[0];
+        let rx0 = self.speaker_rx0();
         self.refresh_channel_rate();
         // Only the chain needs `main`: with no audio output there is none, and
         // a transceiver's own audio and the raw-I/Q lanes still have to be fed
@@ -5846,7 +5818,7 @@ impl Engine {
         self.sync_zoom();
 
         let want_rec_main = self.recorder.is_some() && !self.caps.rx_audio_external;
-        let rx0 = self.state.rx[0];
+        let rx0 = self.speaker_rx0();
         // Named apart so the compiler can see that the three lanes below borrow
         // disjoint fields of the engine.
         let analyzer = &mut self.analyzer;
@@ -6133,6 +6105,11 @@ impl Engine {
             self.hfdl_buf.clear();
             ddc.process(iq, &mut self.hfdl_buf);
             if let Some(c) = self.hfdl.as_ref() {
+                c.on_rx_iq(&self.hfdl_buf);
+            }
+            for (_, ddc, c, _) in self.hfdl_extra.iter_mut() {
+                self.hfdl_buf.clear();
+                ddc.process(iq, &mut self.hfdl_buf);
                 c.on_rx_iq(&self.hfdl_buf);
             }
         }
@@ -6433,12 +6410,13 @@ impl Engine {
                     let (db, whiten) = nr_level.spec_params();
                     self.audio_sbnr.set_params(db, whiten);
                 }
-                Some(NrEngine::Nr2) => {
+                Some(NrEngine::Nr2) | Some(NrEngine::Broadcast) => {
                     if switched {
                         self.audio_nr2.reset();
                     }
                     let (over, floor) = nr_level.nr2_params();
                     self.audio_nr2.set_params(over, floor);
+                    self.audio_nr2.set_music(nr_level.engine() == Some(NrEngine::Broadcast));
                 }
                 Some(NrEngine::Spectral) => {
                     if switched {
@@ -6474,7 +6452,7 @@ impl Engine {
                     self.audio_sbnr.set_rate(fs);
                     self.audio_sbnr.process(&mut self.audio_re);
                 }
-                Some(NrEngine::Nr2) => {
+                Some(NrEngine::Nr2) | Some(NrEngine::Broadcast) => {
                     self.audio_nr2.set_rate(fs);
                     self.audio_nr2.process(&mut self.audio_re);
                 }
@@ -7550,6 +7528,8 @@ impl Engine {
             // nothing further down would notice it had been handed an airline
             // datalink rather than a radio amateur's text.
             Box::new(AcarsController::new(self.digi_config.clone(), tap_rate))
+        } else if mode == Mode::Time {
+            Box::new(TimeController::new(self.digi_config.clone(), tap_rate))
         } else if mode.is_rifp() {
             Box::new(RifpController::new(self.digi_config.clone(), tap_rate))
         } else if mode.is_aprs() {
@@ -9273,11 +9253,6 @@ impl Engine {
             SetDrmConstellation { channel } => {
                 if let Some(c) = self.main.as_mut() {
                     c.set_drm_constellation(channel);
-                }
-            }
-            SetHdProgram { program } => {
-                if let Some(c) = self.main.as_mut() {
-                    c.set_hd_program(program);
                 }
             }
             SetToneSquelch { rx, tone } => self.state.rx[rx.index()].tone_sql = tone,
@@ -12003,6 +11978,10 @@ impl Engine {
             (true, true) => self.sync_hfdl_window(),
             _ => {}
         }
+        if self.hfdl.is_none() {
+            self.hfdl_main_status = None;
+        }
+        self.sync_hfdl_extra();
     }
 
     /// Re-seat the HFDL downconverter's mixer after a retune, and rebuild it
@@ -12022,18 +12001,95 @@ impl Engine {
             self.hfdl_in_rate = self.state.sample_rate;
             self.hfdl = Some(HfdlController::new(out_rate, self.state.hfdl));
             info!(rate = out_rate, "HFDL window rebuilt");
+            self.sync_hfdl_extra();
             return;
         }
-        let Some(ddc) = self.hfdl_ddc.as_mut() else { return };
-        ddc.set_offset_hz(self.state.hfdl.frequency_hz - self.state.center_hz);
+        if let Some(ddc) = self.hfdl_ddc.as_mut() {
+            ddc.set_offset_hz(self.state.hfdl.frequency_hz - self.state.center_hz);
+        }
+        self.sync_hfdl_extra();
     }
 
     /// Drain the HFDL decoder's latest status and forward it.
     fn poll_hfdl(&mut self) {
         let Some(c) = self.hfdl.as_ref() else { return };
-        let Some(status) = c.poll() else { return };
+        let mut fresh = false;
+        if let Some(st) = c.poll() {
+            self.hfdl_main_status = Some(st);
+            fresh = true;
+        }
+        for (_, _, c, last) in self.hfdl_extra.iter_mut() {
+            if let Some(st) = c.poll() {
+                *last = Some(st);
+                fresh = true;
+            }
+        }
+        if !fresh {
+            return;
+        }
+        let Some(mut status) = self.hfdl_main_status.clone() else { return };
+        // All channels: one log, newest first, every lane's bursts counted.
+        for st in self.hfdl_extra.iter().filter_map(|l| l.3.as_ref()) {
+            status.bursts += st.bursts;
+            status.decodes += st.decodes;
+            status.crc_ok += st.crc_ok;
+            status.crc_bad_frames += st.crc_bad_frames;
+            status.crc_bad_msgs += st.crc_bad_msgs;
+            status.level_dbfs = status.level_dbfs.max(st.level_dbfs);
+            status.log.extend(st.log.iter().cloned());
+        }
+        if !self.hfdl_extra.is_empty() {
+            status.log.sort_by(|a, b| b.unix.cmp(&a.unix));
+            status.log.truncate(sdroxide_types::HFDL_LOG_DEPTH);
+        }
         let _ = self.event_tx.send(RadioEvent::HfdlStatus(status));
     }
+
+    /// The other network channels the span holds, nearest the centre first,
+    /// at most seven: each lane is a worker thread and a decoder.
+    fn hfdl_extra_wanted(&self) -> Vec<f64> {
+        if !self.hfdl_wanted() || !self.state.hfdl.all_channels || self.hfdl.is_none() {
+            return Vec::new();
+        }
+        let (c, half) = (self.state.center_hz, self.state.sample_rate * 0.45 - 12_000.0);
+        let mut v: Vec<f64> = sdroxide_types::HFDL_CHANNELS_KHZ
+            .iter()
+            .map(|&k| k as f64 * 1000.0)
+            .filter(|f| (f - c).abs() < half && (f - self.state.hfdl.frequency_hz).abs() > 1.0)
+            .collect();
+        v.sort_by(|a, b| (a - c).abs().total_cmp(&(b - c).abs()));
+        v.truncate(7);
+        v.sort_by(f64::total_cmp);
+        v
+    }
+
+    fn sync_hfdl_extra(&mut self) {
+        let want = self.hfdl_extra_wanted();
+        let have: Vec<f64> = self.hfdl_extra.iter().map(|l| l.0).collect();
+        let rebuild = want != have || (self.state.sample_rate - self.hfdl_in_rate).abs() >= 1.0;
+        if rebuild {
+            self.hfdl_extra = want
+                .into_iter()
+                .map(|f| {
+                    let mut ddc =
+                        Ddc::new(self.state.sample_rate, sdroxide_types::HFDL_LANE_RATE_HZ);
+                    ddc.set_offset_hz(f - self.state.center_hz);
+                    let cfg = sdroxide_types::HfdlSettings { frequency_hz: f, ..self.state.hfdl };
+                    let ctl = HfdlController::new(ddc.out_rate(), cfg);
+                    (f, ddc, ctl, None)
+                })
+                .collect();
+            if !self.hfdl_extra.is_empty() {
+                info!(lanes = self.hfdl_extra.len(), "HFDL all-channels lanes");
+            }
+            return;
+        }
+        for (f, ddc, ctl, _) in self.hfdl_extra.iter_mut() {
+            ddc.set_offset_hz(*f - self.state.center_hz);
+            ctl.set_config(sdroxide_types::HfdlSettings { frequency_hz: *f, ..self.state.hfdl });
+        }
+    }
+
 
     /// Construct or tear down the weather-satellite lane: one fixed-frequency
     /// channel mixed from the sample window, like [`Self::sync_hfdl`]. The
@@ -17042,12 +17098,6 @@ impl Engine {
     }
 
     fn refresh_receive_path(&mut self) {
-        let hd_unavailable =
-            self.source.mode_unavailable(Mode::HdRadio).or_else(sdroxide_nrsc5::unavailable_reason);
-        if self.state.hd_radio_unavailable.as_deref() != hd_unavailable {
-            self.state.hd_radio_unavailable = hd_unavailable.map(str::to_string);
-            self.emit_state();
-        }
         let mode = self.state.rx[0].mode;
         if self.receive_mode_seen == Some(mode) {
             return;
@@ -17369,11 +17419,6 @@ impl Engine {
         self.center_trail.clear();
         self.stream_center_hz = self.source.center_hz();
         self.caps = caps;
-        self.state.hd_radio_unavailable = self
-            .source
-            .mode_unavailable(Mode::HdRadio)
-            .or_else(sdroxide_nrsc5::unavailable_reason)
-            .map(str::to_string);
         self.caps.center_is_dial = self.source.center_is_dial();
         self.caps.cw_audio_keyed = self.source.cw_audio_keyed();
         self.caps.commands_squelch = self.source.commands_squelch();
@@ -17663,21 +17708,6 @@ impl Engine {
             self.drm_dial_hz = dial;
             if let Some(c) = self.main.as_mut() {
                 c.reset_drm();
-            }
-        }
-        if (dial - self.hd_dial_hz).abs() > HD_RADIO_RETUNE_HZ {
-            // HD Radio's two variants are different decoders on different
-            // channel rates, and which is wanted is a property of the band the
-            // dial landed in — so a move between them is a rebuild of the
-            // chain, not a restart of the decoder (issue #489).
-            let variant_changed = hd_radio_is_am(self.hd_dial_hz) != hd_radio_is_am(dial);
-            self.hd_dial_hz = dial;
-            let rx = self.state.rx[0];
-            if let Some(c) = self.main.as_mut() {
-                c.reset_hd_radio();
-                if variant_changed && rx.mode == Mode::HdRadio {
-                    c.build_for_mode(&rx, dial);
-                }
             }
         }
         if let Some(c) = self.main.as_mut() {
@@ -18269,6 +18299,13 @@ impl Engine {
                 }
             }
             self.lead_tr_switch();
+            info!(
+                txf = rig_txf,
+                driver = %self.caps.driver,
+                audio_mode = self.audio_mode,
+                tx_audio = self.caps.tx_audio,
+                "keying transmitter"
+            );
             match self.source.tx_begin(rig_txf, begin_rate) {
                 Ok(tx_rate) => {
                     // Rate-match the digital modes to whatever this radio
@@ -19873,26 +19910,6 @@ impl Engine {
         if offset <= 0.0 {
             return 0.0;
         }
-        // FM HD Radio needs no guard, and sized from its channel the guard did
-        // harm. That channel is nrsc5's 744 kHz sample rate, so on an RSPdx at
-        // 2 Msps the guard came to 400 kHz and CTR left the dial a fifth of the
-        // window below centre. What it protects is not there: the digital
-        // carriers sit at +/-129 to +/-198 kHz, and the middle of the channel is
-        // the analog FM, which nrsc5 does not decode from — so the DC spike on
-        // the carrier lands in the part nobody reads. Measured on an RSPdx
-        // against CITE-FM 107.3 and WVPS 107.9: MER 12.3/12.2 and 14.1/14.0 dB
-        // with the LO clear of the signal, 12.4/12.3 and 14.1/14.0 with it on
-        // the carrier, CBER 0 throughout, and the two sidebands kept matching,
-        // which a zero-IF image mirroring one onto the other would have broken.
-        //
-        // Exempted here rather than in `guarded_center`, because
-        // `keep_vfo_in_span` reads the same guard on every pass and would
-        // otherwise retune the LO straight back off the carrier. HD on AM keeps
-        // its guard: the innermost digital carriers there sit within a few kHz
-        // of the carrier, under the analog audio.
-        if self.state.rx[0].mode == Mode::HdRadio && !hd_radio_is_am(self.state.rx_freq_hz()) {
-            return 0.0;
-        }
         let channel = self.main.as_ref().map(|c| c.channel_rate()).unwrap_or(48_000.0);
         (channel * 0.6).min(offset * 0.8)
     }
@@ -20162,7 +20179,7 @@ fn rig_mode_class(m: Mode) -> u8 {
         | Mode::Spec => 1,
         // DRM sits on the dial in a channel about as wide as AM's, and a
         // rig has no DRM setting to report back — see `to_hamlib_mode`.
-        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars => 2,
+        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars | Mode::Time => 2,
         Mode::Cw => 3,
         // RIFP, VHF packet, APRS, VHF SSTV and VHF RTTY are data on an FM
         // carrier, so a rig reporting plain FM is still where we left it.
@@ -20178,8 +20195,7 @@ fn rig_mode_class(m: Mode) -> u8 {
         // operator having left the mode.
         | Mode::Adsb
         | Mode::Vdl2
-        | Mode::Ais
-        | Mode::HdRadio => 5,
+        | Mode::Ais => 5,
     }
 }
 

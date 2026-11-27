@@ -15,3 +15,5 @@ tracing.workspace = true
 # version `sdroxide-solar` uses for its space-weather feeds, so it adds no build
 # time. Pure-Rust TLS.
 ureq = "3.4"
+# Unpacking HFCC's season archive (already in the tree via other crates).
+flate2 = "1"

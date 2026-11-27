@@ -38,13 +38,25 @@ use crate::view::ViewState;
 /// does: which folder a memory is filed under is a lookup into the folder list,
 /// and the painter has no business holding one.
 pub struct MemMark {
-    /// Which memory this is, for [`sdroxide_types::Command::RecallMemory`] when
-    /// the mark is clicked.
-    pub id: u32,
+    /// What a click on the mark does.
+    pub target: MarkTarget,
     /// The memory's dial frequency.
     pub freq_hz: f64,
     /// Already formatted — `Mem: folder / name`.
     pub text: String,
+    /// A small badge after the text, as the network spot boxes carry one
+    /// (`DX`, `POTA`); empty for none.
+    pub tag: String,
+}
+
+/// What a mark stands for, and so what clicking it does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MarkTarget {
+    /// A stored memory, recalled whole with
+    /// [`sdroxide_types::Command::RecallMemory`].
+    Memory(u32),
+    /// An HFDL channel: switch to HFDL and listen there.
+    Hfdl,
 }
 
 /// One mark, placed. Produced by [`layout`] and consumed by [`draw`], with the
@@ -56,7 +68,13 @@ pub struct MemBox {
     pub idx: usize,
     /// The frequency line, from the strip edge out past the label.
     tick: [eframe::egui::Pos2; 2],
+    /// Drawn as a network spot box is — leader, signal line and badge — in
+    /// the HFDL colour, rather than as a memory label.
+    hfdl: bool,
     galley: std::sync::Arc<eframe::egui::Galley>,
+    tag: Option<std::sync::Arc<eframe::egui::Galley>>,
+    /// The waterfall's height, for the signal line an HFDL box draws.
+    wf_y: eframe::egui::Rangef,
 }
 
 const BOX_H: f32 = 16.0;
@@ -76,6 +94,13 @@ const MAX_LANES: usize = 4;
 const BOX_MAX_W: f32 = 240.0;
 /// Fraction of the waterfall the lanes may take, band-plan strip included.
 const MAX_FRAC: f32 = 0.5;
+/// HFDL boxes take the network spot boxes' measurements, so the two read as
+/// the same kind of thing: a station, named, beside its signal.
+const SPOT_BOX_H: f32 = 18.0;
+const SPOT_ID_PT: f32 = 12.5;
+const SPOT_TAG_PT: f32 = 9.5;
+const SPOT_LEADER: f32 = 14.0;
+
 /// The same, with a mode panel sharing the height — see [`super::bandplan`],
 /// which steps aside on the same reasoning: what is left of the waterfall *is*
 /// the signal being worked.
@@ -104,15 +129,23 @@ pub fn layout(
         return out;
     }
     let fs = crate::theme::panadapter_font_scale();
-    let box_h = BOX_H * fs;
+    let sfs = crate::theme::skimmer_font_scale();
+    let box_h = (BOX_H * fs).max(SPOT_BOX_H * sfs);
     let frac = if panel_below { PANEL_MAX_FRAC } else { MAX_FRAC };
     let fit = ((wf.height() * frac - strip_h) / (box_h + LANE_GAP)).floor().max(0.0) as usize;
-    let lanes = fit.min(MAX_LANES);
+    let mut lanes = fit.min(MAX_LANES);
+    // HFDL marks are what the HFDL panel is tuned with, and that panel is
+    // the one squeezing the waterfall; keep them a lane whenever one fits.
+    if lanes == 0
+        && marks.iter().any(|m| m.target == MarkTarget::Hfdl)
+        && wf.height() - strip_h >= 2.0 * box_h
+    {
+        lanes = 1;
+    }
     if lanes == 0 {
         return out;
     }
 
-    let ink = crate::theme::scope().good;
     let font = FontId::proportional(PT * fs);
 
     // In screen order, so packing a label into a lane only ever has to look
@@ -129,21 +162,38 @@ pub fn layout(
     let edge = if flip { wf.top() + strip_h } else { wf.bottom() - strip_h };
     let mut lane_right: Vec<f32> = Vec::new();
     for (x, idx, m) in vis {
-        // Truncated rather than clipped, so a name too long for the box says so
-        // with an ellipsis instead of stopping mid-word.
-        let mut job = LayoutJob::single_section(
-            m.text.clone(),
-            TextFormat { font_id: font.clone(), color: ink, ..Default::default() },
-        );
-        job.wrap = TextWrapping::truncate_at_width(BOX_MAX_W * fs - 2.0 * PAD_X);
-        let galley = p.layout_job(job);
-        let w = galley.size().x + 2.0 * PAD_X;
-        // Centred on its own frequency, but never hanging off the picture: a
-        // label pushed back inside is still tied to its dial by the line.
-        let left = (x - w * 0.5).clamp(wf.left(), (wf.right() - w).max(wf.left()));
+        let hfdl = m.target == MarkTarget::Hfdl;
+        let ink = mark_ink(hfdl);
+        let (galley, tag, w, left, start) = if hfdl {
+            let galley = p.layout_no_wrap(m.text.clone(), FontId::monospace(SPOT_ID_PT * sfs), ink);
+            let tag = (!m.tag.is_empty()).then(|| {
+                p.layout_no_wrap(
+                    m.tag.clone(),
+                    FontId::monospace(SPOT_TAG_PT * sfs),
+                    crate::theme::scope_gray(180),
+                )
+            });
+            let w = 2.0 * PAD_X + galley.size().x + tag.as_ref().map_or(0.0, |t| 6.0 + t.size().x);
+            // To the right of its signal on a leader, as a network spot sits.
+            (galley, tag, w, x + SPOT_LEADER, x)
+        } else {
+            // Truncated rather than clipped, so a name too long for the box says
+            // so with an ellipsis instead of stopping mid-word.
+            let mut job = LayoutJob::single_section(
+                m.text.clone(),
+                TextFormat { font_id: font.clone(), color: ink, ..Default::default() },
+            );
+            job.wrap = TextWrapping::truncate_at_width(BOX_MAX_W * fs - 2.0 * PAD_X);
+            let galley = p.layout_job(job);
+            let w = galley.size().x + 2.0 * PAD_X;
+            // Centred on its own frequency, but never hanging off the picture:
+            // a label pushed back inside is still tied to its dial by the line.
+            let left = (x - w * 0.5).clamp(wf.left(), (wf.right() - w).max(wf.left()));
+            (galley, None, w, left, left)
+        };
         let mut lane = lane_right.len();
         for (k, &r) in lane_right.iter().enumerate() {
-            if left >= r {
+            if start >= r {
                 lane = k;
                 break;
             }
@@ -166,19 +216,30 @@ pub fn layout(
             rect: Rect::from_min_size(pos2(left, top), vec2(w, box_h)),
             idx,
             tick: [pos2(x, edge), pos2(x, tip)],
+            hfdl,
             galley,
+            tag,
+            wf_y: wf.y_range(),
         });
     }
     out
 }
 
+fn mark_ink(hfdl: bool) -> Color32 {
+    if hfdl { crate::theme::CYAN() } else { crate::theme::scope().good }
+}
+
 /// Paint what [`layout`] placed. `hovered` is the box the pointer is over, if
 /// any — it brightens, because a mark that can be pressed has to say so.
 pub fn draw(p: &Painter, boxes: &[MemBox], hovered: Option<usize>) {
-    let ink = crate::theme::scope().good;
-    let line = Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 140);
     for (k, b) in boxes.iter().enumerate() {
         let on = hovered == Some(k);
+        if b.hfdl {
+            draw_spot_style(p, b, on);
+            continue;
+        }
+        let ink = mark_ink(false);
+        let line = Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 140);
         let edge = if on { ink } else { line };
         p.line_segment(b.tick, Stroke::new(1.0, edge));
         p.circle_filled(b.tick[0], 1.8, ink);
@@ -197,5 +258,29 @@ pub fn draw(p: &Painter, boxes: &[MemBox], hovered: Option<usize>) {
         let g = b.galley.clone();
         let y = b.rect.top() + (b.rect.height() - g.size().y) * 0.5;
         p.galley(pos2(b.rect.left() + PAD_X, y), g, ink);
+    }
+}
+
+/// An HFDL box, drawn the way the network spot boxes are: a faint line over
+/// the signal the whole height of the waterfall, a leader across to the box,
+/// the name in the box's colour and a grey badge after it.
+fn draw_spot_style(p: &Painter, b: &MemBox, on: bool) {
+    let ink = mark_ink(true);
+    let border =
+        if on { ink } else { Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), 225) };
+    let x = b.tick[0].x;
+    let cy = b.rect.center().y;
+    let faint =
+        Color32::from_rgba_unmultiplied(ink.r(), ink.g(), ink.b(), if on { 170 } else { 85 });
+    p.vline(x, b.wf_y, Stroke::new(1.0, faint));
+    p.line_segment([pos2(x, cy), pos2(b.rect.left(), cy)], Stroke::new(1.0, border));
+    p.circle_filled(pos2(x, cy), 1.8, border);
+    p.rect_filled(b.rect, 2.0, Color32::from_rgba_unmultiplied(6, 12, 20, 232));
+    p.rect_stroke(b.rect, 2.0, Stroke::new(if on { 1.5 } else { 1.0 }, border), StrokeKind::Inside);
+    let g = b.galley.clone();
+    let gx = b.rect.left() + PAD_X;
+    p.galley(pos2(gx, cy - g.size().y * 0.5), g.clone(), border);
+    if let Some(t) = &b.tag {
+        p.galley(pos2(gx + g.size().x + 6.0, cy - t.size().y * 0.5), t.clone(), Color32::WHITE);
     }
 }

@@ -54,6 +54,7 @@ pub mod scheduler;
 pub mod squelch;
 pub mod sstv_controller;
 pub mod text_modem;
+pub mod time_controller;
 pub mod tnc_controller;
 pub mod wefax_controller;
 pub mod wspr;
@@ -90,6 +91,7 @@ pub use rifp_controller::RifpController;
 pub use scheduler::SlotScheduler;
 pub use sstv_controller::SstvController;
 pub use text_modem::TextModemController;
+pub use time_controller::TimeController;
 pub use tnc_controller::TncController;
 pub use wefax_controller::WefaxController;
 pub use wspr_controller::WsprController;
@@ -388,6 +390,8 @@ mod dispatch_tests {
             "navtex"
         } else if mode == Mode::Acars {
             "acars"
+        } else if mode == Mode::Time {
+            "time"
         } else if mode.is_rifp() {
             "rifp"
         } else if mode.is_aprs() {
@@ -461,6 +465,7 @@ mod dispatch_tests {
         assert_eq!(pick(Mode::Wefax), "wefax");
         assert_eq!(pick(Mode::Navtex), "navtex");
         assert_eq!(pick(Mode::Acars), "acars");
+        assert_eq!(pick(Mode::Time), "time");
         // Both packet modes reach the one packet controller. HF packet is the
         // quiet trap of the pair: it is a keyboard-shaped mode on a sideband,
         // so `is_text_modem` further down would look like a plausible home and

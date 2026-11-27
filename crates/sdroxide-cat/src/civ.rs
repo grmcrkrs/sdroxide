@@ -91,7 +91,7 @@ pub fn mode_to_civ(m: Mode) -> u8 {
         | Mode::Data2g
         // AtChat NET is a 2.7 kHz COFDM keyboard/file mode on a sideband.
         | Mode::AtChat => 0x01,
-        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars => 0x02,
+        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars | Mode::Time => 0x02,
         Mode::Cw => 0x03,
         // RIFP is FSK on the carrier, and VHF packet frequency-modulates it,
         // so a CAT rig has to be in FM for the dial to mean what they mean by
@@ -107,8 +107,7 @@ pub fn mode_to_civ(m: Mode) -> u8 {
         | Mode::RttyFm
         | Mode::Adsb
         | Mode::Vdl2
-        | Mode::Ais
-        | Mode::HdRadio => 0x05,
+        | Mode::Ais => 0x05,
         // Wide FM has a mode byte of its own on CI-V, and it is not the same
         // one as narrow FM. Sending `0x05` for a broadcast station left the rig
         // in narrow FM, so selecting WFM did nothing at all (issue #494).
@@ -202,6 +201,23 @@ pub fn set_mode_frames(radio: u8, m: Mode, data_sub: Option<u8>) -> Vec<Vec<u8>>
         out.push(frame(radio, 0x1A, &[sub, on as u8, 0x01]));
     }
     out
+}
+
+/// The G7250's mode set: `0x26 V M D K` — VFO, mode, DATA and filter group in
+/// one frame.
+///
+/// This radio has no separate DATA switch the way Icom does: its `0x06` mode
+/// frame carries no DATA field at all, so the Icom pair in [`set_mode_frames`]
+/// lands a digital over in plain USB with the rig still taking transmit audio
+/// from the microphone. `0x26` is the form that carries the DATA bit, and
+/// D=01 on M=01 (USB) is what the panel calls USB-D — the only mode whose
+/// transmit audio the rig takes from its USB playback endpoint rather than the
+/// microphone.
+pub fn set_mode_frame_g7250(radio: u8, m: Mode) -> Vec<u8> {
+    let data = u8::from(m.is_digital() || matches!(m, Mode::Digu | Mode::Digl));
+    // V=00 selects the VFO the dial is on; K=01 the same filter group the
+    // Icom form picks for every mode.
+    frame(radio, 0x26, &[0x00, mode_to_civ(m), data, 0x01])
 }
 pub fn ptt_frame(radio: u8, on: bool) -> Vec<u8> {
     frame(radio, 0x1C, &[0x00, on as u8])
@@ -1303,6 +1319,25 @@ mod tests {
             assert_eq!(mode(m, Some(0x06))[0][5], 0x05, "{} is not FM", m.label());
             assert_eq!(mode(m, Some(0x06))[1][6], 0x01, "{} left DATA off", m.label());
         }
+    }
+
+    /// The G7250 sets mode and DATA in one `0x26 V M D K` frame: its `0x06`
+    /// form has no DATA field, so without this a digital over stays in plain
+    /// USB and the rig keeps reading transmit audio from the microphone.
+    #[test]
+    fn the_g7250_carries_data_inside_the_mode_frame() {
+        assert_eq!(
+            set_mode_frame_g7250(0x94, Mode::Ft8),
+            vec![0xFE, 0xFE, 0x94, 0xE0, 0x26, 0x00, 0x01, 0x01, 0x01, 0xFD]
+        );
+        assert_eq!(
+            set_mode_frame_g7250(0x94, Mode::Usb),
+            vec![0xFE, 0xFE, 0x94, 0xE0, 0x26, 0x00, 0x01, 0x00, 0x01, 0xFD]
+        );
+        assert_eq!(
+            set_mode_frame_g7250(0x94, Mode::Acars),
+            vec![0xFE, 0xFE, 0x94, 0xE0, 0x26, 0x00, 0x02, 0x01, 0x01, 0xFD]
+        );
     }
 
     /// Wide FM is its own CI-V mode byte, not narrow FM with a wider filter.

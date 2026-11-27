@@ -269,6 +269,7 @@ impl eframe::App for SdroxideApp {
         // Whether the band selector can dock beside the waterfall, from the
         // same column: the top bar's chip reads it before the column is drawn.
         self.band_dock_room = super::top_bar::band_dock_room(tier, ui.max_rect().width());
+        self.track_sw_broadcast();
         // …and the two questions the tier does not answer, published the same
         // way and for the same reason — the operator's override lives in
         // settings the context cannot see. `Small screen` asked for on a tall
@@ -1058,7 +1059,6 @@ impl eframe::App for SdroxideApp {
         self.snr_guide_publish(&ctx);
         self.rds_window(&ctx);
         self.drm_window(&ctx, &mut cmds);
-        self.hd_window(&ctx, &mut cmds);
         self.voice_window(&ctx, &mut cmds);
         self.tx_audio_window(&ctx, &mut cmds);
         self.settings_window(&ctx, &mut cmds);
@@ -1102,10 +1102,12 @@ impl eframe::App for SdroxideApp {
             // The geometry the window should open at, from this screen's
             // settings. Only consulted when the window is (re)built.
             self.solar.set_window_seed(self.ui_settings.solar3d_window);
+            let hfdl = if self.solar.open { self.hfdl_globe() } else { Default::default() };
             let lock_change = self.solar.viewport(
                 &ctx,
                 &grid,
                 traffic,
+                hfdl,
                 awards,
                 prop,
                 std::sync::Arc::clone(&self.sat_cfg),
@@ -1255,6 +1257,14 @@ impl eframe::App for SdroxideApp {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, &self.view_key, &self.view);
+        // Written here rather than as the dial moves: tuning through a band
+        // would otherwise rewrite the file every frame. eframe saves on exit
+        // and every half minute, which is often enough for a bookmark.
+        if std::mem::take(&mut self.sw_bc_dirty) {
+            super::persist::persist_sw_broadcast_last(&self.sw_bc_last);
+        }
+        #[cfg(target_arch = "wasm32")]
+        eframe::set_value(storage, "sw_broadcast_last", &self.sw_bc_last);
         // The station-wide keys are written by exactly one tab — every tab
         // holds its own copy of these, and the last to save would otherwise
         // overwrite the tab the operator actually changed them on.
@@ -1541,6 +1551,8 @@ impl SdroxideApp {
                         self.navtex_panel(ui, cmds, panel_h);
                     } else if mode == Mode::Acars {
                         self.acars_panel(ui, cmds, panel_h);
+                    } else if mode == Mode::Time {
+                        self.time_panel(ui, cmds, panel_h);
                     } else if mode.is_image() {
                         self.image_panel(ui, cmds, mode);
                     } else if mode.is_rf_paint() {
@@ -1996,7 +2008,6 @@ impl SdroxideApp {
                 RadioEvent::WefaxStatus(s) => self.wefax.status = s,
                 RadioEvent::Rds(d) => self.on_rds(d),
                 RadioEvent::Drm(d) => self.on_drm(d),
-                RadioEvent::HdRadio(d) => self.on_hd(d),
                 // A whole-table snapshot, so it replaces rather than merges: the
                 // engine's table is authoritative and already carries the history
                 // — first heard, times heard — that a merge here would be

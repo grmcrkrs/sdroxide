@@ -675,6 +675,9 @@ pub fn build(
     if st.layer(layer::QSO) {
         digi_traffic(&mut s, st, &b, &cam, unix_s, anim_t);
     }
+    if st.layer(layer::HFDL) {
+        hfdl_aircraft(&mut s, st, &b, &cam, anim_t);
+    }
     if let Some(d) = data {
         let now = unix_s as i64;
         if st.layer(layer::SPOTS) {
@@ -2088,6 +2091,51 @@ fn station_label(
 /// park anywhere in that hour (see [`SolarUi::lapse_head`]). Live, the head sits
 /// at now and the trail is simply "recent activity"; wound back, the same
 /// machinery is a time-lapse of the band.
+/// HFDL aircraft: a dot and a name for each one the HFDL panel has located.
+/// The one its card shows is drawn larger in pink, with its track so far and
+/// a live path to the ground station it was heard through.
+fn hfdl_aircraft(s: &mut Scene, st: &SolarUi, b: &Bodies, cam: &Camera, anim_t: f32) {
+    let earth_px = cam.pixels_for(b.earth, b.earth_r);
+    let fade = ((earth_px - 3.0) / 9.0).clamp(0.0, 1.0);
+    if fade <= 0.0 || st.hfdl.planes.is_empty() {
+        return;
+    }
+    let (ex, ey, ez) = b.earth_basis;
+    let to_world = |v: sdroxide_solar::Vec3, lift: f32| {
+        b.earth + (ex * v.x as f32 + ey * v.y as f32 + ez * v.z as f32) * (b.earth_r * lift)
+    };
+    let names = st.layer(layer::LABELS) && earth_px > STATION_LABEL_MIN_PX;
+    for p in &st.hfdl.planes {
+        let color = if p.featured { ink::PINK } else { ink::YELLOW };
+        if p.featured {
+            for w in p.trail.windows(2) {
+                arc(s, b, &to_world, w[0], w[1], color, 1.4, 0.7 * fade, None, false);
+            }
+            if let Some(gs) = p.gs {
+                arc(s, b, &to_world, gs, (p.lat, p.lon), ink::CYAN, 2.2, fade, Some(anim_t), false);
+            }
+        }
+        let size: f32 = if p.featured { 9.0 } else { 6.0 };
+        s.sprites.push(SpriteInst {
+            center: to_world(ephem::geodetic_to_body(p.lat, p.lon), MARK_LIFT).arr(),
+            size_px: size.min(earth_px * 0.9),
+            color: lin(color, (0.35 + 0.65 * p.fade) * fade),
+            params: [SPRITE_DOT, 0.0, 0.0, 0.0],
+        });
+        if names {
+            station_label(
+                s,
+                b,
+                cam,
+                (p.lat, p.lon),
+                &p.label,
+                lin_color(color, (0.55 + 0.45 * p.fade) * fade),
+                Label::station_rank(if p.featured { 1.0 } else { p.fade }),
+            );
+        }
+    }
+}
+
 fn digi_traffic(s: &mut Scene, st: &SolarUi, b: &Bodies, cam: &Camera, now: f64, anim_t: f32) {
     let earth_px = cam.pixels_for(b.earth, b.earth_r);
     // Below this the Earth is too small for a point on its surface to mean

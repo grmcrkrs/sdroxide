@@ -1476,7 +1476,12 @@ pub(crate) fn write_tx_audio(
         Some(rs) => rs.push(audio, scratch),
         None => scratch.extend_from_slice(audio),
     }
-    for &s in scratch.iter() {
+    // A stalled playback ring must cost one buffer, not the whole over. The
+    // retry budget is per buffer: once it is spent the rest of the samples are
+    // dropped outright. Retrying every remaining sample against a dead output
+    // device is what used to freeze the engine mid-transmission with the radio
+    // keyed — the loop never reached the unkey.
+    'samples: for &s in scratch.iter() {
         for _ in 0..2 {
             let mut v = s;
             let mut tries = 0u32;
@@ -1484,7 +1489,7 @@ pub(crate) fn write_tx_audio(
                 v = x;
                 tries += 1;
                 if tries > 200 {
-                    break; // output device stalled — drop rather than hang TX
+                    break 'samples; // output device stalled — drop the buffer
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }

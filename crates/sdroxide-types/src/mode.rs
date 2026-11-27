@@ -13,6 +13,10 @@ pub enum Mode {
     Am,
     Sam,
     Nfm,
+    /// Reads a config saved before HD Radio (NRSC-5) was removed: the mode
+    /// was FM broadcast either way, so it lands here rather than quarantining
+    /// the whole file. Names only — postcard numbers by position.
+    #[serde(alias = "HdRadio")]
     Wfm,
     Digu,
     Digl,
@@ -254,18 +258,6 @@ pub enum Mode {
     /// decoded/encoded by `sdroxide-atchat`. Appended for the same reason as
     /// [`Mode::Hell`].
     AtChat,
-    /// HD Radio (NRSC-5) — the digital multiplex broadcast alongside an
-    /// analogue FM or AM carrier in North America: OFDM sidebands carrying
-    /// CD-quality audio (or several programmes) plus the station's name,
-    /// slogan and short text messages.
-    ///
-    /// A broadcast mode like [`Mode::Drm`], and receive only: it is something
-    /// to listen to, so it is a *demodulator* rather than one of the digital
-    /// modes above — no transmit, no QSO, no transcript. The analogue carrier
-    /// rides along inside the same channel, so the dial is the analogue
-    /// station's frequency and the digital sidebands sit either side of it.
-    /// Appended for the same reason as [`Mode::Hell`].
-    HdRadio,
     /// ACARS — the VHF aircraft datalink around 130 MHz (issue #436): an AM
     /// carrier in the airband carrying 2400-baud MSK, character-oriented, with
     /// odd parity and a 16-bit block check. Receive only: it is an airline
@@ -424,6 +416,11 @@ pub enum Mode {
     ///
     /// Appended for the same reason as [`Mode::Hell`].
     Contestia,
+    /// Time signals: WWV and WWVH on shortwave, WWVB on 60 kHz and CHU. An
+    /// AM channel whose audio is handed to a decoder that reads the station's
+    /// time code and compares it with the computer's clock. Receive only.
+    /// Appended for the same reason as [`Mode::Hell`].
+    Time,
 }
 
 /// The bands on which a mode that keeps phone practice rides the lower
@@ -453,7 +450,6 @@ impl Mode {
         Mode::Nfm,
         Mode::Wfm,
         Mode::Drm,
-        Mode::HdRadio,
         Mode::Adsb,
         Mode::Vdl2,
         Mode::Ais,
@@ -482,6 +478,7 @@ impl Mode {
         Mode::Wefax,
         Mode::Navtex,
         Mode::Acars,
+        Mode::Time,
         Mode::Olivia,
         Mode::Thor,
         Mode::Contestia,
@@ -508,7 +505,7 @@ impl Mode {
     /// packet, RF Paint). All are USB underneath except RIFP, VHF packet and
     /// VHF SSTV, which frequency-modulate the carrier, and ACARS, which is
     /// received in AM.
-    pub const DIGITAL: [Mode; 38] = [
+    pub const DIGITAL: [Mode; 39] = [
         Mode::Ft8,
         Mode::Ft4,
         Mode::Ft2,
@@ -540,6 +537,7 @@ impl Mode {
         Mode::Wefax,
         Mode::Navtex,
         Mode::Acars,
+        Mode::Time,
         Mode::RfPaint,
         Mode::Rade,
         Mode::Packet,
@@ -554,6 +552,7 @@ impl Mode {
         matches!(
             self,
             Mode::Acars
+                | Mode::Time
                 | Mode::Ft8
                 | Mode::Ft4
                 | Mode::Ft2
@@ -698,7 +697,13 @@ impl Mode {
     pub fn is_carrier_centered(self) -> bool {
         matches!(
             self,
-            Mode::Rifp | Mode::Packet | Mode::Aprs | Mode::SstvFm | Mode::RttyFm | Mode::Acars
+            Mode::Rifp
+                | Mode::Packet
+                | Mode::Aprs
+                | Mode::SstvFm
+                | Mode::RttyFm
+                | Mode::Acars
+                | Mode::Time
         )
     }
 
@@ -963,10 +968,10 @@ impl Mode {
                 | Mode::Adsb
                 | Mode::Navtex
                 | Mode::Acars
+                | Mode::Time
                 | Mode::Vdl2
                 | Mode::Isb
                 | Mode::Ais
-                | Mode::HdRadio
                 // A decoder for a beacon network's signal, not a beacon
                 // implementation — see `Mode::Pi4`'s own doc comment.
                 | Mode::Pi4
@@ -1031,6 +1036,7 @@ impl Mode {
             Mode::RttyFm => "RTTY-FM",
             Mode::Navtex => "NAVTEX",
             Mode::Acars => "ACARS",
+            Mode::Time => "TIME",
             Mode::Sstv => "SSTV",
             Mode::SstvFm => "SSTV-FM",
             Mode::Olivia => "OLIVIA",
@@ -1052,7 +1058,6 @@ impl Mode {
             Mode::Wspr => "WSPR",
             Mode::Pi4 => "PI4",
             Mode::Drm => "DRM",
-            Mode::HdRadio => "HD RADIO",
             Mode::Adsb => "ADS-B",
             Mode::Vdl2 => "VDL2",
             Mode::Isb => "ISB",
@@ -1178,12 +1183,6 @@ impl Mode {
             // it is and the decoder reads that — only what the
             // panadapter shades and what the S-meter measures.
             Mode::Drm => (-5000.0, 5000.0),
-            // Not a receive filter — the decoder reads the whole channel and
-            // the transmission says how wide its own sidebands are. This is
-            // the FM hybrid's full extent, drawn on the panadapter so an
-            // operator can see that both digital sidebands are being read
-            // rather than the analogue carrier alone.
-            Mode::HdRadio => (-200_000.0, 200_000.0),
             Mode::Nfm => (-8000.0, 8000.0),
             Mode::Wfm => (-96_000.0, 96_000.0),
             // Not a receive filter — nothing narrows this stream, and the
@@ -1200,10 +1199,11 @@ impl Mode {
             // dial, and this is the pair of slots drawn on the panadapter so
             // an operator can see that both are being listened to.
             Mode::Ais => (-37_500.0, 37_500.0),
-            // The lane is a fixed 24 kHz channel centred on the chosen HFDL
-            // frequency; nothing is carved out of it, so the passband is the
-            // lane, drawn only so the panadapter can shade what is read.
-            Mode::Hfdl => (-12_000.0, 12_000.0),
+            // The HFDL channel as the decoder reads it: a USB channel whose
+            // 1440 Hz subcarrier carries about ±1.3 kHz of signal. The
+            // decoder lane is its own fixed 24 kHz downconversion, so this
+            // only shapes the USB monitor audio and the panadapter shading.
+            Mode::Hfdl => (0.0, 3000.0),
             Mode::Digu => (200.0, 3200.0),
             Mode::Digl => (-3200.0, -200.0),
             Mode::Dsb => (-2850.0, 2850.0),
@@ -1255,6 +1255,9 @@ impl Mode {
             // ACARS' MSK sits at 1200 and 2400 Hz on the AM carrier, so the
             // passband has to keep both tones and the carrier between them.
             Mode::Acars => (-3000.0, 3000.0),
+            // Wide enough for CHU's 2025/2225 Hz tones above the carrier, and
+            // WWV's 100 Hz code and 1000/1200 Hz ticks.
+            Mode::Time => (-3000.0, 3000.0),
             // WSPR lives in one 200 Hz window, 1400–1600 Hz above the dial, and
             // the decoder searches nowhere else. Narrow rather than the usual
             // digital 100–3300 on purpose: the QRSS beacons just below the
@@ -1447,7 +1450,9 @@ impl Mode {
             // ISB joins them for the same reason DSB does: the carrier is on
             // the dial and a rig with an I.F. output has no separate setting
             // for it.
-            Mode::Am | Mode::Sam | Mode::Acars | Mode::Dsb | Mode::Drm | Mode::Isb => C::Am,
+            Mode::Am | Mode::Sam | Mode::Acars | Mode::Time | Mode::Dsb | Mode::Drm | Mode::Isb => {
+                C::Am
+            }
             // WFM is FM's carrier position too; a rig with an I.F. output has
             // no such mode, so nothing here is lost by grouping them.
             // ADS-B joins them for the same reason WFM does: no radio with an
@@ -1458,8 +1463,7 @@ impl Mode {
             | Mode::Adsb
             | Mode::Vdl2
             | Mode::Ais
-            | Mode::Hfdl
-            | Mode::HdRadio => C::Fm,
+            | Mode::Hfdl => C::Fm,
             // Everything a rig would be put into DATA (or DIGI) for, on either
             // sideband — including RIFP and VHF packet, which the rig carries
             // as FM data rather than SSB but still through its data input.
@@ -1519,14 +1523,7 @@ impl Mode {
         // front of.
         !matches!(
             self,
-            Mode::Nfm
-                | Mode::Wfm
-                | Mode::Drm
-                | Mode::Adsb
-                | Mode::Vdl2
-                | Mode::Ais
-                | Mode::Hfdl
-                | Mode::HdRadio
+            Mode::Nfm | Mode::Wfm | Mode::Drm | Mode::Adsb | Mode::Vdl2 | Mode::Ais
         )
     }
 
@@ -1575,7 +1572,7 @@ impl Mode {
     /// away to a dead band in the waterfall and the spectrum. The same argument
     /// covers the receive-only image lanes: their content is tone, not voice.
     pub fn auto_notch_applies(self) -> bool {
-        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio) {
+        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm) {
             return false;
         }
         if self.is_image() || self.is_wefax() || self.is_hell() || self.is_rf_paint() {
@@ -1603,11 +1600,6 @@ impl Mode {
             // same reason: the number does not narrow anything, it only says
             // what is being read.
             Mode::Ais => 60_000.0,
-            // Room to shade the whole FM hybrid — the analogue carrier with
-            // its two digital sidebands either side — for the same reason the
-            // others have one: the number does not narrow anything, it only
-            // says what the decoder is reading.
-            Mode::HdRadio => 250_000.0,
             _ => 24_000.0,
         }
     }
@@ -1646,7 +1638,6 @@ impl Mode {
                 | Mode::RttyFm
                 | Mode::Packet
                 | Mode::Aprs
-                | Mode::HdRadio
         )
     }
 
@@ -1671,9 +1662,17 @@ impl Mode {
                 ("500", 450.0, 950.0),
                 ("1k", 200.0, 1200.0),
             ],
-            Mode::Am | Mode::Sam => {
-                &[("6k", -3000.0, 3000.0), ("10k", -5000.0, 5000.0), ("16k", -8000.0, 8000.0)]
-            }
+            // 4.5k, 8k and 9k are common shortwave broadcast widths: 4.5k
+            // (±2.25 kHz) digs a station out from between close neighbours,
+            // and 9k is one full 9 kHz channel.
+            Mode::Am | Mode::Sam => &[
+                ("4.5k", -2250.0, 2250.0),
+                ("6k", -3000.0, 3000.0),
+                ("8k", -4000.0, 4000.0),
+                ("9k", -4500.0, 4500.0),
+                ("10k", -5000.0, 5000.0),
+                ("16k", -8000.0, 8000.0),
+            ],
             // Both sidebands at once, so the label is the width of *each* one
             // — an ISB channel described as "2.7 kHz per sideband" is 5.4 kHz
             // of spectrum, and calling it 5.4k would read as half of what the
@@ -1705,9 +1704,12 @@ impl Mode {
             // hears whichever it is over, and this is how the shading says
             // which of the two it is doing.
             Mode::Ais => &[("25k", -12_500.0, 12_500.0), ("75k", -37_500.0, 37_500.0)],
-            // The lane's own width, and nothing narrower: the demod reads the
-            // whole 24 kHz channel, so this only shades what is read.
-            Mode::Hfdl => &[("24k", -12_000.0, 12_000.0)],
+            // The USB channel itself, a hair wider, and the decoder lane's
+            // full 24 kHz. None of these narrows the decode, which reads its
+            // own lane; they set the monitor audio and the shading.
+            Mode::Hfdl => {
+                &[("2.8k", 0.0, 2800.0), ("3k", 0.0, 3000.0), ("24k", -12_000.0, 12_000.0)]
+            }
             // The one digital mode with a real filter choice: 1200 Bell 202
             // occupies about 10 kHz and 9600 G3RUH about 16 kHz, so the
             // operator wants the narrower one when running 1200 on a busy
@@ -1756,9 +1758,9 @@ impl Mode {
             | Mode::Wefax
             | Mode::Navtex
             | Mode::Acars
+            | Mode::Time
             | Mode::PacketHf
             | Mode::Rade
-            | Mode::HdRadio
             | Mode::Msk144
             | Mode::Jt65
             | Mode::Jt9
@@ -1834,15 +1836,19 @@ pub enum NrEngine {
     Nr2,
     /// The hand-written MCRA + log-MMSE spectral NR this program started with.
     Spectral,
+    /// NR2 with a broadcast profile: gentler over-estimate, higher floor and a
+    /// slow mask release, for AM music and speech on shortwave broadcasts.
+    Broadcast,
 }
 
 impl NrEngine {
     /// Engine-row order in the NR picker: neural first, classical last.
-    pub const ALL: [NrEngine; 5] = [
+    pub const ALL: [NrEngine; 6] = [
         NrEngine::Rnn,
         NrEngine::DeepFilter,
         NrEngine::SpecBleach,
         NrEngine::Nr2,
+        NrEngine::Broadcast,
         NrEngine::Spectral,
     ];
 
@@ -1856,6 +1862,7 @@ impl NrEngine {
             NrEngine::SpecBleach => "SPEC",
             NrEngine::Nr2 => "NR2",
             NrEngine::Spectral => "NR",
+            NrEngine::Broadcast => "BCST",
         }
     }
 
@@ -1867,6 +1874,9 @@ impl NrEngine {
             NrEngine::SpecBleach => "Spectral bleach — adaptive spectral, masked",
             NrEngine::Nr2 => "NR2 — WDSP's Ephraim-Malah, as PowerSDR and Thetis run it",
             NrEngine::Spectral => "Spectral NR — MCRA + log-MMSE",
+            NrEngine::Broadcast => {
+                "Broadcast — NR2 tuned for AM music and speech, gentle with a slow release"
+            }
         }
     }
 
@@ -1890,6 +1900,9 @@ impl NrEngine {
             (Nr2, Low) => NrLevel::Nr2Low,
             (Nr2, Med) => NrLevel::Nr2Med,
             (Nr2, High) => NrLevel::Nr2High,
+            (Broadcast, Low) => NrLevel::BcLow,
+            (Broadcast, Med) => NrLevel::BcMed,
+            (Broadcast, High) => NrLevel::BcHigh,
         }
     }
 
@@ -1959,11 +1972,16 @@ pub enum NrLevel {
     Nr2Low,
     Nr2Med,
     Nr2High,
+    // Broadcast profile (`Nr2` with the music release) — appended in v186,
+    // discriminants 16..18.
+    BcLow,
+    BcMed,
+    BcHigh,
 }
 
 impl NrLevel {
     /// Every setting, in the order the picker lists them.
-    pub const ALL: [NrLevel; 16] = [
+    pub const ALL: [NrLevel; 19] = [
         NrLevel::Off,
         NrLevel::RnnLow,
         NrLevel::RnnMed,
@@ -1977,6 +1995,9 @@ impl NrLevel {
         NrLevel::Nr2Low,
         NrLevel::Nr2Med,
         NrLevel::Nr2High,
+        NrLevel::BcLow,
+        NrLevel::BcMed,
+        NrLevel::BcHigh,
         NrLevel::Low,
         NrLevel::Medium,
         NrLevel::High,
@@ -2003,6 +2024,9 @@ impl NrLevel {
             NrLevel::DfLow => "DFNR Low",
             NrLevel::DfMed => "DFNR Med",
             NrLevel::DfHigh => "DFNR High",
+            NrLevel::BcLow => "BCST Low",
+            NrLevel::BcMed => "BCST Med",
+            NrLevel::BcHigh => "BCST High",
         }
     }
 
@@ -2019,6 +2043,7 @@ impl NrLevel {
             NrLevel::SpecLow | NrLevel::SpecMed | NrLevel::SpecHigh => NrEngine::SpecBleach,
             NrLevel::DfLow | NrLevel::DfMed | NrLevel::DfHigh => NrEngine::DeepFilter,
             NrLevel::Nr2Low | NrLevel::Nr2Med | NrLevel::Nr2High => NrEngine::Nr2,
+            NrLevel::BcLow | NrLevel::BcMed | NrLevel::BcHigh => NrEngine::Broadcast,
         })
     }
 
@@ -2030,17 +2055,20 @@ impl NrLevel {
             | NrLevel::RnnLow
             | NrLevel::SpecLow
             | NrLevel::DfLow
-            | NrLevel::Nr2Low => NrStrength::Low,
+            | NrLevel::Nr2Low
+            | NrLevel::BcLow => NrStrength::Low,
             NrLevel::Medium
             | NrLevel::RnnMed
             | NrLevel::SpecMed
             | NrLevel::DfMed
-            | NrLevel::Nr2Med => NrStrength::Med,
+            | NrLevel::Nr2Med
+            | NrLevel::BcMed => NrStrength::Med,
             NrLevel::High
             | NrLevel::RnnHigh
             | NrLevel::SpecHigh
             | NrLevel::DfHigh
-            | NrLevel::Nr2High => NrStrength::High,
+            | NrLevel::Nr2High
+            | NrLevel::BcHigh => NrStrength::High,
         })
     }
 
@@ -2124,6 +2152,11 @@ impl NrLevel {
             NrLevel::Nr2Low => (1.0, 0.30),
             NrLevel::Nr2Med => (1.4, 0.14),
             NrLevel::Nr2High => (2.0, 0.07),
+            // Broadcast: less over-estimation and a higher floor, so music
+            // keeps its body; the slow release does the rest.
+            NrLevel::BcLow => (0.8, 0.45),
+            NrLevel::BcMed => (1.0, 0.30),
+            NrLevel::BcHigh => (1.3, 0.18),
             _ => (1.0, 1.0),
         }
     }
@@ -2170,6 +2203,9 @@ impl NrLevel {
             NrLevel::Nr2Low => 1.2,
             NrLevel::Nr2Med => 1.5,
             NrLevel::Nr2High => 1.9,
+            NrLevel::BcLow => 1.1,
+            NrLevel::BcMed => 1.25,
+            NrLevel::BcHigh => 1.45,
             NrLevel::SpecLow => 1.15,
             NrLevel::SpecMed => 1.4,
             NrLevel::SpecHigh => 1.7,
@@ -2320,11 +2356,7 @@ mod tests {
                 assert!(all_symmetric, "{m:?} mirrors its edges but has an off-centre preset");
             } else if !m.filter_presets().is_empty() {
                 assert!(
-                    !all_symmetric
-                        || m == Mode::Adsb
-                        || m == Mode::Vdl2
-                        || m == Mode::Ais
-                        || m == Mode::Hfdl,
+                    !all_symmetric || m == Mode::Adsb || m == Mode::Vdl2 || m == Mode::Ais,
                     "{m:?} has only symmetric presets — should its edges mirror?"
                 );
             }
@@ -2381,23 +2413,23 @@ mod tests {
             (Mode::Isb, 36),
             (Mode::Ais, 37),
             (Mode::AtChat, 38),
-            (Mode::HdRadio, 39),
-            (Mode::Acars, 40),
-            (Mode::Hfdl, 41),
-            (Mode::Pi4, 42),
-            (Mode::Msk144, 43),
-            (Mode::Jt65, 44),
-            (Mode::Jt9, 45),
-            (Mode::Fst4, 46),
-            (Mode::Q65, 47),
-            (Mode::Fsk441, 48),
-            (Mode::Jtty, 49),
-            (Mode::Mercury, 50),
-            (Mode::Data2g, 51),
-            (Mode::Mt63, 52),
-            (Mode::Mfsk, 53),
-            (Mode::DominoEx, 54),
-            (Mode::Contestia, 55),
+            (Mode::Acars, 39),
+            (Mode::Hfdl, 40),
+            (Mode::Pi4, 41),
+            (Mode::Msk144, 42),
+            (Mode::Jt65, 43),
+            (Mode::Jt9, 44),
+            (Mode::Fst4, 45),
+            (Mode::Q65, 46),
+            (Mode::Fsk441, 47),
+            (Mode::Jtty, 48),
+            (Mode::Mercury, 49),
+            (Mode::Data2g, 50),
+            (Mode::Mt63, 51),
+            (Mode::Mfsk, 52),
+            (Mode::DominoEx, 53),
+            (Mode::Contestia, 54),
+            (Mode::Time, 55),
         ];
         for (mode, index) in pinned {
             assert_eq!(mode as u8, index, "{} moved", mode.label());
@@ -2444,7 +2476,7 @@ mod tests {
         // dropped and nothing listed twice.
         // The last variant *by discriminant*, which is the one appended most
         // recently — not the one that reads last in the picker.
-        let last = Mode::Contestia as u8;
+        let last = Mode::Time as u8;
         for i in 0..=last {
             let present = Mode::ALL.iter().filter(|m| **m as u8 == i).count();
             assert_eq!(present, 1, "discriminant {i} appears {present} times in Mode::ALL");
@@ -2506,9 +2538,12 @@ mod tests {
         assert!(Mode::Hfdl.is_hfdl());
         assert!(!Mode::Hfdl.is_digital());
         assert_eq!(Mode::Hfdl.label(), "HFDL");
-        // The lane is a fixed 24 kHz channel, symmetric about its centre.
-        assert_eq!(Mode::Hfdl.default_filter(), (-12_000.0, 12_000.0));
-        assert!(Mode::Hfdl.filter_presets().iter().all(|(_, lo, hi)| lo == &-hi));
+        // The filter is the USB monitor's: on the upper sideband, 3 kHz by
+        // default, with the lane's 24 kHz still one click away.
+        assert_eq!(Mode::Hfdl.default_filter(), (0.0, 3000.0));
+        assert!(Mode::Hfdl.filter_presets().iter().any(|p| p == &("3k", 0.0, 3000.0)));
+        assert!(Mode::Hfdl.filter_presets().iter().any(|p| p == &("24k", -12_000.0, 12_000.0)));
+        assert!(Mode::Hfdl.audio_agc(), "the USB monitor is levelled like USB");
     }
 
     #[test]
@@ -2558,6 +2593,7 @@ mod tests {
         assert_eq!(NrLevel::DfLow as u8, 10);
         assert_eq!(NrLevel::DfMed as u8, 11);
         assert_eq!(NrLevel::DfHigh as u8, 12);
+        assert_eq!(NrLevel::BcHigh as u8, 18);
         assert_eq!(NrLevel::Nr2Low as u8, 13);
         assert_eq!(NrLevel::Nr2Med as u8, 14);
         assert_eq!(NrLevel::Nr2High as u8, 15);

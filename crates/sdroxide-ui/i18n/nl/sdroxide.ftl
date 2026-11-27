@@ -4506,8 +4506,6 @@ hfdl-listen = LUISTEREN
 hfdl-switches-engine-s-hfdl-downconverter = Zet de HFDL-downconverter en -decoder van de engine aan of uit. Decoderen kost een baan van 24 kHz en een werkthread, of het venster open is of niet.
 hfdl-channel-assigned-frequency-listen-anything = Het kanaal (de toegewezen frequentie) waarop geluisterd wordt. Alles in de band werkt — HFDL-stations zenden op 2,8 tot 22 MHz — tegen een vaste baan van 24 kHz gecentreerd hier.
 hfdl-save-hfdl-decode-log-file = Het HFDL-decodeerlogboek naar een bestand opslaan
-hfdl-riverhead-northern-atlantic-north-america = Riverhead (noordelijke Atlantische Oceaan / Noord-Amerika) — de standaard, en het kanaal waarop de decoder gevalideerd is.
-hfdl-hfdl-assigned-frequency = Een toegewezen HFDL-frequentie.
 hfdl-one-your-saved-channels-click = Een van je opgeslagen kanalen — klik om af te stemmen, rechtsklik om te verwijderen.
 hfdl-hfdl-selected-but-decoding-off = HFDL is gekozen maar decoderen staat uit — druk hierboven op LUISTEREN
 hfdl-decodes = DECODERINGEN
@@ -4520,7 +4518,6 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 digitale stem
 rade-tx = ● TX
 rade-mute-analog = ANALOOG DEMPEN
 rade-mute-demodulated-audio-so-only = Het gedemoduleerde geluid dempen, zodat alleen gedecodeerde spraak te horen is. Het ruwe signaal wordt anders doorgelaten zodra de modem niets heeft om af te spelen — dat gesis is hoe je een zending vindt voordat die synchroniseert, dus laat dit uit tijdens het afstemmen.
@@ -4643,7 +4640,6 @@ awards-dxcc-entities = DXCC-entiteiten
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Audio in de doorlaatband van de decoder.
-acars-blocks-framed-blocks-whose-check = Blokken die in een frame zijn gezet, en blokken waarvan de controlereeks mislukte.
 acars-starting-acars-receiver = de ACARS-ontvanger starten…
 acars-channel = KANAAL
 acars-tune-dial-here = Stem de dial hier af.
@@ -4940,6 +4936,8 @@ hfdl-save-current-channel-khz-one = Het huidige kanaal ({ $cur_khz } kHz) opslaa
 hfdl-aircraft = { $aircraft } vliegtuigen
 hfdl-bursts = { $bursts } bursts
 hfdl-decodes-2 = { $decodes } decoderingen
+hfdl-crc = CRC { $ok } goed · { $bad } fout
+hfdl-crc-tip = CRC mislukt: { $hdr } framekoppen (hele burst verloren; inclusief ruis die voor een burst werd aangezien) en { $msg } berichten in goede bursts.
 hfdl-fixed = { $fec } hersteld
 
 ## ism: messages with values (src/app/ism.rs)
@@ -5000,7 +4998,6 @@ net-channel-import-channel-s-read = Kanaalimport: { $n } kanaal/kanalen gelezen{
 
 ## acars: messages with values (src/app/panels/acars.rs)
 
-acars-frames-bad = { $frames } frames · { $bad } fout
 acars-mode = modus { $mode }
 
 ## adsb: messages with values (src/app/panels/adsb.rs)
@@ -5653,6 +5650,9 @@ nr-level-nr2-high = NR2 hoog
 nr-level-df-low = DFNR laag
 nr-level-df-med = DFNR midden
 nr-level-df-high = DFNR hoog
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = Laag
 nr-strength-med = Gem
 nr-strength-high = Hoog
@@ -6036,3 +6036,6 @@ textmodem-psk-coded-hint =
 topbar-sk-filter-after-nr-hint = SK achter RNN/DFNR — en dus achter de AGC: wat het filter wegneemt blijft weg (zie de boost ernaast); uit: vóór de AGC, die het niveau herstelt
 topbar-sk-filter-boost-hint = Versterking na het SK-filter, 0–18 dB (5 dB), zacht begrensd onder volle schaal: achter NR herstelt niets het niveau dat het filter wegneemt
 topbar-sk-filter-boost-before-nr = Vóór NR herstelt de AGC het niveau; de boost werkt alleen achter NR
+hfdl-map = KAART
+hfdl-map-tip = Toon de vliegtuigkaart. Uit geeft het decodeerlogboek de hele breedte; de HFDL-laag van de 3D-globe toont de vliegtuigen ook.
+solar-hfdl-aircraft = HFDL-vliegtuigen uit het HFDL-paneel en het pad naar het grondstation voor het toestel op de kaart

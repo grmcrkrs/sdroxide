@@ -18,11 +18,13 @@
 //! small but not free, and its cost varies per call; [`RadeWorker`] exists so
 //! that cost lands on its own thread.
 
+pub mod classic;
 mod sys;
 pub mod text;
 pub mod vocoder;
 mod worker;
 
+pub use classic::{ClassicMode, ClassicWorker};
 pub use vocoder::{VocoderDec, VocoderEnc};
 pub use worker::{RadeStats, RadeTextRx, RadeWorker};
 

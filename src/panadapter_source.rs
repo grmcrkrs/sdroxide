@@ -438,20 +438,7 @@ impl IqSource for PanadapterSource {
     }
 
     fn mode_unavailable(&self, mode: Mode) -> Option<&'static str> {
-        if let Some(why) = self.rx.mode_unavailable(mode) {
-            return Some(why);
-        }
-        if mode == Mode::HdRadio {
-            let hd = if sdroxide_dsp::hd_radio_is_am(self.center_hz()) {
-                sdroxide_nrsc5::Mode::Am
-            } else {
-                sdroxide_nrsc5::Mode::Fm
-            };
-            if self.rx.sample_rate() < hd.min_channel_rate_hz() {
-                return Some("The attached panadapter receiver is too narrow for HD Radio");
-            }
-        }
-        None
+        self.rx.mode_unavailable(mode)
     }
 
     fn sample_rate(&self) -> f64 {

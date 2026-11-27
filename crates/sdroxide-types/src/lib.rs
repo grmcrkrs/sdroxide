@@ -30,7 +30,6 @@ mod entity_flags;
 mod fsk441;
 mod fst4;
 mod geo;
-mod hd;
 mod hfdl;
 mod ibp;
 mod input;
@@ -42,6 +41,7 @@ mod memory;
 mod meters;
 mod mode;
 mod morse_trainer;
+mod navtex_stations;
 mod netcfg;
 mod pi4;
 mod pictures;
@@ -81,6 +81,7 @@ mod tnc;
 mod tone;
 mod tx_voice;
 mod ui;
+mod utility_rtty;
 mod vdl2;
 mod voice;
 mod wavelog;
@@ -143,16 +144,18 @@ pub use controller::{AudioDevices, PeerRadio, RadioController, RadioEvent};
 pub use digi::{
     ACARS_MESSAGE_MAX, AcarsMessage, AcarsStatus, CONTEST_SERIAL_MAX, ClockHealth, ContestMode,
     CwMacro, CwStatus, Decode, DecodeSort, DigiConfig, DigiStatus, DominoMode, DxpedMode,
-    FOX_MAX_SLOTS, FOX_ZONE_MAX_HZ, FoxCaller, FsqHeard, FsqMsg, Ft8Depth, HOUND_ZONE_MAX_HZ,
-    HellVariant, MfskMode, Mt63Mode, NAVTEX_MESSAGE_MAX, NAVTEX_TONE_HZ, NavtexMessage,
-    NavtexStatus, PACKET_HEARD_MAX, PACKET_TERM_LINE_MAX, PACKET_TERM_MAX, PacketBaud, PacketHeard,
-    PacketLink, PacketLinkOwner, PacketStatus, PacketTermKind, PacketTermLine, PskCoded, PskFamily,
-    PskModulation, PskSpeed, QsoLive, QsoRecord, QsoStep, QueuedCall, RTTY_CENTER_HZ, RadeStatus,
-    SstvStyle, TX_AUDIO_LEVEL_MIN, TX_AUDIO_LEVEL_MIN_DB, ThorMode, TranscriptLine, WsprRadio,
-    adif_band, adif_records, adif_to_qso_log, adif_to_qso_log_counting_swl, clock_health,
-    cq_is_for_us, digi_decode_to_adif_record, digi_decodes_to_adif, digi_decodes_to_csv, eu_vhf_rs,
-    fmt_report, next_contest_serial, qso_log_to_adif, qso_log_to_text, qso_to_adif_record,
-    tx_level_db, tx_level_from_db, utc_ymd_hms, worked_before, ymd_hms_to_unix,
+    FOX_MAX_SLOTS, FOX_ZONE_MAX_HZ, FoxCaller, FreeDvMode, FsqHeard, FsqMsg, Ft8Depth,
+    HOUND_ZONE_MAX_HZ, HellVariant, MfskMode, Mt63Mode, NAVTEX_MESSAGE_MAX, NAVTEX_TONE_HZ,
+    NavtexMessage, NavtexStatus, PACKET_HEARD_MAX, PACKET_TERM_LINE_MAX, PACKET_TERM_MAX,
+    PacketBaud, PacketHeard, PacketLink, PacketLinkOwner, PacketStatus, PacketTermKind,
+    PacketTermLine, PskCoded, PskFamily, PskModulation, PskSpeed, QsoLive, QsoRecord, QsoStep,
+    QueuedCall, RTTY_CENTER_HZ, RadeStatus, SstvStyle, TIME_LOG_MAX, TX_AUDIO_LEVEL_MIN,
+    TX_AUDIO_LEVEL_MIN_DB, ThorMode, TimeDecode, TimeStatus, TranscriptLine, WsprRadio,
+    adif_band, adif_records,
+    adif_to_qso_log, adif_to_qso_log_counting_swl, clock_health, cq_is_for_us,
+    digi_decode_to_adif_record, digi_decodes_to_adif, digi_decodes_to_csv, eu_vhf_rs, fmt_report,
+    next_contest_serial, qso_log_to_adif, qso_log_to_text, qso_to_adif_record, tx_level_db,
+    tx_level_from_db, utc_ymd_hms, worked_before, ymd_hms_to_unix,
 };
 pub use drm::{
     DrmChannel, DrmCodec, DrmConstellation, DrmRobustness, DrmService, DrmStatus, DrmSync, DrmTime,
@@ -167,10 +170,9 @@ pub use geo::{
     bearing_deg, distance_km, great_circle_points, grid_bearing, grid_distance_km, grid_to_latlon,
     grid4, latlon_to_grid,
 };
-pub use hd::{HdAudioService, HdRadioStatus};
 pub use hfdl::{
-    HFDL_DEFAULT_HZ, HFDL_LANE_RATE_HZ, HFDL_LOG_DEPTH, HfdlDecode, HfdlFix, HfdlSettings,
-    HfdlStatus,
+    HFDL_CHANNELS_KHZ, HFDL_DEFAULT_HZ, HFDL_LANE_RATE_HZ, HFDL_LOG_DEPTH, HfdlDecode, HfdlFix,
+    HfdlSettings, HfdlStatus,
 };
 pub use ibp::{
     Active as IbpActive, BANDS as IBP_BANDS, BEACONS as IBP_BEACONS, Beacon as IbpBeacon,
@@ -206,6 +208,7 @@ pub use mode::{
     filter_presets_with,
 };
 pub use morse_trainer::{ADVANCE_RUN, Answer, KOCH_ORDER, MorseProgress, START_UNLOCKED};
+pub use navtex_stations::{FEC_BROADCASTS, FecBroadcast, NAVTEX_STATIONS, NavtexStation};
 pub use netcfg::{
     ClusterConfig, Credentials, FeedConfig, FreeDvReporterConfig, LookupProvider, NetworkConfig,
     PskConfig, RbnConfig, WsprNetConfig,
@@ -244,8 +247,8 @@ pub use radio::{
     DIVERSITY_MAX_TAPS, DigiMode, DiversityMode, ELAD_ATTENUATOR_DB, ELAD_CAT_BAUDS,
     ELAD_DEFAULT_CAT_BAUD, ELAD_DEFAULT_RATE_HZ, ELAD_SAMPLE_RATES, EladAntenna, EladConfig,
     EladDevice, EladTxInput, FREQ_RANGE_MAX_HZ, FobosConfig, FobosDevice, FobosPort, HackRfConfig,
-    HackRfDevice, HpsdrConfig, HpsdrDevice, HpsdrFilterBoard, HpsdrIoRxInput, HpsdrOcPlan,
-    HpsdrOcRow, HydraSdrConfig, HydraSdrDevice, HydraSdrGain, HydraSdrPort, IcomModel,
+    HackRfDevice, HdsdrConfig, HpsdrConfig, HpsdrDevice, HpsdrFilterBoard, HpsdrIoRxInput,
+    HpsdrOcPlan, HpsdrOcRow, HydraSdrConfig, HydraSdrDevice, HydraSdrGain, HydraSdrPort, IcomModel,
     IcomNetConfig, IcomRxSource, IcomScopeSpan, IfModeClass, KenwoodSend, KiwiConfig,
     LimeAuxConfig, LimeAuxRole, LimeConfig, LimeDevice, LineState, MAX_TRANSVERTERS, ModeControl,
     PANADAPTER_OFFSET_MAX_HZ, PanadapterAudio, PanadapterConfig, PanadapterTap, Parity, PlutoAgc,
@@ -328,6 +331,7 @@ pub use ui::{
     TOOLTIP_DELAY_DEFAULT_S, TOOLTIP_DELAY_RANGE_S, TOOLTIP_GRACE_DEFAULT_S, TOOLTIP_GRACE_RANGE_S,
     UiLanguage, UiSettings, UiTheme, WORKSPACE_MAX, Workspace,
 };
+pub use utility_rtty::{UTILITY_RTTY_STATIONS, UtilityRttyStation};
 pub use vdl2::{
     VDL2_ALL_CHANNELS, VDL2_CHANNEL_LABELS, VDL2_CHANNEL_SPACING_HZ, VDL2_CHANNELS_HZ, VDL2_CSC_HZ,
     VDL2_DROP_LIST_S, VDL2_GOOD_SPS, VDL2_MESSAGE_MAX, VDL2_MESSAGES, VDL2_MIN_RATE_HZ,

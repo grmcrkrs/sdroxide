@@ -445,7 +445,10 @@ impl Band {
             // The 3 cm narrow-band calling frequency, and the same one
             // everywhere: 10368.100 is where a 3 cm contact starts.
             Band::Cm3 => (10_368_100_000.0, Mode::Usb),
-            Band::Gen => (7_200_000.0, Mode::Am),
+            // Shortwave listening: AM in the 31 m broadcast band, the busiest
+            // one. Outside every amateur band in every region, so pressing GEN
+            // stays in general coverage; 7.200 was inside Region 2's 40 m.
+            Band::Gen => (9_600_000.0, Mode::Am),
         }
     }
 }
@@ -684,6 +687,17 @@ mod tests {
             for w in spans.windows(2) {
                 assert!(w[0].1.1 < w[1].1.0, "{:?} and {:?} overlap in {region:?}", w[0].0, w[1].0);
             }
+        }
+    }
+
+    /// GEN has to open in general coverage, or `place_entry` files the dial
+    /// under whatever amateur band contains it and the GEN button never shows.
+    #[test]
+    fn gen_default_entry_is_outside_every_band_in_every_region() {
+        let (hz, mode) = Band::Gen.default_entry();
+        assert_eq!(mode, crate::Mode::Am);
+        for region in Region::ALL {
+            assert_eq!(Band::containing_in(hz, region), Band::Gen, "{region:?}");
         }
     }
 

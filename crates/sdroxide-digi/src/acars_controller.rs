@@ -55,6 +55,7 @@ impl AcarsController {
             messages: self.messages.clone(),
             frames: self.rx.frames(),
             bad: self.rx.bad(),
+            repaired: self.rx.repaired(),
         }
     }
 
@@ -83,6 +84,7 @@ impl AcarsController {
             packet: None,
             navtex: None,
             acars: Some(self.acars_status()),
+            time: None,
             aprs: None,
             js8: None,
             atchat: None,

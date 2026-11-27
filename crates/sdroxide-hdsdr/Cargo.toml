@@ -1,0 +1,17 @@
+[package]
+name = "sdroxide-hdsdr"
+version.workspace = true
+edition.workspace = true
+
+# Native-only Xiegu G7250 HDSDR network client: UDP discovery, a 48 kSps
+# int16 interleaved I/Q stream, LO tuning and heartbeat keepalive. Pure Rust;
+# no feature gate, but never a dependency of a wasm-targeted crate.
+[dependencies]
+sdroxide-types.workspace = true
+crossbeam-channel.workspace = true
+rtrb.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true

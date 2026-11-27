@@ -26,6 +26,21 @@ pub const HFDL_DEFAULT_HZ: f64 = 21_931_000.0;
 /// the rate the whole chain was proven against.
 pub const HFDL_LANE_RATE_HZ: f64 = 24_000.0;
 
+/// Every channel in the HFDL ground network's system table (version 52, as
+/// distributed in dumphfdl's `etc/systable.conf`), in kHz, ascending — the
+/// channels the all-channels mode looks for inside the receiver's span.
+pub const HFDL_CHANNELS_KHZ: &[u32] = &[
+    2_941, 2_944, 2_986, 2_992, 2_998, 3_007, 3_016, 3_455, 3_497, 3_900, 4_654, 4_660, 4_681,
+    4_687, 5_451, 5_502, 5_508, 5_514, 5_529, 5_538, 5_544, 5_547, 5_583, 5_589, 5_622, 5_652,
+    5_655, 5_720, 6_529, 6_532, 6_535, 6_559, 6_565, 6_589, 6_596, 6_619, 6_628, 6_646, 6_652,
+    6_661, 6_712, 8_825, 8_834, 8_843, 8_885, 8_886, 8_894, 8_912, 8_921, 8_927, 8_936, 8_939,
+    8_942, 8_948, 8_957, 8_977, 10_027, 10_030, 10_060, 10_063, 10_066, 10_081, 10_084, 10_087,
+    10_093, 11_184, 11_306, 11_312, 11_318, 11_321, 11_327, 11_348, 11_354, 11_384, 11_387, 13_264,
+    13_270, 13_276, 13_303, 13_312, 13_315, 13_321, 13_324, 13_342, 13_351, 15_025, 17_901, 17_912,
+    17_916, 17_919, 17_922, 17_928, 17_934, 17_958, 17_967, 17_985, 21_928, 21_931, 21_934, 21_937,
+    21_949, 21_955, 21_982, 21_990, 21_997,
+];
+
 /// What the operator asks the HFDL decoder to do.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct HfdlSettings {
@@ -39,11 +54,30 @@ pub struct HfdlSettings {
     /// lane is a fixed 24 kS/s channel centred on this — so it works wherever
     /// the radio itself is tuned, exactly like the QO-100 beacon lane.
     pub frequency_hz: f64,
+    /// Whether the channel's USB monitor audio reaches the speakers while in
+    /// HFDL mode. The decoder reads its own lane either way; this only mutes
+    /// what the operator hears. On by default, and on for a peer that predates
+    /// the field.
+    #[serde(default = "monitor_audio_default")]
+    pub monitor_audio: bool,
+    /// Decode every network channel inside the receiver's span at once, one
+    /// lane each, rather than only `frequency_hz`.
+    #[serde(default)]
+    pub all_channels: bool,
+}
+
+fn monitor_audio_default() -> bool {
+    true
 }
 
 impl Default for HfdlSettings {
     fn default() -> Self {
-        Self { enabled: false, frequency_hz: HFDL_DEFAULT_HZ }
+        Self {
+            enabled: false,
+            frequency_hz: HFDL_DEFAULT_HZ,
+            monitor_audio: true,
+            all_channels: false,
+        }
     }
 }
 
@@ -160,11 +194,34 @@ pub struct HfdlStatus {
     /// convention [`crate::AdsbStatus`] uses: a dropped status costs nothing
     /// because the next one carries the same information.
     pub log: Vec<HfdlDecode>,
+    /// Frame headers and messages whose CRC (FCS) passed.
+    pub crc_ok: u64,
+    /// Frame headers whose CRC failed, losing the whole burst. Noise the
+    /// demod mistook for a burst lands here too.
+    pub crc_bad_frames: u64,
+    /// Messages (LPDUs) whose CRC failed inside a burst whose header passed.
+    pub crc_bad_msgs: u64,
+}
+
+impl HfdlStatus {
+    /// Every failed CRC, headers and messages.
+    pub fn crc_bad(&self) -> u64 {
+        self.crc_bad_frames + self.crc_bad_msgs
+    }
 }
 
 impl Default for HfdlStatus {
     fn default() -> Self {
-        Self { running: false, level_dbfs: 0.0, bursts: 0, decodes: 0, log: Vec::new() }
+        Self {
+            running: false,
+            level_dbfs: 0.0,
+            bursts: 0,
+            decodes: 0,
+            log: Vec::new(),
+            crc_ok: 0,
+            crc_bad_frames: 0,
+            crc_bad_msgs: 0,
+        }
     }
 }
 

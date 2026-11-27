@@ -298,18 +298,22 @@ pub fn parse_status(text: &str) -> Vec<(String, String)> {
 pub fn mode_to_tci(mode: Mode) -> &'static str {
     match mode {
         Mode::Lsb => "lsb",
-        Mode::Usb | Mode::Sstv | Mode::Wefax | Mode::Navtex | Mode::RfPaint => "usb",
+        Mode::Usb
+        | Mode::Sstv
+        | Mode::Wefax
+        | Mode::Navtex
+        | Mode::RfPaint => "usb",
         Mode::Cw => "cw",
         // TCI has no DRM modulation; AM is the nearest, for the same
         // reason as the hamlib mapping.
-        Mode::Am | Mode::Drm | Mode::Acars => "am",
+        Mode::Am | Mode::Drm | Mode::Acars | Mode::Time => "am",
         Mode::Sam => "sam",
         // RIFP centres on the dial and swings ±4 kHz, and VHF packet and
         // VHF SSTV frequency-modulate it too: FM, not a sideband.
         Mode::Nfm | Mode::Rifp | Mode::Packet | Mode::Aprs | Mode::SstvFm | Mode::RttyFm => "nfm",
         // ExpertSDR has no ADS-B mode either; wide FM is the nearest thing a
         // client can be told without inventing a name it would reject.
-        Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais | Mode::HdRadio => "wfm",
+        Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais => "wfm",
         Mode::Digu
         | Mode::Ft8
         | Mode::Js8

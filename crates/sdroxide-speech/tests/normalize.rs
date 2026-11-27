@@ -316,6 +316,9 @@ fn every_rule_honours_the_output_contract() {
         NrLevel::DfLow,
         NrLevel::DfMed,
         NrLevel::DfHigh,
+        NrLevel::BcLow,
+        NrLevel::BcMed,
+        NrLevel::BcHigh,
     ] {
         out.push(sp.nr(n));
     }

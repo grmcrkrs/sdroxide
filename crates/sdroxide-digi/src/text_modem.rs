@@ -26,6 +26,9 @@ use crate::controller::DigiAction;
 
 /// Internal modem sample rate (integer samples/symbol for both modems).
 const MODEM_RATE: f64 = 8000.0;
+/// RTTY AUTO listens this long per attempt, and gives up after so many.
+const AUTO_SECONDS: f64 = 4.0;
+const AUTO_TRIES: u8 = 4;
 const OUT_RATE: f64 = 48_000.0;
 /// Cap the rolling RX text so it can't grow without bound.
 const RX_TEXT_CAP: usize = 8000;
@@ -362,6 +365,11 @@ pub struct TextModemController {
     mode: Mode,
     cfg: DigiConfig,
     audio_hz: f32,
+    /// RTTY AUTO: audio gathered for the shift/baud estimate, and attempts.
+    auto_buf: Vec<f32>,
+    auto_tries: u8,
+    /// RTTY AUTO's request to move the dial onto the signal.
+    pending_dial: Option<f64>,
     dial_hz: f64,
 
     // RX
@@ -479,6 +487,9 @@ impl TextModemController {
             mode,
             cfg,
             audio_hz,
+            auto_buf: Vec::new(),
+            auto_tries: 0,
+            pending_dial: None,
             dial_hz: 0.0,
             rx,
             rx_rs: MonoResampler::new(tap_rate, MODEM_RATE),
@@ -589,6 +600,7 @@ impl TextModemController {
             packet: None,
             navtex: None,
             acars: None,
+            time: None,
             aprs: None,
             js8: None,
             atchat: None,
@@ -615,6 +627,34 @@ impl DigiEngine for TextModemController {
             None => self.scratch8.extend_from_slice(tap),
         }
         let decoded = self.rx.process(&self.scratch8);
+        if self.cfg.rtty_auto && matches!(self.mode, Mode::Rtty | Mode::RttyFm) {
+            self.auto_buf.extend_from_slice(&self.scratch8);
+            if self.auto_buf.len() >= (AUTO_SECONDS * MODEM_RATE) as usize {
+                let est = sdroxide_dsp::estimate_fsk(&self.auto_buf, MODEM_RATE, 300.0, 3300.0);
+                self.auto_buf.clear();
+                self.auto_tries += 1;
+                if let Some(e) = est {
+                    self.cfg.rtty_shift_hz = e.shift_hz;
+                    self.cfg.rtty_baud = e.baud;
+                    self.cfg.rtty_detected = self.cfg.rtty_detected.wrapping_add(1);
+                    self.cfg.rtty_auto = false;
+                    if self.mode.holds_standard_tones() && self.dial_hz > 0.0 {
+                        // RTTY keeps the standard tone pair and moves the dial
+                        // instead, as clicking a signal does; moving the tones
+                        // would be undone by the next click.
+                        self.pending_dial =
+                            Some(self.dial_hz + f64::from(e.center_hz - self.audio_hz));
+                    } else {
+                        self.audio_hz = e.center_hz.clamp(200.0, 3500.0);
+                    }
+                    self.retune_modems();
+                    self.status_dirty = true;
+                } else if self.auto_tries >= AUTO_TRIES {
+                    self.cfg.rtty_auto = false;
+                    self.status_dirty = true;
+                }
+            }
+        }
         // Squelch: drop decoded text while the signal sits at the noise floor so
         // pure noise doesn't fill the window. `digi_squelch` is the sensitivity.
         //
@@ -646,6 +686,9 @@ impl DigiEngine for TextModemController {
     fn poll(&mut self, _now: SystemTime, dial_hz: f64) -> Vec<DigiAction> {
         self.dial_hz = dial_hz;
         let mut actions = Vec::new();
+        if let Some(hz) = self.pending_dial.take() {
+            actions.push(DigiAction::SetDial(hz));
+        }
         if self.tx_active && !self.keyed {
             self.keyed = true;
             self.status_dirty = true;
@@ -738,6 +781,10 @@ impl DigiEngine for TextModemController {
             self.audio_hz = fit_psk_centre(&cfg, self.audio_hz);
             self.rx = RxModem::Psk(Box::new(PskAny::new(&cfg, self.audio_hz as f64)));
             self.tx = psk_tx(&cfg, self.audio_hz as f64);
+        }
+        if cfg.rtty_auto && !self.cfg.rtty_auto {
+            self.auto_buf.clear();
+            self.auto_tries = 0;
         }
         let retune = cfg.rtty_baud != self.cfg.rtty_baud
             || cfg.rtty_shift_hz != self.cfg.rtty_shift_hz
@@ -903,6 +950,40 @@ mod tests {
     /// unexplained offset between the dial and the contact (issue #143).
     ///
     /// PSK keeps its own carrier: one tone, no convention to keep.
+    /// AUTO on a utility station: shift and speed are adopted, and the dial
+    /// moves so the signal lands on the standard pair rather than the tones
+    /// moving to the signal.
+    #[test]
+    fn rtty_auto_adopts_settings_and_moves_the_dial() {
+        let cfg = DigiConfig { rtty_auto: true, ..DigiConfig::default() };
+        let mut c = TextModemController::new(Mode::Rtty, cfg, MODEM_RATE);
+        let _ = c.poll(SystemTime::now(), 7_000_000.0);
+        let mut tx = RttyTx::new(MODEM_RATE, 1500.0, 50.0, 450.0);
+        tx.push_text(&"DDK9 WEATHER REPORT 0123456789 RYRYRY ".repeat(10));
+        let mut audio = vec![0.0f32; (AUTO_SECONDS * MODEM_RATE) as usize + 800];
+        let mut at = 0;
+        while at < audio.len() {
+            let k = tx.next_block(&mut audio[at..]);
+            if k == 0 {
+                break;
+            }
+            at += k;
+        }
+        for chunk in audio.chunks(800) {
+            c.on_rx_audio(chunk);
+        }
+        let actions = c.poll(SystemTime::now(), 7_000_000.0);
+        let dial = actions.iter().find_map(|a| match a {
+            DigiAction::SetDial(hz) => Some(*hz),
+            _ => None,
+        });
+        let want = 7_000_000.0 + 1500.0 - f64::from(sdroxide_types::RTTY_CENTER_HZ);
+        assert!(dial.is_some_and(|d| (d - want).abs() <= 10.0), "{dial:?}");
+        assert_eq!((c.cfg.rtty_shift_hz, c.cfg.rtty_baud, c.cfg.rtty_auto), (450.0, 50.0, false));
+        assert_eq!(c.audio_hz(), sdroxide_types::RTTY_CENTER_HZ);
+        assert_eq!(c.cfg.rtty_detected, 1);
+    }
+
     /// MFSK through the controller: `mfsk_mode` and `mfsk_reverse` reach both
     /// halves, the over idles while it is held, and releasing it plays the
     /// `EOT` and the interleaver's drain so the last word arrives.

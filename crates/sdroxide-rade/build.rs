@@ -101,6 +101,34 @@ fn main() {
     println!("cargo:rerun-if-changed=src/shim.h");
     println!("cargo:rerun-if-changed={}", rade_c.join("src").display());
     println!("cargo:rerun-if-changed={}", rade_c.join("cmake").display());
+
+    build_codec2(&manifest);
+}
+
+/// Builds codec2 (LGPL-2.1, David Rowe and contributors; vendor/codec2, tag
+/// 1.2.0, unmodified) for the classic FreeDV modes 700D, 700E and 1600. Only
+/// the static library: no LPCNet, no unit tests. When cross-compiling,
+/// codec2's own CMake builds its codebook generator for the host first.
+fn build_codec2(manifest: &std::path::Path) {
+    let src = manifest.join("../../vendor/codec2");
+    assert!(
+        src.join("src/freedv_api.h").is_file(),
+        "vendored codec2 sources are missing at {}",
+        src.display()
+    );
+    // A binary dir of its own: RADE's wrapper project already owns OUT_DIR/build.
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("codec2");
+    let dst = cmake::Config::new(&src)
+        .out_dir(&out)
+        .define("UNITTEST", "OFF")
+        .define("BUILD_SHARED_LIBS", "OFF")
+        .define("LPCNET", "OFF")
+        .profile("Release")
+        .build_target("codec2")
+        .build();
+    println!("cargo:rustc-link-search=native={}", dst.join("build/src").display());
+    println!("cargo:rustc-link-lib=static=codec2");
+    println!("cargo:rerun-if-changed={}", src.join("src/freedv_api.h").display());
 }
 
 /// Generate the wrapper CMake project into `OUT_DIR` and return its path.

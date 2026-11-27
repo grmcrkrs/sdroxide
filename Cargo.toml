@@ -122,7 +122,6 @@ sdroxide-atchat = { path = "crates/sdroxide-atchat" }
 sdroxide-rade = { path = "crates/sdroxide-rade" }
 sdroxide-drm = { path = "crates/sdroxide-drm" }
 sdroxide-faad2 = { path = "crates/sdroxide-faad2" }
-sdroxide-nrsc5 = { path = "crates/sdroxide-nrsc5" }
 sdroxide-audio = { path = "crates/sdroxide-audio" }
 sdroxide-server = { path = "crates/sdroxide-server" }
 sdroxide-config = { path = "crates/sdroxide-config" }
@@ -152,6 +151,7 @@ sdroxide-relay = { path = "crates/sdroxide-relay" }
 sdroxide-hardrock = { path = "crates/sdroxide-hardrock" }
 sdroxide-spyserver = { path = "crates/sdroxide-spyserver" }
 sdroxide-kiwisdr = { path = "crates/sdroxide-kiwisdr" }
+sdroxide-hdsdr = { path = "crates/sdroxide-hdsdr" }
 sdroxide-net = { path = "crates/sdroxide-net" }
 sdroxide-winlink = { path = "crates/sdroxide-winlink" }
 sdroxide-ax25 = { path = "crates/sdroxide-ax25" }
@@ -218,7 +218,6 @@ sdroxide-types.workspace = true
 sdroxide-version.workspace = true
 sdroxide-proto.workspace = true
 sdroxide-dsp.workspace = true
-sdroxide-nrsc5.workspace = true
 sdroxide-radio = { path = "crates/sdroxide-radio", default-features = false }
 sdroxide-config.workspace = true
 sdroxide-net.workspace = true
@@ -244,6 +243,7 @@ sdroxide-limerfe.workspace = true
 sdroxide-relay.workspace = true
 sdroxide-spyserver.workspace = true
 sdroxide-kiwisdr.workspace = true
+sdroxide-hdsdr.workspace = true
 sdroxide-ui = { workspace = true, features = ["remote"] }
 # `accesskit` is one of eframe's defaults, and turning the defaults off
 # silently switched it back off: without it the whole widget tree is

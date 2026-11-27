@@ -1639,6 +1639,11 @@ settings-radio-radios = Radios
 settings-radio-asks-network-iio-devices-also = Asks the network for IIO devices, and also tries 192.168.2.1 directly — a Pluto on the end of a USB cable is often unreachable by multicast even though the address works.
 settings-radio-no-radios-press-discover = no radios — press Discover
 settings-radio-address = Address
+settings-radio-hdsdr-address-hint = Optional. Leave empty to discover the G7250 by broadcast, or enter host / host:port to send the discovery there as well.
+settings-radio-hdsdr-address-empty = empty = broadcast discovery
+settings-radio-hdsdr-listen-port = Listen port
+settings-radio-hdsdr-listen-port-hint = UDP port this PC listens on for the radio's I/Q. 0 lets the OS choose one; the radio learns it from the discovery packet.
+settings-radio-hdsdr-note = Receive only. Set the radio's NETWORK mode to HDSDR and give it a static IP on this PC's subnet; the first radio to answer discovery wins.
 settings-radio-overrides-selection-above-usb-cable = Overrides the selection above. The USB cable presents the Pluto as a network adapter, not a serial port, so this is an IP address even when the radio is on your desk.
 settings-radio-pluto-revision-c-pluto-unlocked = A Pluto+ or a revision-C Pluto unlocked to 2R2T can serve two radio tabs from one box — this radio on RX1 and another on RX2, each on its own antenna. The two chains share the one oscillator, so retuning either radio moves both; what RX2 buys is a second antenna on the same spectrum (diversity), not a second band. The transmitter belongs to the RX1 radio. A stock 1R1T Pluto refuses RX2 when it connects.
 settings-radio-width-spectrum-sdroxide-receives-ad9361 = Width of the spectrum sdroxide receives. The AD9361 reaches 61.44 Msps; the USB network link does not, which is what this list is scaled to. The lowest rates need a filter configuration loaded into the AD9361, which sdroxide does not do — a stock Pluto runs them at about 2.084 Msps instead and says so when it connects. Takes effect on Apply.
@@ -4680,13 +4685,11 @@ hfdl-listen = LISTEN
 hfdl-switches-engine-s-hfdl-downconverter = Switches the engine's HFDL downconverter and decoder on or off. Decoding costs a 24 kHz lane and a worker thread whether the window is open or not.
 hfdl-channel-assigned-frequency-listen-anything = The channel (the assigned frequency) to listen on. Anything in the band works — HFDL stations transmit on 2.8 to 22 MHz — against a fixed 24 kHz lane centred here.
 hfdl-save-hfdl-decode-log-file = Save the HFDL decode log to a file
-hfdl-riverhead-northern-atlantic-north-america = Riverhead (northern Atlantic/north America) — the default, and the channel the decoder was validated on.
-hfdl-hfdl-assigned-frequency = An HFDL assigned frequency.
 hfdl-one-your-saved-channels-click = One of your saved channels — click to tune, right-click to remove.
 hfdl-hfdl-selected-but-decoding-off = HFDL is selected but decoding is off — press LISTEN above
 hfdl-decodes = DECODES
 hfdl-nothing-decoded-yet-ground-station = Nothing decoded yet — a ground station's squitter repeats every ~32 s once one is in the channel.
-hfdl-no-decode-matches-filter = No decode matches the filter.
+hfdl-no-decode-matches-filter = No decode matches the filter or the ticked types.
 hfdl-decoding = DECODING
 hfdl-decoding-off = DECODING OFF
 hfdl-dbfs = — dBFS
@@ -4694,7 +4697,6 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 digital voice
 rade-tx = ● TX
 rade-mute-analog = MUTE ANALOG
 rade-mute-demodulated-audio-so-only = Mute the demodulated audio, so only decoded speech is heard. The raw signal is otherwise passed through whenever the modem has nothing to play — that hiss is how you find an over before it syncs, so leave this off while tuning.
@@ -4819,7 +4821,6 @@ awards-dxcc-entities = DXCC entities
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Audio in the decoder's passband.
-acars-blocks-framed-blocks-whose-check = Blocks that framed, and blocks whose check sequence failed.
 acars-starting-acars-receiver = starting the ACARS receiver…
 acars-channel = CHANNEL
 acars-tune-dial-here = Tune the dial here.
@@ -5117,6 +5118,8 @@ hfdl-save-current-channel-khz-one = Save the current channel ({ $cur_khz } kHz) 
 hfdl-aircraft = { $aircraft } aircraft
 hfdl-bursts = { $bursts } bursts
 hfdl-decodes-2 = { $decodes } decodes
+hfdl-crc = CRC { $ok } ok · { $bad } bad
+hfdl-crc-tip = Failed CRC: { $hdr } frame headers (the whole burst is lost; includes noise taken for a burst) and { $msg } messages inside good bursts.
 hfdl-fixed = { $fec } fixed
 
 ## ism: messages with values (src/app/ism.rs)
@@ -5177,7 +5180,6 @@ net-channel-import-channel-s-read = Channel import: { $n } channel(s) read{ $ski
 
 ## acars: messages with values (src/app/panels/acars.rs)
 
-acars-frames-bad = { $frames } frames · { $bad } bad
 acars-mode = mode { $mode }
 
 ## adsb: messages with values (src/app/panels/adsb.rs)
@@ -5715,6 +5717,8 @@ backend-lime = LimeSDR + LimeRFE (LimeSuite)
 backend-hydra-sdr = HydraSDR RFOne (USB)
 backend-fobos = RigExpert Fobos SDR (USB)
 backend-usb-audio = USB audio radio (sound card)
+backend-hdsdr = Xiegu G7250 HDSDR (network)
+backend-g7250hybrid = Xiegu G7250 Hybrid (network + CAT)
 backend-none = Not configured
 cat-family-xiegu = Xiegu
 cat-family-icom = Icom
@@ -5727,6 +5731,7 @@ cat-family-rs-hfiq = RS-HFIQ
 cat-family-tr-usdx = (tr)uSDX
 cat-family-rigctld = Hamlib rigctld (network)
 cat-family-flrig = flrig (network)
+cat-family-g7250 = Xiegu G7250
 
 ## Values from sdroxide-types drawn on chips, menus and lists (src/i18n/labels.rs).
 agc-mode-off = Off
@@ -5845,6 +5850,9 @@ nr-level-nr2-high = NR2 High
 nr-level-df-low = DFNR Low
 nr-level-df-med = DFNR Med
 nr-level-df-high = DFNR High
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = Low
 nr-strength-med = Med
 nr-strength-high = High
@@ -6392,3 +6400,6 @@ textmodem-psk-coded-hint =
         }, { $code }, { $bw } Hz wide
 textmodem-psk-rx-only = receive only
 textmodem-psk-rx-only-hint = This bank receives — fldigi's recording of it reads — but our own transmission of it does not read back through the same receiver yet, so transmit is refused rather than putting an unproven signal on the air.
+hfdl-map = MAP
+hfdl-map-tip = Show the aircraft map. Off gives the decode log the whole width; the 3D globe's HFDL layer shows the aircraft too.
+solar-hfdl-aircraft = HFDL aircraft from the HFDL panel, and the path to the ground station for the one its card shows

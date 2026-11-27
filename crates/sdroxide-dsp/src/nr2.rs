@@ -173,6 +173,8 @@ pub(crate) fn speech_presence(gamma: f32, xi: f32) -> f32 {
 
 /// Overlap factor — WDSP's `ovrlp`.
 const OVRLP: usize = 4;
+/// Broadcast profile mask release time, seconds.
+const MUSIC_RELEASE_S: f64 = 0.15;
 
 /// Analysis-window duration, in seconds.
 ///
@@ -502,6 +504,11 @@ pub struct Nr2 {
     floor: f32,
     /// Decision-directed smoothing — WDSP's `g.alpha`.
     alpha_dd: f32,
+    /// Broadcast profile: hold each bin's gain and let it fall back slowly,
+    /// so sustained music and the gaps between syllables are not chopped into
+    /// the watery "musical noise" a fast mask makes. Ours, not WDSP's.
+    music: bool,
+    held: Vec<f32>,
 
     npe: Npe,
 
@@ -533,6 +540,8 @@ impl Nr2 {
             over: 1.0,
             floor: 1.0,
             alpha_dd: 0.0,
+            music: false,
+            held: Vec::new(),
             npe: Npe::new(1, 1, 48_000.0),
             time: Vec::new(),
             spec: Vec::new(),
@@ -567,8 +576,14 @@ impl Nr2 {
         self.floor = floor.clamp(0.0, 1.0);
     }
 
+    /// Switch the broadcast (music-friendly) release on or off.
+    pub fn set_music(&mut self, on: bool) {
+        self.music = on;
+    }
+
     pub fn reset(&mut self) {
         self.npe.reset();
+        self.held.fill(1.0);
         self.mask.fill(1.0);
         self.prev_mask.fill(1.0);
         self.prev_gamma.fill(1.0);
@@ -621,6 +636,7 @@ impl Nr2 {
         self.mask = vec![1.0; bins];
         self.nmask = vec![1.0; bins];
         self.prev_mask = vec![1.0; bins];
+        self.held = vec![1.0; bins];
         self.prev_gamma = vec![1.0; bins];
 
         self.inbuf = Vec::with_capacity(frame + self.hop);
@@ -675,6 +691,15 @@ impl Nr2 {
         // filter measures to decide how hard to smooth.
         for m in self.mask.iter_mut() {
             *m = m.max(self.floor);
+        }
+        if self.music {
+            // About 150 ms to fall: fast enough to clean a pause, slow enough
+            // that a held note or a reverberant tail keeps its body.
+            let decay = (-(self.hop as f64) / (self.rate * MUSIC_RELEASE_S)).exp() as f32;
+            for (m, h) in self.mask.iter_mut().zip(self.held.iter_mut()) {
+                *h = m.max(*h * decay);
+                *m = *h;
+            }
         }
     }
 
@@ -979,5 +1004,61 @@ mod tests {
             let ms = 1000.0 * want as f64 / rate;
             assert!((ms - 42.7).abs() < 1.0, "window is {ms:.1} ms at {rate} Hz");
         }
+    }
+}
+
+#[cfg(test)]
+mod broadcast_tests {
+    use super::*;
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    fn run(over: f32, floor: f32, music: bool, input: &[f32]) -> Vec<f32> {
+        let mut nr = Nr2::new();
+        nr.set_rate(48_000.0);
+        nr.set_params(over, floor);
+        nr.set_music(music);
+        let mut out = input.to_vec();
+        for chunk in out.chunks_mut(480) {
+            nr.process(chunk);
+        }
+        out
+    }
+
+    /// Two seconds of hiss, then a melody (a note every 0.4 s) over it. The
+    /// broadcast profile must still take the hiss down, and keep more of the
+    /// melody than stock NR2 at Med does.
+    #[test]
+    fn broadcast_profile_keeps_music_and_cuts_hiss() {
+        let rate = 48_000usize;
+        let notes = [440.0f32, 554.4, 659.3, 880.0, 659.3, 554.4, 440.0, 659.3];
+        let mut seed = 1u32;
+        let mut ph = 0.0f32;
+        let input: Vec<f32> = (0..rate * 5)
+            .map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let n = 0.05 * ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5);
+                if i < 2 * rate {
+                    return n;
+                }
+                let f = notes[((i - 2 * rate) * 10 / (4 * rate)) % notes.len()];
+                ph = (ph + std::f32::consts::TAU * f / rate as f32) % std::f32::consts::TAU;
+                0.3 * ph.sin() + n
+            })
+            .collect();
+        let bc = run(1.0, 0.30, true, &input);
+        let stock = run(1.4, 0.14, false, &input);
+        assert!(bc.iter().all(|v| v.is_finite()));
+        let hiss_in = rms(&input[rate * 3 / 2..rate * 2]);
+        let hiss_bc = rms(&bc[rate * 3 / 2..rate * 2]);
+        let music = rate * 3..rate * 5;
+        let (m_in, m_bc, m_stock) =
+            (rms(&input[music.clone()]), rms(&bc[music.clone()]), rms(&stock[music]));
+        eprintln!("hiss {hiss_in} -> {hiss_bc}; music {m_in} -> bc {m_bc}, stock {m_stock}");
+        assert!(hiss_bc < 0.7 * hiss_in, "hiss {hiss_in} -> {hiss_bc}");
+        assert!(m_bc > 0.6 * m_in, "music {m_in} -> {m_bc}");
+        assert!(m_bc >= m_stock, "broadcast {m_bc} below stock {m_stock}");
     }
 }

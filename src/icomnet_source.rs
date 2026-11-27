@@ -967,11 +967,6 @@ impl IcomNetSource {
 }
 
 impl IqSource for IcomNetSource {
-    fn mode_unavailable(&self, mode: Mode) -> Option<&'static str> {
-        (mode == Mode::HdRadio)
-            .then_some("Icom LAN provides only AF or a 12 kHz IF; HD Radio requires wideband I/Q")
-    }
-
     fn prepare_receive_mode(&mut self, mode: Mode) -> Result<Option<bool>> {
         let (lo, hi) = mode.default_filter();
         let fits_if = f64::from(lo) >= -IF_OUT_RATE / 2.0 && f64::from(hi) <= IF_OUT_RATE / 2.0;
@@ -1669,8 +1664,6 @@ mod tests {
             });
         }
         assert_eq!(c.rx_source, IcomRxSource::If12k);
-        assert!(if_src.mode_unavailable(Mode::HdRadio).unwrap().contains("wideband I/Q"));
-        assert!(af_src.mode_unavailable(Mode::HdRadio).is_some());
         assert!(af_src.mode_unavailable(Mode::Wfm).is_none());
     }
 
@@ -1711,7 +1704,7 @@ mod tests {
     }
 
     #[test]
-    fn engine_switches_receive_pipeline_and_blocks_hd_radio() {
+    fn engine_switches_receive_pipeline() {
         use sdroxide_types::{Command, RadioEvent, RxId};
         let sim = Sim::start(SimOptions { scope: false, ..Default::default() }).unwrap();
         let mut c = cfg(&sim);
@@ -1727,7 +1720,6 @@ mod tests {
         let mut audio_mode = None;
         let mut mode = None;
         let mut rate = None;
-        let mut hd_blocked = false;
         let mut receive = |expected: Mode, expected_audio: bool, expected_rate: f64| {
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
@@ -1739,9 +1731,6 @@ mod tests {
                         RadioEvent::State(s) => {
                             mode = Some(s.rx[0].mode);
                             rate = Some(s.sample_rate);
-                            hd_blocked = s
-                                .mode_unavailable(Mode::HdRadio)
-                                .is_some_and(|why| why.contains("Icom LAN"));
                         }
                         _ => {}
                     }
@@ -1749,14 +1738,13 @@ mod tests {
                 if mode == Some(expected)
                     && audio_mode == Some(expected_audio)
                     && rate == Some(expected_rate)
-                    && hd_blocked
                 {
                     break;
                 }
                 assert!(
                     Instant::now() < deadline,
                     "expected {expected:?}/{expected_audio}/{expected_rate}; got \
-                     {mode:?}/{audio_mode:?}/{rate:?}, HD blocked: {hd_blocked}"
+                     {mode:?}/{audio_mode:?}/{rate:?}"
                 );
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -1770,18 +1758,6 @@ mod tests {
         receive(Mode::Wfm, true, c.audio_bw_hz);
         h.cmd_tx.send(Command::SetMode { rx: RxId::Main, mode: Mode::Usb }).unwrap();
         receive(Mode::Usb, false, IF_OUT_RATE);
-        h.cmd_tx.send(Command::SetMode { rx: RxId::Main, mode: Mode::HdRadio }).unwrap();
-        let mut refused = false;
-        wait_for("HD refusal notice", || {
-            while let Ok(event) = h.event_rx.try_recv() {
-                if let RadioEvent::Notice(Some(why)) = event
-                    && why.contains("HD Radio")
-                {
-                    refused = true;
-                }
-            }
-            refused
-        });
         drop(h);
         thread.join().unwrap();
     }
@@ -1973,7 +1949,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wide_panadapter_supplies_hd_iq_while_the_icom_switches_af_and_if() {
+    fn a_wide_panadapter_lets_the_icom_switch_af_and_if() {
         use crate::panadapter_source::PanadapterSource;
         use sdroxide_types::{DeviceCaps, PanadapterConfig};
 
@@ -1996,46 +1972,40 @@ mod tests {
             }
         }
 
-        for (rate, frequency, hd_allowed) in [
-            (24_000.0, 100_000_000.0, false),
-            (399_999.0, 100_000_000.0, false),
-            (400_000.0, 100_000_000.0, true),
-            (2_000_000.0, 100_000_000.0, true),
-            (29_999.0, 1_000_000.0, false),
-            (30_000.0, 1_000_000.0, true),
-        ] {
-            let sim = Sim::start(SimOptions { scope: false, ..Default::default() }).unwrap();
-            let mut c = cfg(&sim);
-            c.rx_source = IcomRxSource::If12k;
-            let ctrl = IcomNetSource::open(&c).unwrap();
-            let item = ctrl.dev.info().model.lan_afif_select.unwrap();
-            let config = PanadapterConfig { source_radio: Some(1), ..Default::default() };
-            let caps = PanadapterSource::merge_caps(
-                &DeviceCaps::default(),
-                &crate::icomnet_caps(&c, &ctrl),
-                &config,
-            );
-            assert!(!caps.audio_mode);
-            let mut paired = PanadapterSource::new(
-                Box::new(Receiver(rate, frequency)),
-                Box::new(ctrl),
-                config,
-                Some(Mode::Usb),
-            );
-            assert_eq!(paired.mode_unavailable(Mode::HdRadio).is_none(), hd_allowed);
-            for mode in [Mode::Wfm, Mode::HdRadio] {
-                assert_eq!(paired.prepare_receive_mode(mode).unwrap(), None);
-                paired.set_control_mode(mode).unwrap();
-                wait_for("paired Icom uses AF", || {
-                    sim.menu_item(item) == IcomRxSource::Af.menu_value()
-                });
-                assert_eq!(paired.sample_rate(), rate, "the receiver's IQ rate must not change");
-                assert_eq!(paired.prepare_receive_mode(Mode::Usb).unwrap(), None);
-                paired.set_control_mode(Mode::Usb).unwrap();
-                wait_for("paired Icom restores IF", || {
-                    sim.menu_item(item) == IcomRxSource::If12k.menu_value()
-                });
-            }
+        let rate = 2_000_000.0;
+        let frequency = 100_000_000.0;
+        let sim = Sim::start(SimOptions { scope: false, ..Default::default() }).unwrap();
+        let mut c = cfg(&sim);
+        c.rx_source = IcomRxSource::If12k;
+        let ctrl = IcomNetSource::open(&c).unwrap();
+        let item = ctrl.dev.info().model.lan_afif_select.unwrap();
+        let config = PanadapterConfig { source_radio: Some(1), ..Default::default() };
+        let caps = PanadapterSource::merge_caps(
+            &DeviceCaps::default(),
+            &crate::icomnet_caps(&c, &ctrl),
+            &config,
+        );
+        assert!(!caps.audio_mode);
+        let mut paired = PanadapterSource::new(
+            Box::new(Receiver(rate, frequency)),
+            Box::new(ctrl),
+            config,
+            Some(Mode::Usb),
+        );
+        // WFM is wider than the 12 kHz IF, so the Icom has to be on AF for it —
+        // and back on IF for USB — while the panadapter keeps supplying IQ.
+        for mode in [Mode::Wfm] {
+            assert_eq!(paired.prepare_receive_mode(mode).unwrap(), None);
+            paired.set_control_mode(mode).unwrap();
+            wait_for("paired Icom uses AF", || {
+                sim.menu_item(item) == IcomRxSource::Af.menu_value()
+            });
+            assert_eq!(paired.sample_rate(), rate, "the receiver's IQ rate must not change");
+            assert_eq!(paired.prepare_receive_mode(Mode::Usb).unwrap(), None);
+            paired.set_control_mode(Mode::Usb).unwrap();
+            wait_for("paired Icom restores IF", || {
+                sim.menu_item(item) == IcomRxSource::If12k.menu_value()
+            });
         }
     }
 

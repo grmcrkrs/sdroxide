@@ -267,7 +267,7 @@ pub fn to_hamlib_mode(m: Mode) -> &'static str {
         // the carrier is on the dial and the channel is about as wide.
         // It is also how the signal would reach an outboard decoder — off
         // a receiver set to AM.
-        Mode::Am | Mode::Drm | Mode::Acars => "AM",
+        Mode::Am | Mode::Drm | Mode::Acars | Mode::Time => "AM",
         Mode::Sam => "SAM",
         Mode::Nfm => "FM",
         // RIFP, VHF packet and VHF SSTV are data on an FM carrier, not on a
@@ -275,7 +275,7 @@ pub fn to_hamlib_mode(m: Mode) -> &'static str {
         Mode::Rifp | Mode::Packet | Mode::Aprs | Mode::SstvFm | Mode::RttyFm => "PKTFM",
         // No rig has an ADS-B mode; a remote hamlib client asking is told the
         // widest FM there is, which is at least the right kind of receiver.
-        Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais | Mode::HdRadio => "WFM",
+        Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais => "WFM",
         Mode::Digu => "PKTUSB",
         Mode::Digl => "PKTLSB",
         Mode::Dsb => "DSB",

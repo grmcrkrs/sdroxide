@@ -572,6 +572,9 @@ pub struct DigiStatus {
     /// every other mode. Appended after `jtty` for the same positional reason.
     #[serde(default)]
     pub tnc: Option<crate::TncStatus>,
+    /// The time-signal decoder's state (`Mode::Time`). Last, for the wire.
+    #[serde(default)]
+    pub time: Option<TimeStatus>,
 }
 
 /// The running detail of the contact in progress: when it started and what has
@@ -626,6 +629,55 @@ pub struct CwStatus {
 }
 
 /// Live state of the RADE V1 modem.
+/// Which FreeDV waveform the digital-voice mode runs: RADE (the neural
+/// codec) or one of the classic codec2 modes still heard on the air.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FreeDvMode {
+    #[default]
+    Rade,
+    M700D,
+    M700E,
+    M1600,
+    /// codec2's OFDM data modems (FreeDATA's waveforms), receive only.
+    DataC0,
+    DataC1,
+    DataC3,
+    DataC4,
+    DataC13,
+}
+
+impl FreeDvMode {
+    pub const ALL: [FreeDvMode; 4] =
+        [FreeDvMode::Rade, FreeDvMode::M700D, FreeDvMode::M700E, FreeDvMode::M1600];
+
+    /// The data modems, offered as a separate receive-only row.
+    pub const ALL_DATA: [FreeDvMode; 5] = [
+        FreeDvMode::DataC0,
+        FreeDvMode::DataC1,
+        FreeDvMode::DataC3,
+        FreeDvMode::DataC4,
+        FreeDvMode::DataC13,
+    ];
+
+    pub fn is_data(self) -> bool {
+        Self::ALL_DATA.contains(&self)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FreeDvMode::Rade => "RADE",
+            FreeDvMode::M700D => "700D",
+            FreeDvMode::M700E => "700E",
+            FreeDvMode::M1600 => "1600",
+            FreeDvMode::DataC0 => "DATAC0",
+            FreeDvMode::DataC1 => "DATAC1",
+            FreeDvMode::DataC3 => "DATAC3",
+            FreeDvMode::DataC4 => "DATAC4",
+            FreeDvMode::DataC13 => "DATAC13",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct RadeStatus {
     /// The receiver is locked to a signal.
@@ -642,6 +694,11 @@ pub struct RadeStatus {
     /// Samples dropped between the engine and the decode thread. Should stay
     /// at zero; anything else means the machine can't keep up.
     pub dropped: u64,
+    /// FreeDV data modes: frames received with a good / bad CRC.
+    #[serde(default)]
+    pub data_ok: u64,
+    #[serde(default)]
+    pub data_bad: u64,
 }
 
 /// The speed a packet station is running.
@@ -1012,7 +1069,60 @@ pub struct AcarsStatus {
     pub frames: u64,
     /// Frames whose block check failed.
     pub bad: u64,
+    /// Of the good frames, those repaired with the block check.
+    #[serde(default)]
+    pub repaired: u64,
 }
+
+/// One time-signal decode, as logged: at most one a minute.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimeDecode {
+    /// When it was decoded, by the computer's clock (Unix seconds).
+    pub at: i64,
+    /// "WWV", "WWVH", "WWV + WWVH", "WWVB" or "CHU".
+    pub station: String,
+    /// The decoded UTC second (Unix seconds).
+    pub utc: i64,
+    /// Daylight-saving status as announced, empty when the code has none.
+    pub dst: String,
+    pub leap_warning: bool,
+    /// UT1 − UTC, seconds.
+    pub dut1: Option<f32>,
+    /// The computer's clock minus the station's, seconds. Includes the
+    /// receiver's own audio delay.
+    pub offset_s: f32,
+    /// Agrees with the previous decode, counted forward.
+    pub verified: bool,
+    /// False when the year was taken from the computer (CHU before its
+    /// year burst has been heard).
+    pub year_from_signal: bool,
+}
+
+/// The time-signal panel's state.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TimeStatus {
+    /// Smoothed audio level, for a meter.
+    pub level: f32,
+    /// The code being read, from the dial: "WWV/WWVH", "WWVB" or "CHU".
+    pub source: String,
+    /// Who was heard last.
+    pub heard: String,
+    /// The last minute of pulses as read (`0`, `1`, `M`, `-`, `?`).
+    pub symbols: String,
+    /// The station's UTC now, Unix seconds with fraction, while locked.
+    pub utc_now: Option<f64>,
+    /// The computer's clock minus the station's, seconds, while locked.
+    pub offset_s: Option<f32>,
+    pub frames: u64,
+    pub bad: u64,
+    /// Decodes, newest last.
+    pub log: Vec<TimeDecode>,
+}
+
+/// Most time decodes kept in the panel's log.
+pub const TIME_LOG_MAX: usize = 200;
 
 /// Most frames kept for the monitor pane. A busy VHF channel produces a few a
 /// second, and the pane is a rolling view rather than a log.
@@ -1087,6 +1197,7 @@ impl DigiStatus {
             acars: None,
             jtty: None,
             tnc: None,
+            time: None,
             aprs: None,
             js8: None,
             atchat: None,
@@ -2208,6 +2319,14 @@ pub struct DigiConfig {
     /// the cursor. On by default; the matched-filter detector is much less
     /// forgiving of mistuning than a wideband discriminator would be.
     pub rtty_afc: bool,
+    /// One-shot request: measure the RTTY signal's shift and baud and adopt
+    /// them. The controller clears it when done (or after giving up).
+    #[serde(default)]
+    pub rtty_auto: bool,
+    /// Bumped by the controller each time AUTO adopts new settings, so the
+    /// panel knows to take them over.
+    #[serde(default)]
+    pub rtty_detected: u32,
     /// Olivia tone count (2 / 4 / 8 / 16 / 32 / 64).
     pub olivia_tones: u8,
     /// Olivia bandwidth in Hz (125 / 250 / 500 / 1000 / 2000).
@@ -2997,6 +3116,9 @@ pub struct DigiConfig {
     /// shares the front end and adds a code, an interleaver or more carriers.
     #[serde(default)]
     pub psk_coded: PskCoded,
+    /// FreeDV waveform for the RADE mode: RADE itself or classic 700D/700E/1600.
+    #[serde(default)]
+    pub freedv_mode: FreeDvMode,
 }
 
 fn default_tnc_host_port() -> u16 {
@@ -3140,6 +3262,8 @@ impl Default for DigiConfig {
             rtty_reverse: false,
             navtex_reverse: false,
             rtty_afc: true,
+            rtty_auto: false,
+            rtty_detected: 0,
             olivia_tones: 32,
             olivia_bw_hz: 1000.0,
             thor_mode: ThorMode::Thor16,
@@ -3267,6 +3391,7 @@ impl Default for DigiConfig {
             psk_speed: PskSpeed::default(),
             psk_modulation: PskModulation::default(),
             psk_coded: PskCoded::default(),
+            freedv_mode: FreeDvMode::Rade,
         }
     }
 }

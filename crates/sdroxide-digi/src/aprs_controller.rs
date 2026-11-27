@@ -639,6 +639,7 @@ impl AprsController {
             packet: None,
             navtex: None,
             acars: None,
+            time: None,
             aprs: Some(Box::new(self.aprs_status())),
             js8: None,
             atchat: None,

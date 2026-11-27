@@ -426,6 +426,11 @@ pub struct ViewState {
     /// the aircraft map. User-draggable.
     #[serde(default = "hfdl_split_default")]
     pub hfdl_split_fraction: f32,
+    /// Whether the HFDL window shows its aircraft map. Off gives the decode
+    /// log the whole width, for an operator watching the aircraft on the 3D
+    /// globe instead.
+    #[serde(default = "hfdl_map_shown_default")]
+    pub hfdl_map_shown: bool,
     /// Fraction of the QSO area's height given to the world map; the rest is the
     /// station card + transcript + buttons. User-draggable.
     ///
@@ -540,6 +545,9 @@ pub mod solar_layer {
     /// does not change, [`PREVIOUS_ALL`] needs no new entry — adding one would
     /// switch this on for everybody who upgrades.
     pub const PROPAGATION: u32 = 1 << 14;
+    /// HFDL aircraft from the HFDL panel, and the path to the ground station
+    /// for the one its card shows.
+    pub const HFDL: u32 = 1 << 15;
     /// Sunspot regions and flare sources together, as the `SUN OBS` chip shows
     /// them. Not a layer: [`SPOTS`] and [`FLARES`] are still drawn and tested
     /// separately, and both bits keep their positions so every settings file
@@ -559,12 +567,13 @@ pub mod solar_layer {
         | AURORA
         | PLANETS
         | CLOUDS
-        | SMALL_LABELS;
+        | SMALL_LABELS
+        | HFDL;
     /// Values `ALL` has had in earlier versions. A stored mask equal to one of
     /// these was "everything" when it was written, so it is upgraded rather
     /// than leaving newly added layers silently switched off.
     #[allow(dead_code)]
-    pub const PREVIOUS_ALL: [u32; 6] = [
+    pub const PREVIOUS_ALL: [u32; 7] = [
         ORBITS | CME | SPOTS | FLARES | GRID | LABELS | STARS,
         ORBITS | CME | SPOTS | FLARES | GRID | LABELS | STARS | QSO,
         ORBITS | CME | SPOTS | FLARES | GRID | LABELS | STARS | QSO | SATS,
@@ -582,6 +591,19 @@ pub mod solar_layer {
             | AURORA
             | PLANETS
             | CLOUDS,
+        ORBITS
+            | CME
+            | SPOTS
+            | FLARES
+            | GRID
+            | LABELS
+            | STARS
+            | QSO
+            | SATS
+            | AURORA
+            | PLANETS
+            | CLOUDS
+            | SMALL_LABELS,
     ];
 }
 
@@ -856,6 +878,7 @@ impl Default for ViewState {
             ais_split_fraction: ais_split_default(),
             ais_card_fraction: ais_card_default(),
             hfdl_split_fraction: hfdl_split_default(),
+            hfdl_map_shown: hfdl_map_shown_default(),
             digi_map_fraction: 0.6,
             digi_map_window: false,
             digi_map_links: false,
@@ -1224,6 +1247,10 @@ fn ais_card_default() -> f32 {
 /// payload, where the map holds only a square and a flight number per aircraft.
 fn hfdl_split_default() -> f32 {
     0.5
+}
+
+fn hfdl_map_shown_default() -> bool {
+    true
 }
 
 /// Default for [`ViewState::js8_split_fraction`].

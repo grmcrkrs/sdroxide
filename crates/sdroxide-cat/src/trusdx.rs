@@ -164,7 +164,7 @@ fn mode_digit(m: Mode) -> char {
         // sideband.
         Mode::Lsb | Mode::Digl => '1',
         Mode::Cw => '3',
-        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars => '5',
+        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars | Mode::Time => '5',
         // No (tr)uSDX is a general-coverage FM set, but it has the position and
         // the firmware answers it, so the modes sdroxide maps to FM go there.
         Mode::Nfm
@@ -176,8 +176,7 @@ fn mode_digit(m: Mode) -> char {
         | Mode::RttyFm
         | Mode::Adsb
         | Mode::Vdl2
-        | Mode::Ais
-        | Mode::HdRadio => '4',
+        | Mode::Ais => '4',
         Mode::Usb
         | Mode::Spec
         | Mode::Hfdl

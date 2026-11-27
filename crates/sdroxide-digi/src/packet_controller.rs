@@ -968,6 +968,7 @@ impl PacketController {
             packet: Some(self.packet_status()),
             navtex: None,
             acars: None,
+            time: None,
             aprs: None,
             js8: None,
             atchat: None,

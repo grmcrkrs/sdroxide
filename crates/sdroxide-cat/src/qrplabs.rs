@@ -178,7 +178,7 @@ fn mode_digit(m: Mode) -> char {
     match m {
         Mode::Lsb => '1',
         Mode::Cw => '3',
-        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars => '5',
+        Mode::Am | Mode::Sam | Mode::Dsb | Mode::Isb | Mode::Drm | Mode::Acars | Mode::Time => '5',
         Mode::Digl => '9',
         Mode::Digu
         | Mode::Ft8
@@ -224,8 +224,7 @@ fn mode_digit(m: Mode) -> char {
         | Mode::RttyFm
         | Mode::Adsb
         | Mode::Vdl2
-        | Mode::Ais
-        | Mode::HdRadio => '2',
+        | Mode::Ais => '2',
         Mode::Usb
         | Mode::Spec
         | Mode::Hfdl

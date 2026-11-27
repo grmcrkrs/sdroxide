@@ -51,7 +51,7 @@ use crate::view::Solar3dView;
 pub use app::SolarApp;
 #[cfg(not(target_arch = "wasm32"))]
 use state::SolarUi;
-pub use state::{DigiTraffic, QsoInfo};
+pub use state::{DigiTraffic, GlobePlane, HfdlTraffic, QsoInfo};
 
 /// Stable id of the child viewport, distinct per radio: a split view can
 /// have two radios' solar windows up at once, and one id would be one window
@@ -239,6 +239,7 @@ impl Solar3d {
         ctx: &egui::Context,
         grid: &str,
         traffic: DigiTraffic,
+        hfdl: HfdlTraffic,
         awards: Arc<Vec<sdroxide_types::EntitySlot>>,
         prop: Arc<sdroxide_types::PropField>,
         sat_cfg: Arc<sdroxide_types::SatConfig>,
@@ -275,6 +276,10 @@ impl Solar3d {
             let mut st = self.lock();
             st.set_qth(grid);
             st.digi = traffic;
+            st.hfdl = hfdl;
+            if let Some(c) = st.hfdl.center {
+                st.hfdl_center = Some(c);
+            }
             st.awards = awards;
             st.prop = prop;
             st.sat_cfg = sat_cfg;

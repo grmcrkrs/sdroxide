@@ -4483,8 +4483,6 @@ hfdl-listen = 收听
 hfdl-switches-engine-s-hfdl-downconverter = 开启或关闭引擎的 HFDL 下变频器和解码器。无论窗口是否打开，解码都会占用一个 24 kHz 的通道和一个工作线程。
 hfdl-channel-assigned-frequency-listen-anything = 要收听的信道（指定频率）。频段内的任何频率都可以——HFDL 电台在 2.8 至 22 MHz 发射——但会对准这里居中的固定 24 kHz 通道。
 hfdl-save-hfdl-decode-log-file = 将 HFDL 解码日志保存到文件
-hfdl-riverhead-northern-atlantic-north-america = Riverhead（北大西洋 / 北美）——默认值，也是解码器验证时所用的信道。
-hfdl-hfdl-assigned-frequency = 一个 HFDL 指定频率。
 hfdl-one-your-saved-channels-click = 你已保存的信道之一——点击即可调谐，右键点击即可移除。
 hfdl-hfdl-selected-but-decoding-off = 已选择 HFDL，但解码已关闭——请按上方的“收听”
 hfdl-decodes = 解码
@@ -4497,7 +4495,6 @@ hfdl-dbfs = — dBFS
 ## RADE（src/app/panels/rade.rs）
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 数字话音
 rade-tx = ● 发射
 rade-mute-analog = 静音模拟信号
 rade-mute-demodulated-audio-so-only = 静音解调音频，使只能听到解码出的语音。在其他情况下，每当调制解调器没有可播放的内容时，原始信号都会被直接传出——正是这种嘶嘶声让你能在同步之前找到一次发射，因此调谐时请保持此项关闭。
@@ -4620,7 +4617,6 @@ awards-dxcc-entities = DXCC 实体
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = 解码器通带内的音频。
-acars-blocks-framed-blocks-whose-check = 已成帧的数据块，以及校验序列失败的数据块。
 acars-starting-acars-receiver = 正在启动 ACARS 接收机……
 acars-channel = 信道
 acars-tune-dial-here = 在此调谐表盘。
@@ -4902,6 +4898,8 @@ hfdl-save-current-channel-khz-one = 将当前信道（{ $cur_khz } kHz）保存�
 hfdl-aircraft = { $aircraft } 架飞机
 hfdl-bursts = { $bursts } 次突发
 hfdl-decodes-2 = { $decodes } 次解码
+hfdl-crc = CRC 正确 { $ok } · 错误 { $bad }
+hfdl-crc-tip = CRC 失败：帧头 { $hdr } 个（整个突发丢失；含被误认为突发的噪声），正常突发中的消息 { $msg } 条。
 hfdl-fixed = 已纠正 { $fec }
 
 ## ism：带数值的消息（src/app/ism.rs）
@@ -4962,7 +4960,6 @@ net-channel-import-channel-s-read = 信道导入：已读取 { $n } 个信道{ $
 
 ## acars：带数值的消息（src/app/panels/acars.rs）
 
-acars-frames-bad = { $frames } 帧 · { $bad } 个错误
 acars-mode = 模式 { $mode }
 
 ## adsb：带数值的消息（src/app/panels/adsb.rs）
@@ -5594,6 +5591,9 @@ nr-level-nr2-high = NR2 高
 nr-level-df-low = DFNR 低
 nr-level-df-med = DFNR 中
 nr-level-df-high = DFNR 高
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = 低
 nr-strength-med = 中
 nr-strength-high = 高
@@ -5977,3 +5977,6 @@ textmodem-psk-coded-hint =
 topbar-sk-filter-after-nr-hint = SK 位于 RNN/DFNR 之后——因而也在 AGC 之后：滤波器削去的电平不会恢复（见旁边的提升）；关闭：位于恢复电平的 AGC 之前
 topbar-sk-filter-boost-hint = SK 滤波后的提升 0–18 dB（5 dB），在满刻度以下软限幅：NR 之后没有任何环节恢复滤波器削去的电平
 topbar-sk-filter-boost-before-nr = NR 之前由 AGC 恢复电平；提升仅在 NR 之后生效
+hfdl-map = 地图
+hfdl-map-tip = 显示飞机地图。关闭后解码日志占满宽度；3D 地球的 HFDL 图层也会显示飞机。
+solar-hfdl-aircraft = 来自 HFDL 面板的 HFDL 飞机，以及卡片所示飞机到地面站的路径

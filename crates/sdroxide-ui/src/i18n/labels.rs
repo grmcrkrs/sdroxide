@@ -429,6 +429,8 @@ impl Tr for Backend {
             Backend::HydraSdr => tr!("backend-hydra-sdr"),
             Backend::Fobos => tr!("backend-fobos"),
             Backend::UsbAudio => tr!("backend-usb-audio"),
+            Backend::Hdsdr => tr!("backend-hdsdr"),
+            Backend::G7250Hybrid => tr!("backend-g7250hybrid"),
             Backend::None => tr!("backend-none"),
         }
     }
@@ -448,6 +450,7 @@ impl Tr for CatFamily {
             CatFamily::TrUsdx => tr!("cat-family-tr-usdx"),
             CatFamily::Rigctld => tr!("cat-family-rigctld"),
             CatFamily::Flrig => tr!("cat-family-flrig"),
+            CatFamily::G7250 => tr!("cat-family-g7250"),
         }
     }
 }
@@ -767,6 +770,9 @@ impl Tr for NrLevel {
             NrLevel::DfLow => tr!("nr-level-df-low"),
             NrLevel::DfMed => tr!("nr-level-df-med"),
             NrLevel::DfHigh => tr!("nr-level-df-high"),
+            NrLevel::BcLow => tr!("nr-level-bc-low"),
+            NrLevel::BcMed => tr!("nr-level-bc-med"),
+            NrLevel::BcHigh => tr!("nr-level-bc-high"),
         }
     }
 }

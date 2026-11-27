@@ -122,31 +122,12 @@ pub trait Demodulator: Send {
     /// it is hundreds of floats several times a second.
     fn set_drm_constellation(&mut self, _channel: Option<DrmChannel>) {}
 
-    /// What the HD Radio decoder has made of the multiplex since this was last
-    /// called, or `None` from a demod that is not decoding HD Radio — and from
-    /// the HD Radio one whenever nothing has moved.
-    ///
-    /// The same arrangement as [`Self::take_drm`]: the HD Radio demodulator
-    /// lives in `sdroxide-nrsc5`, which loads a C library, so only the
-    /// snapshot type is shared and this is a trait method with a default rather
-    /// than another arm of [`make_demod`].
-    fn take_hd_radio(&mut self) -> Option<sdroxide_types::HdRadioStatus> {
-        None
-    }
-
-    /// Re-acquire the HD Radio transmission from scratch. Like
-    /// [`Self::reset_rds`], the demod cannot see a retune for itself.
-    fn reset_hd_radio(&mut self) {}
-
-    /// Decode a different programme of the HD Radio multiplex, 0-based.
-    fn set_hd_program(&mut self, _program: u8) {}
 }
 
 /// The channel rate a mode's demodulator wants from the DDC.
 ///
-/// The FM figure for HD Radio: a caller that does not know where the dial is
-/// (or is not on HD Radio at all) gets the hybrid's wide stream. See
-/// [`channel_target_at`] for the dial-aware version.
+/// A caller that does not know where the dial is gets the figure
+/// [`channel_target_at`] returns for a zero dial.
 pub fn channel_target(mode: Mode) -> f64 {
     channel_target_at(mode, 0.0)
 }
@@ -154,40 +135,18 @@ pub fn channel_target(mode: Mode) -> f64 {
 /// The channel rate a mode's demodulator wants from the DDC, for a receiver
 /// tuned to `dial_hz`.
 ///
-/// HD Radio is the one mode whose channel depends on where the dial is. The FM
-/// hybrid's carrier and both OFDM sidebands span roughly ±198 kHz, so it wants
-/// the wide stream; the **AM-band variant** (HD on AM, in the medium-wave
-/// broadcast band) occupies only about ±15 kHz, and feeding it the FM window
-/// would drown it in medium-wave noise — a thirteenth of the signal in thirteen
-/// times the stream (issue #489). Every other mode ignores `dial_hz`.
+/// Every mode ignores `dial_hz` today; the parameter stays because the DDC
+/// asks for a rate at the dial, and a mode whose channel depends on where the
+/// carrier sits has somewhere to say so.
 pub fn channel_target_at(mode: Mode, dial_hz: f64) -> f64 {
+    let _ = dial_hz;
     match mode {
         // Generous rate for WFM: the discriminator wraps when the composite
         // deviation exceeds ±fs/2, so ±128 kHz of margin keeps broadcast
         // peaks (±75 kHz nominal) well clear of click territory.
         Mode::Wfm => 256_000.0,
-        // The AM-band HD variant: ±15 kHz occupied, and 48 kHz clears it with
-        // room for the channel filter's skirts.
-        Mode::HdRadio if hd_radio_is_am(dial_hz) => 48_000.0,
-        // The FM hybrid's carrier and both OFDM sidebands span roughly
-        // ±198 kHz, and the HD Radio decoder is fed at its own fixed rate
-        // (744,187.5 S/s) by its own resampler. This only has to be wide
-        // enough that the DDC's anti-alias filter passes both sidebands, so a
-        // little over the occupied bandwidth.
-        Mode::HdRadio => 744_187.5,
         _ => 48_000.0,
     }
-}
-
-/// Whether an HD Radio channel at `hz` is the **AM-band variant** (HD on AM)
-/// rather than the FM hybrid.
-///
-/// HD-on-AM lives in the medium-wave broadcast band; everywhere else HD Radio
-/// is the FM hybrid. The span is the widest any region's MW band uses — the
-/// Americas reach about 1 710 kHz — so the narrower Regions 1 and 3 span is
-/// covered too.
-pub fn hd_radio_is_am(hz: f64) -> bool {
-    (526_500.0..=1_710_000.0).contains(&hz)
 }
 
 /// Demodulator for a mode (`None` = no audio, e.g. SPEC).
@@ -236,7 +195,10 @@ pub fn make_demod(mode: Mode, channel_rate: f64) -> Option<Box<dyn Demodulator>>
         | Mode::Rade
         | Mode::Fsk441
         // JTTY is narrow 4-GFSK audio on a sideband, like FSK441.
-        | Mode::Jtty => Some(Box::new(SsbDemod::new(channel_rate, lo, hi))),
+        | Mode::Jtty
+        // HFDL decodes off its own I/Q lane; this is the USB monitor that lets
+        // the operator hear the channel while it does.
+        | Mode::Hfdl => Some(Box::new(SsbDemod::new(channel_rate, lo, hi))),
         // VHF packet frequency-modulates the carrier, so like RIFP it wants a
         // discriminator — but a flat one, not the voice NFM path. APRS is the
         // same waveform on a channel of its own and takes the same path.
@@ -249,6 +211,9 @@ pub fn make_demod(mode: Mode, channel_rate: f64) -> Option<Box<dyn Demodulator>>
         // ACARS is AM: the envelope detector hands the digi engine the audio the
         // MSK is carried in, exactly as it does for a voice channel.
         Mode::Acars => Some(Box::new(AmDemod::new(channel_rate, lo, hi))),
+        // Time signals are AM too: WWV's code and ticks and CHU's tones are
+        // its audio, and WWVB's code is the envelope itself.
+        Mode::Time => Some(Box::new(AmDemod::new(channel_rate, lo, hi))),
         Mode::Isb => Some(Box::new(IsbDemod::new(channel_rate, lo, hi))),
         Mode::Sam => Some(Box::new(SamDemod::new(channel_rate, lo, hi))),
         // VHF SSTV takes the NFM voice path rather than the flat packet one,
@@ -271,14 +236,13 @@ pub fn make_demod(mode: Mode, channel_rate: f64) -> Option<Box<dyn Demodulator>>
         // DRM's decoder is a vendored C++ receiver, which cannot be linked from
         // this crate — see `Demodulator::take_drm`. The engine builds
         // `sdroxide_drm::DrmDemod` itself; reaching here means it forgot to,
-        // and the mode is silent rather than wrong. HD Radio is the same
-        // arrangement with `sdroxide_nrsc5::HdDemod` and `take_hd_radio`.
-        Mode::Drm | Mode::HdRadio => None,
+        // and the mode is silent rather than wrong.
+        Mode::Drm => None,
         // ADS-B produces no audio at all: it is 1 Mbit/s pulse-position
         // modulation two megahertz wide, decoded off the raw I/Q by an engine
         // lane of its own. There is nothing for this chain to demodulate, and a
         // silent receiver is the correct behaviour rather than a missing case.
-        Mode::Adsb | Mode::Vdl2 | Mode::Ais | Mode::Hfdl => None,
+        Mode::Adsb | Mode::Vdl2 | Mode::Ais => None,
         Mode::Spec => None,
     }
 }
@@ -561,6 +525,10 @@ impl ComplexDcBlock {
 }
 
 /// AM: envelope detector after the band-pass, DC blocked.
+/// The AM detector's DC-block corner. The time-signal decoder undoes this
+/// filter to recover WWVB's carrier envelope, so it is shared.
+pub const AM_DC_BLOCK_HZ: f64 = 20.0;
+
 pub struct AmDemod {
     rate: f64,
     fir: ComplexFir,
@@ -574,7 +542,7 @@ impl AmDemod {
         AmDemod {
             rate,
             fir: ComplexFir::new(bandpass_taps(PASSBAND_TAPS, lo as f64, hi as f64, rate)),
-            dc: DcBlock::new(20.0, rate),
+            dc: DcBlock::new(AM_DC_BLOCK_HZ, rate),
             filtered: Vec::new(),
             power: PowerMeter::new(),
         }
@@ -1797,26 +1765,12 @@ mod tests {
         }
     }
 
-    /// HD Radio is the one mode whose channel follows the dial: the FM hybrid
-    /// wants its wide stream, HD-on-AM the narrow one.
+    /// Every mode ignores the dial: the channel rate is a property of the
+    /// mode, not of where the carrier happens to sit.
     #[test]
-    fn the_hd_channel_follows_the_dial_between_am_and_fm() {
-        // FM HD: the wide hybrid stream.
-        assert_eq!(channel_target_at(Mode::HdRadio, 98_000_000.0), 744_187.5);
-        assert!(!hd_radio_is_am(98_000_000.0));
-        // AM HD: the narrow medium-wave stream.
-        assert_eq!(channel_target_at(Mode::HdRadio, 1_650_000.0), 48_000.0);
-        assert!(hd_radio_is_am(1_650_000.0));
-        // The band's own edges, and just outside them.
-        assert!(hd_radio_is_am(526_500.0));
-        assert!(hd_radio_is_am(1_710_000.0));
-        assert!(!hd_radio_is_am(525_000.0));
-        assert!(!hd_radio_is_am(2_000_000.0));
-        // A caller with no dial gets the FM figure, which is what the function
-        // did before it took one.
-        assert_eq!(channel_target(Mode::HdRadio), 744_187.5);
-        // Every other mode ignores the dial.
+    fn every_mode_ignores_the_dial_for_its_channel_rate() {
         assert_eq!(channel_target_at(Mode::Wfm, 1_650_000.0), 256_000.0);
         assert_eq!(channel_target_at(Mode::Usb, 1_650_000.0), 48_000.0);
+        assert_eq!(channel_target(Mode::Wfm), 256_000.0);
     }
 }

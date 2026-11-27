@@ -16,7 +16,7 @@ use crate::view::solar_layer as layer;
 /// The star field and the heliographic graticule are not among them: they are
 /// the backdrop and the coordinate frame everything else is read against, so
 /// they are always drawn rather than being switches.
-fn layers() -> [(u32, String, String); 12] {
+fn layers() -> [(u32, String, String); 13] {
     [
         (layer::PROPAGATION, tr!("solar-prop"), tr!("solar-where-signals-are-actually-getting")),
         (layer::ORBITS, tr!("solar-orbits"), tr!("solar-orbital-paths")),
@@ -32,6 +32,7 @@ fn layers() -> [(u32, String, String); 12] {
         ),
         (layer::QSO, String::from("QSO"), tr!("solar-decoded-ft8-ft4-stations-path")),
         (layer::SATS, tr!("solar-sats"), tr!("solar-amateur-radio-satellites-their-orbits")),
+        (layer::HFDL, String::from("HFDL"), tr!("solar-hfdl-aircraft")),
         (layer::AURORA, tr!("solar-aurora"), tr!("solar-auroral-oval-noaa-s-ovation")),
         (layer::AWARDS, tr!("solar-awards"), tr!("solar-award-coverage-every-dxcc-entity")),
     ]
@@ -690,6 +691,7 @@ fn scene(ui: &mut egui::Ui, st: &mut SolarUi, data: Option<&SolarData>) {
     advance_tour(ui, st, data, sim_now, dt);
     advance_lapse(ui, st, dt);
     reframe(st, sim_now);
+    center_hfdl(ui, st, sim_now, dt);
     let mut scene = super::scene::build(st, data, sim_now, px, anim as f32);
     // Labels and pick targets are egui's business, not the GPU's, so they come
     // out before the rest of the scene is handed to the paint callback.
@@ -1234,6 +1236,51 @@ fn reframe(st: &mut SolarUi, sim_now: f64) {
     let (_, radius) = b.focus(st.focus());
     let (lo, hi) = super::camera::dist_range(radius);
     st.view.dist = (radius * 9.0).clamp(lo, hi);
+}
+
+/// Swing the Earth view so the freshest HFDL fix faces the camera. A fresh
+/// decode only sets a goal; the camera eases onto it over a fraction of a
+/// second, so successive fixes glide instead of snapping. The aircraft then
+/// drifts with the planet's rotation, so this is a point-at, not a tracking
+/// lock. Dropped while the tour runs, the focus is not the Earth, or the user
+/// takes the camera.
+fn center_hfdl(ui: &egui::Ui, st: &mut SolarUi, sim_now: f64, dt: f32) {
+    if let Some((lat, lon)) = st.hfdl_center.take() {
+        if !st.view.auto && st.focus() == super::state::Focus::Earth {
+            let b = super::scene::bodies(st, sim_now);
+            let d = b.surface_dir(lat, lon);
+            let yaw = d.y.atan2(d.x) as f32;
+            let pitch = (d.z.clamp(-1.0, 1.0).asin() as f32)
+                .clamp(-super::camera::PITCH_LIMIT, super::camera::PITCH_LIMIT);
+            st.hfdl_center_goal = Some((yaw, pitch));
+        }
+    }
+    let Some((ty, tp)) = st.hfdl_center_goal else { return };
+    if st.view.auto || st.focus() != super::state::Focus::Earth {
+        st.hfdl_center_goal = None;
+        return;
+    }
+    // Exponential ease, frame-rate independent; snap and stop asking for
+    // repaints once the remaining step is invisible.
+    let k = (1.0 - (-(dt.max(0.0) as f64) / 0.45).exp()) as f32;
+    let dy = wrap_pi(ty - st.view.yaw);
+    let dp = tp - st.view.pitch;
+    st.view.yaw += dy * k;
+    st.view.pitch =
+        (st.view.pitch + dp * k).clamp(-super::camera::PITCH_LIMIT, super::camera::PITCH_LIMIT);
+    if dy.abs() < 0.002 && dp.abs() < 0.002 {
+        st.view.yaw = ty;
+        st.view.pitch = tp;
+        st.hfdl_center_goal = None;
+    } else {
+        crate::repaint::animate(ui.ctx());
+    }
+}
+
+/// Wrap an angle to (-π, π] so easing always takes the short way round.
+fn wrap_pi(a: f32) -> f32 {
+    use std::f32::consts::PI;
+    (a + PI).rem_euclid(2.0 * PI) - PI
 }
 
 /// The pass table for the selected satellite.
@@ -2659,6 +2706,7 @@ fn interact(ui: &egui::Ui, st: &mut SolarUi, resp: &egui::Response, sim_now: f64
 
     if touched {
         st.view.auto = false;
+        st.hfdl_center_goal = None;
     }
     // Continuous repaint only while something is actually moving; otherwise the
     // window idles and is woken by input or by the data feed.

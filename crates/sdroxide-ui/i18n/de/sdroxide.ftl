@@ -4607,8 +4607,6 @@ hfdl-listen = HÖREN
 hfdl-switches-engine-s-hfdl-downconverter = Schaltet den HFDL-Abwärtsmischer und den Decoder der Engine ein oder aus. Das Dekodieren kostet eine 24-kHz-Spur und einen Arbeitsthread, ob das Fenster offen ist oder nicht.
 hfdl-channel-assigned-frequency-listen-anything = Der Kanal (die zugewiesene Frequenz), auf dem gehört wird. Alles im Band funktioniert — HFDL-Stationen senden zwischen 2,8 und 22 MHz — gegen eine feste 24-kHz-Spur, die hier zentriert ist.
 hfdl-save-hfdl-decode-log-file = Das HFDL-Dekodierprotokoll in eine Datei speichern
-hfdl-riverhead-northern-atlantic-north-america = Riverhead (nördlicher Atlantik / Nordamerika) — der Standard und der Kanal, auf dem der Decoder geprüft wurde.
-hfdl-hfdl-assigned-frequency = Eine zugewiesene HFDL-Frequenz.
 hfdl-one-your-saved-channels-click = Einer Ihrer gespeicherten Kanäle — klicken zum Abstimmen, rechtsklicken zum Entfernen.
 hfdl-hfdl-selected-but-decoding-off = HFDL ist gewählt, aber das Dekodieren ist aus — oben HÖREN drücken
 hfdl-decodes = DEKODIERUNGEN
@@ -4621,7 +4619,6 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 digitale Sprache
 rade-tx = ● TX
 rade-mute-analog = ANALOG STUMM
 rade-mute-demodulated-audio-so-only = Das demodulierte Audio stummschalten, sodass nur dekodierte Sprache zu hören ist. Sonst wird das rohe Signal durchgereicht, wann immer das Modem nichts zu spielen hat — dieses Rauschen ist, wie man eine Aussendung findet, bevor sie synchronisiert; daher beim Abstimmen ausgeschaltet lassen.
@@ -4746,7 +4743,6 @@ awards-dxcc-entities = DXCC-Gebiete
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Audio im Durchlassbereich des Decoders.
-acars-blocks-framed-blocks-whose-check = Blöcke, die gerahmt wurden, und Blöcke, deren Prüfsequenz fehlschlug.
 acars-starting-acars-receiver = ACARS-Empfänger wird gestartet…
 acars-channel = KANAL
 acars-tune-dial-here = Die Skala hier abstimmen.
@@ -5041,6 +5037,8 @@ hfdl-save-current-channel-khz-one = Den aktuellen Kanal ({ $cur_khz } kHz) als e
 hfdl-aircraft = { $aircraft } Flugzeuge
 hfdl-bursts = { $bursts } Bursts
 hfdl-decodes-2 = { $decodes } Dekodierungen
+hfdl-crc = CRC { $ok } ok · { $bad } fehlerhaft
+hfdl-crc-tip = CRC-Fehler: { $hdr } Rahmenköpfe (ganzer Burst verloren; auch Rauschen, das als Burst erkannt wurde) und { $msg } Nachrichten in guten Bursts.
 hfdl-fixed = { $fec } korrigiert
 
 ## ism: messages with values (src/app/ism.rs)
@@ -5101,7 +5099,6 @@ net-channel-import-channel-s-read = Kanalimport: { $n } Kanal/Kanäle gelesen{ $
 
 ## acars: messages with values (src/app/panels/acars.rs)
 
-acars-frames-bad = { $frames } Rahmen · { $bad } fehlerhaft
 acars-mode = Modus { $mode }
 
 ## adsb: messages with values (src/app/panels/adsb.rs)
@@ -5755,6 +5752,9 @@ nr-level-nr2-high = NR2 hoch
 nr-level-df-low = DFNR niedrig
 nr-level-df-med = DFNR mittel
 nr-level-df-high = DFNR hoch
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = Niedrig
 nr-strength-med = Mittel
 nr-strength-high = Hoch
@@ -6188,3 +6188,6 @@ textmodem-psk-coded-hint =
             [one] Träger
            *[other] Träger
         }, { $code }, { $bw } Hz breit
+hfdl-map = KARTE
+hfdl-map-tip = Flugzeugkarte anzeigen. Aus gibt dem Dekodierprotokoll die ganze Breite; die HFDL-Ebene des 3D-Globus zeigt die Flugzeuge ebenfalls.
+solar-hfdl-aircraft = HFDL-Flugzeuge aus dem HFDL-Fenster und der Pfad zur Bodenstation für das auf der Karte gezeigte

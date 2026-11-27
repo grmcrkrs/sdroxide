@@ -204,6 +204,14 @@ pub struct SolarUi {
     pub data: Option<Arc<Mutex<SolarData>>>,
     /// FT8/FT4 traffic to plot on the globe.
     pub digi: DigiTraffic,
+    /// HFDL aircraft to plot on the globe.
+    pub hfdl: HfdlTraffic,
+    /// A one-shot request to swing the Earth view so this lat/lon faces the
+    /// camera — set when a fresh HFDL fix arrives, consumed by the scene pass.
+    pub hfdl_center: Option<(f64, f64)>,
+    /// Where the HFDL auto-center is easing the camera towards (yaw, pitch),
+    /// set by the scene pass and cleared on arrival or when the user drives.
+    pub hfdl_center_goal: Option<(f32, f32)>,
     /// Which contact the QSO card is typing out, and when it began typing.
     ///
     /// The key is the callsign and the contact's start time together, so
@@ -356,6 +364,31 @@ pub struct DigiTraffic {
     pub history: std::sync::Arc<Vec<crate::digi_map::DigiHit>>,
 }
 
+/// The aircraft the HFDL panel has located, for the globe's HFDL layer.
+#[derive(Debug, Clone, Default)]
+pub struct HfdlTraffic {
+    pub planes: Vec<GlobePlane>,
+    /// Where to point the camera for the freshest fix this frame, if any.
+    pub center: Option<(f64, f64)>,
+}
+
+/// One HFDL aircraft on the globe.
+#[derive(Debug, Clone)]
+pub struct GlobePlane {
+    pub lat: f64,
+    pub lon: f64,
+    /// Flight, ICAO or alias, as the HFDL map labels it.
+    pub label: String,
+    /// The aircraft the HFDL card is showing.
+    pub featured: bool,
+    /// Positions heard so far, oldest first. Only filled for the featured one.
+    pub trail: Vec<(f64, f64)>,
+    /// The ground station it was heard through, where known.
+    pub gs: Option<(f64, f64)>,
+    /// 1.0 for a fresh fix, falling towards 0.25 as it goes stale.
+    pub fade: f32,
+}
+
 /// The contact in progress, as the card over the arc's apex reports it.
 ///
 /// Assembled where the traffic layer is built, because that is the one place
@@ -413,6 +446,9 @@ impl SolarUi {
             sim_offset_s: 0.0,
             data: None,
             digi: DigiTraffic::default(),
+            hfdl: HfdlTraffic::default(),
+            hfdl_center: None,
+            hfdl_center_goal: None,
             qso_card: None,
             awards: Default::default(),
             prop: Default::default(),

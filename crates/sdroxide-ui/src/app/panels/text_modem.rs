@@ -661,6 +661,19 @@ impl SdroxideApp {
         fn cap(ui: &mut egui::Ui, text: &str) {
             ui.label(RichText::new(text).size(10.5).strong().color(crate::theme::CYAN_DIM()));
         }
+        // Take over what RTTY AUTO measured, once per detection.
+        let st_cfg = self.digi_status.as_ref().map(|s| s.config.clone());
+        if let Some(sc) = st_cfg.as_ref()
+            && sc.rtty_detected != self.digi_cfg_edit.rtty_detected
+        {
+            self.digi_cfg_edit.rtty_shift_hz = sc.rtty_shift_hz;
+            self.digi_cfg_edit.rtty_baud = sc.rtty_baud;
+            self.digi_cfg_edit.rtty_detected = sc.rtty_detected;
+        }
+        let auto_pending = st_cfg.as_ref().is_some_and(|c| c.rtty_auto);
+        let vfo = self.state.active_vfo;
+        let mut auto_req = false;
+        let mut tune: Option<f64> = None;
         let cfg = &mut self.digi_cfg_edit;
         let mut changed = false;
         ui.add_space(6.0);
@@ -731,6 +744,38 @@ impl SdroxideApp {
                         cfg.rtty_afc = !cfg.rtty_afc;
                         changed = true;
                     }
+                    ui.add_space(8.0);
+                    if ui
+                        .selectable_label(auto_pending, if auto_pending { "AUTO…" } else { "AUTO" })
+                        .on_hover_text(
+                            "Measure the signal's shift and speed and switch to them. \
+                             Listens up to about 16 seconds; put the signal anywhere \
+                             in the passband. Polarity is not measured: if the text \
+                             is garbled afterwards, try RV.",
+                        )
+                        .clicked()
+                        && !auto_pending
+                    {
+                        auto_req = true;
+                    }
+                    ui.add_space(8.0);
+                    ui.menu_button("UTILITY", |ui| {
+                        for s in sdroxide_types::UTILITY_RTTY_STATIONS {
+                            let label = format!(
+                                "{:.1} kHz  {}  {}  ({:.0} Bd / {:.0} Hz)",
+                                s.khz, s.call, s.name, s.baud, s.shift_hz
+                            );
+                            if ui.button(label).on_hover_text(s.note).clicked() {
+                                cfg.rtty_shift_hz = s.shift_hz;
+                                cfg.rtty_baud = s.baud;
+                                cfg.rtty_reverse = s.reverse;
+                                changed = true;
+                                tune = Some(s.dial_hz());
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("Utility RTTY stations: tunes and sets shift, speed and polarity.");
                 }
                 Mode::Olivia | Mode::Contestia => {
                     // The two share these fields. Contestia's narrowest is four
@@ -857,6 +902,14 @@ impl SdroxideApp {
         ui.spacing_mut().item_spacing.x = spacing;
         if changed {
             cmds.push(Command::SetDigiConfig(cfg.clone()));
+        }
+        if auto_req {
+            let mut c = cfg.clone();
+            c.rtty_auto = true;
+            cmds.push(Command::SetDigiConfig(c));
+        }
+        if let Some(hz) = tune {
+            cmds.push(Command::SetVfo { vfo, hz });
         }
     }
 

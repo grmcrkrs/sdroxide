@@ -118,6 +118,7 @@ impl<'a> Speaker<'a> {
             Mode::Cw => "C W",
             Mode::Am => "A M",
             Mode::Acars => "A cars",
+            Mode::Time => "Time signal",
             Mode::Sam => "synchronous A M",
             Mode::Nfm => "narrow F M",
             Mode::Wfm => "wide F M",
@@ -169,7 +170,6 @@ impl<'a> Speaker<'a> {
             Mode::Fst4 => "F S T four",
             Mode::Q65 => "Q sixty five",
             Mode::Drm => "D R M",
-            Mode::HdRadio => "H D radio",
             Mode::Adsb => "A D S B",
             // Spelt out like every other number in this table — "F T eight",
             // "J S eight". A bare digit is not something the phonemizer can
@@ -254,6 +254,9 @@ impl<'a> Speaker<'a> {
             NrLevel::DfLow => "deep filter low".into(),
             NrLevel::DfMed => "deep filter medium".into(),
             NrLevel::DfHigh => "deep filter high".into(),
+            NrLevel::BcLow => "broadcast noise reduction low".into(),
+            NrLevel::BcMed => "broadcast noise reduction medium".into(),
+            NrLevel::BcHigh => "broadcast noise reduction high".into(),
         };
         Self::sanitize(&s)
     }

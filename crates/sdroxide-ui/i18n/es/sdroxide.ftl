@@ -4495,8 +4495,6 @@ hfdl-listen = ESCUCHAR
 hfdl-switches-engine-s-hfdl-downconverter = Activa o desactiva el conversor descendente y el decodificador HFDL del motor. Decodificar cuesta un carril de 24 kHz y un hilo de trabajo, esté o no abierta la ventana.
 hfdl-channel-assigned-frequency-listen-anything = El canal (la frecuencia asignada) en que escuchar. Sirve cualquier punto de la banda — las estaciones HFDL transmiten de 2,8 a 22 MHz — con un carril fijo de 24 kHz centrado aquí.
 hfdl-save-hfdl-decode-log-file = Guardar en un archivo el registro de decodificaciones HFDL
-hfdl-riverhead-northern-atlantic-north-america = Riverhead (Atlántico norte/Norteamérica) — el valor predeterminado, y el canal con el que se validó el decodificador.
-hfdl-hfdl-assigned-frequency = Una frecuencia asignada de HFDL.
 hfdl-one-your-saved-channels-click = Uno de tus canales guardados — haz clic para sintonizar, clic derecho para quitar.
 hfdl-hfdl-selected-but-decoding-off = HFDL está seleccionado pero la decodificación está desactivada — pulsa ESCUCHAR arriba
 hfdl-decodes = DECODIFICACIONES
@@ -4509,7 +4507,6 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = Voz digital FreeDV V1
 rade-tx = ● TX
 rade-mute-analog = SILENCIAR ANALÓGICO
 rade-mute-demodulated-audio-so-only = Silencia el audio demodulado, de modo que solo se oye la voz decodificada. La señal en bruto se deja pasar en caso contrario siempre que el módem no tiene nada que reproducir — ese siseo es como encuentras un turno antes de que se sincronice, así que déjalo desactivado mientras sintonizas.
@@ -4632,7 +4629,6 @@ awards-dxcc-entities = Entidades DXCC
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Audio en la banda pasante del decodificador.
-acars-blocks-framed-blocks-whose-check = Bloques que se enmarcaron, y bloques cuya secuencia de comprobación falló.
 acars-starting-acars-receiver = iniciando el receptor ACARS…
 acars-channel = CANAL
 acars-tune-dial-here = Sintonizar el dial aquí.
@@ -4928,6 +4924,8 @@ hfdl-save-current-channel-khz-one = Guardar el canal actual ({ $cur_khz } kHz) c
 hfdl-aircraft = { $aircraft } aeronaves
 hfdl-bursts = { $bursts } ráfagas
 hfdl-decodes-2 = { $decodes } decodificaciones
+hfdl-crc = CRC { $ok } bien · { $bad } mal
+hfdl-crc-tip = CRC fallido: { $hdr } cabeceras de trama (se pierde la ráfaga entera; incluye ruido tomado por ráfaga) y { $msg } mensajes dentro de ráfagas buenas.
 hfdl-fixed = { $fec } corregidas
 
 ## ism: messages with values (src/app/ism.rs)
@@ -4988,7 +4986,6 @@ net-channel-import-channel-s-read = Importación de canales: { $n } canal(es) le
 
 ## acars: messages with values (src/app/panels/acars.rs)
 
-acars-frames-bad = { $frames } tramas · { $bad } erróneas
 acars-mode = modo { $mode }
 
 ## adsb: messages with values (src/app/panels/adsb.rs)
@@ -5644,6 +5641,9 @@ nr-level-nr2-high = NR2 Alto
 nr-level-df-low = DFNR Bajo
 nr-level-df-med = DFNR Medio
 nr-level-df-high = DFNR Alto
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = Baja
 nr-strength-med = Media
 nr-strength-high = Alta
@@ -6027,3 +6027,6 @@ textmodem-psk-coded-hint =
 topbar-sk-filter-after-nr-hint = SK tras RNN/DFNR — y tras el AGC, así que lo que quita el filtro no vuelve (ver el refuerzo al lado); apagado: antes del AGC, que repone el nivel
 topbar-sk-filter-boost-hint = Refuerzo tras el filtro SK, 0–18 dB (5 dB), limitado suavemente bajo plena escala: tras NR nada repone el nivel que quita el filtro
 topbar-sk-filter-boost-before-nr = Antes de NR el AGC repone el nivel; el refuerzo solo actúa tras NR
+hfdl-map = MAPA
+hfdl-map-tip = Mostrar el mapa de aeronaves. Desactivado, el registro ocupa todo el ancho; la capa HFDL del globo 3D también muestra las aeronaves.
+solar-hfdl-aircraft = Aeronaves HFDL del panel HFDL y la ruta a la estación terrestre de la que muestra su ficha

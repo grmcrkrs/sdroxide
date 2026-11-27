@@ -38,6 +38,7 @@ pub(in crate::app) mod rf_paint;
 pub(in crate::app) mod setup;
 pub(in crate::app) mod sstv;
 pub(in crate::app) mod text_modem;
+mod time;
 pub(in crate::app) mod tnc;
 pub(in crate::app) mod vdl2;
 pub(in crate::app) mod wefax;
@@ -557,7 +558,21 @@ fn digi_dial_freqs(mode: Mode) -> &'static [(&'static str, f64)] {
         // emission is the centre of the two tones, so upper sideband sits
         // 1700 Hz below it — see `NAVTEX_TONE_HZ`. Labelled by the channel,
         // because that is what a schedule names.
-        Mode::Navtex => &[("518", 516_300.0), ("490", 488_300.0), ("4209.5", 4_207_800.0)],
+        // NAVTEX (518, 490, 4209.5) then the HF maritime safety information
+        // channels (ITU RR Appendix 15), all USB 1.7 kHz below the channel.
+        Mode::Navtex => &[
+            ("518", 516_300.0),
+            ("490", 488_300.0),
+            ("4209.5", 4_207_800.0),
+            ("4210", 4_208_300.0),
+            ("6314", 6_312_300.0),
+            ("8416.5", 8_414_800.0),
+            ("12579", 12_577_300.0),
+            ("16806.5", 16_804_800.0),
+            ("19680.5", 19_678_800.0),
+            ("22376", 22_374_300.0),
+            ("26100.5", 26_098_800.0),
+        ],
         // Olivia activity centres (USB dial).
         Mode::Olivia => &[
             ("80m", 3_581_000.0),
@@ -1396,6 +1411,26 @@ impl SdroxideApp {
                 let on = self.digi_cfg_edit.fst4_period == p;
                 if crate::chrome::chip(ui, on, RichText::new(p.label()).size(10.5))
                     .on_hover_text(tr!("panels-tr-period", period = p.label()))
+                    .clicked()
+                    && !on
+                {
+                    self.digi_cfg_edit.fst4_period = p;
+                    if self.digi_cfg_seeded {
+                        cmds.push(Command::SetDigiConfig(self.digi_cfg_edit.clone()));
+                    }
+                }
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("FST4W").size(11.0).strong().color(crate::theme::CYAN()));
+            ui.label(RichText::new("beacons").size(10.0).weak());
+            for p in sdroxide_types::Fst4Period::ALL_W {
+                let on = self.digi_cfg_edit.fst4_period == p;
+                let secs = p.slot_s() as u32;
+                if crate::chrome::chip(ui, on, RichText::new(&p.label()[1..]).size(10.5))
+                    .on_hover_text(format!(
+                        "FST4W-{secs}: WSPR-style beacons (call, grid, power) in {secs}-second slots."
+                    ))
                     .clicked()
                     && !on
                 {

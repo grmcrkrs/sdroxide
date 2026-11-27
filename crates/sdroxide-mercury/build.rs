@@ -244,6 +244,14 @@ fn main() {
     }
     b.files(&raptorq);
     b.file(&wrapper);
+    if target.contains("windows") {
+        // Debian's mingw-w64 cross toolchain ships no <poll.h> and no
+        // `struct pollfd`, which Mercury's os_interop.h needs under _WIN32
+        // (MSYS2's toolchain has it). Force-include the compat shim; Linux
+        // builds use the real header and are left alone.
+        let shim = manifest.join("windows_pollfd.h");
+        b.flag("-include").flag(shim.to_string_lossy().as_ref());
+    }
     b.compile("mercury_host");
 
     println!("cargo:rustc-link-lib=dylib=m");

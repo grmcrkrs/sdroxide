@@ -1385,6 +1385,10 @@ pub fn decode_fst4_slot(
         sdroxide_types::Fst4Period::P60 => run!(mfsk_core::fst4::Fst4s60),
         sdroxide_types::Fst4Period::P120 => run!(mfsk_core::fst4::Fst4s120),
         sdroxide_types::Fst4Period::P300 => run!(mfsk_core::fst4::Fst4s300),
+        sdroxide_types::Fst4Period::W120 => decode_fst4w::<Fst4w120>(audio_12k, slot_utc),
+        sdroxide_types::Fst4Period::W300 => decode_fst4w::<Fst4w300>(audio_12k, slot_utc),
+        sdroxide_types::Fst4Period::W900 => decode_fst4w::<Fst4w900>(audio_12k, slot_utc),
+        sdroxide_types::Fst4Period::W1800 => decode_fst4w::<Fst4w1800>(audio_12k, slot_utc),
     }
 }
 
@@ -1519,6 +1523,53 @@ fn build_decode(
 }
 
 /// The addressing a decoded message carries.
+use mfsk_core::fst4w::{Fst4w120, Fst4w300, Fst4w900, Fst4w1800};
+
+/// One FST4W slot through mfsk-core 0.14's decoder (JL1NIE, GPL-3.0-or-later,
+/// after WSJT-X's `fst4_decode.f90`). A row reads like WSPR's,
+/// `CALL GRID dBm`, so it is shown as a decode from that station.
+fn decode_fst4w<P>(audio_12k: &[i16], slot_utc: i64) -> Vec<Decode>
+where
+    P: mfsk_core::decoder::Decodable,
+{
+    use mfsk_core::decoder::{DecodeParams, Decoder, SlotInput};
+    let params = DecodeParams::for_band((AUDIO_MIN_HZ, AUDIO_MAX_HZ));
+    Decoder::<P>::new(params)
+        .decode(&SlotInput::i16(audio_12k))
+        .rows
+        .into_iter()
+        .map(|r| {
+            fst4w_decode(
+                &r.decoded.text,
+                r.decoded.snr_db,
+                r.decoded.dt_sec,
+                r.decoded.freq_hz,
+                slot_utc,
+            )
+        })
+        .collect()
+}
+
+fn fst4w_decode(text: &str, snr_db: f32, dt_sec: f32, freq_hz: f32, slot_utc: i64) -> Decode {
+    let mut words = text.split_whitespace();
+    let from = words.next().filter(|c| !c.starts_with('<')).map(str::to_string);
+    let grid = words.next().filter(|g| g.get(..4).is_some_and(is_grid)).map(str::to_string);
+    Decode {
+        slot_utc,
+        snr_db: snr_db.round() as i16,
+        dt: dt_sec,
+        audio_hz: freq_hz,
+        message: text.to_string(),
+        to: None,
+        from,
+        grid,
+        is_cq: false,
+        cq_to: None,
+        free_text: false,
+        rr73_to: None,
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Parsed {
     to: Option<String>,
@@ -1979,6 +2030,40 @@ mod tests {
         check::<mfsk_core::fst4::Fst4s300>(Fst4Period::P300);
     }
 
+    #[test]
+    fn fst4w_periods_match_mfsk_cores_geometry() {
+        use mfsk_core::engine::{FrameLayout, ModulationParams};
+        use mfsk_core::fst4w::{Fst4w120, Fst4w300, Fst4w900, Fst4w1800};
+        use sdroxide_types::Fst4Period;
+        fn check<P: FrameLayout + ModulationParams>(p: Fst4Period) {
+            assert_eq!(p.nsps(), P::NSPS as usize, "FST4{} NSPS", p.label());
+            assert_eq!(p.slot_s(), f64::from(P::T_SLOT_S), "FST4{} slot", p.label());
+            assert_eq!(p.start_delay_s(), f64::from(P::TX_START_OFFSET_S));
+        }
+        check::<Fst4w120>(Fst4Period::W120);
+        check::<Fst4w300>(Fst4Period::W300);
+        check::<Fst4w900>(Fst4Period::W900);
+        check::<Fst4w1800>(Fst4Period::W1800);
+    }
+
+    /// A synthesized FST4W beacon decodes back as a spot from that station.
+    #[test]
+    fn fst4w_beacon_round_trips() {
+        use mfsk_core::engine::tx::synthesize_i16;
+        use mfsk_core::fst4w::{Fst4w120, encode::message_to_tones};
+        let tones = message_to_tones::<Fst4w120>("K1ABC FN42 37").unwrap();
+        let audio = synthesize_i16::<Fst4w120>(&tones, 12_000, 1500.0, 1000);
+        let mut slot = vec![0i16; 120 * 12_000];
+        let start = 12_000;
+        slot[start..start + audio.len()].copy_from_slice(&audio);
+        let d = decode_fst4_slot(&slot, sdroxide_types::Fst4Period::W120, 0);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].message, "K1ABC FN42 37");
+        assert_eq!(d[0].from.as_deref(), Some("K1ABC"));
+        assert_eq!(d[0].grid.as_deref(), Some("FN42"));
+        assert!((d[0].audio_hz - 1500.0).abs() < 2.0);
+    }
+
     /// A synthesized FST4 message decodes back at every period. FST4 shares
     /// FT8's 77-bit message with no CRC-free ambiguity, so exactly one decode
     /// of the right message is expected; the period decides the slot the audio
@@ -1998,6 +2083,7 @@ mod tests {
                 Fst4Period::P60 => synthesize::<Fst4s60>(&itone, 12_000, 1000.0, 0.3),
                 Fst4Period::P120 => synthesize::<Fst4s120>(&itone, 12_000, 1000.0, 0.3),
                 Fst4Period::P300 => synthesize::<Fst4s300>(&itone, 12_000, 1000.0, 0.3),
+                w => unreachable!("{w:?} is not in Fst4Period::ALL"),
             };
             // Pad into a whole slot at the period's TX offset.
             let mut slot = vec![0.0f32; (period.start_delay_s() * 12_000.0).round() as usize];

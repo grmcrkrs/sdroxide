@@ -31,11 +31,27 @@ impl SdroxideApp {
             ui.label(
                 RichText::new(tr!("rade-rade")).size(11.0).strong().color(crate::theme::CYAN()),
             );
-            ui.label(
-                RichText::new(tr!("rade-freedv-v1-digital-voice"))
-                    .size(10.5)
-                    .color(crate::theme::CYAN_DIM()),
-            );
+            for m in sdroxide_types::FreeDvMode::ALL {
+                let on = self.digi_cfg_edit.freedv_mode == m;
+                let resp = crate::chrome::chip(ui, on, RichText::new(m.label()).size(10.5));
+                if resp.clicked() && self.digi_cfg_seeded && !on {
+                    self.digi_cfg_edit.freedv_mode = m;
+                    cmds.push(Command::SetDigiConfig(self.digi_cfg_edit.clone()));
+                }
+                resp.on_hover_text(match m {
+                    sdroxide_types::FreeDvMode::Rade => "RADE: FreeDV's neural-codec digital voice",
+                    sdroxide_types::FreeDvMode::M700D => {
+                        "Classic FreeDV 700D: OFDM with LDPC, the HF workhorse"
+                    }
+                    sdroxide_types::FreeDvMode::M700E => {
+                        "Classic FreeDV 700E: shorter frames, better on fast-fading paths"
+                    }
+                    sdroxide_types::FreeDvMode::M1600 => {
+                        "Classic FreeDV 1600: the original FDMDV mode"
+                    }
+                    _ => "",
+                });
+            }
             crate::chrome::row_tail(ui, |ui| {
                 if transmitting {
                     ui.label(
@@ -59,6 +75,32 @@ impl SdroxideApp {
                 }
                 resp.on_hover_text(tr!("rade-mute-demodulated-audio-so-only"));
             });
+        });
+        let data_mode = self.digi_cfg_edit.freedv_mode.is_data();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("DATA").size(11.0).strong().color(crate::theme::CYAN()));
+            ui.label(RichText::new("receive only").size(10.0).weak());
+            for m in sdroxide_types::FreeDvMode::ALL_DATA {
+                let on = self.digi_cfg_edit.freedv_mode == m;
+                let resp = crate::chrome::chip(ui, on, RichText::new(m.label()).size(10.5));
+                if resp.clicked() && self.digi_cfg_seeded && !on {
+                    self.digi_cfg_edit.freedv_mode = m;
+                    cmds.push(Command::SetDigiConfig(self.digi_cfg_edit.clone()));
+                }
+                resp.on_hover_text(match m {
+                    sdroxide_types::FreeDvMode::DataC0 => {
+                        "DATAC0: 500 Hz, short frames; FreeDATA's signalling and ACK mode"
+                    }
+                    sdroxide_types::FreeDvMode::DataC1 => {
+                        "DATAC1: 1.7 kHz, fastest; for good paths"
+                    }
+                    sdroxide_types::FreeDvMode::DataC3 => {
+                        "DATAC3: 500 Hz, robust; FreeDATA's main narrow mode"
+                    }
+                    sdroxide_types::FreeDvMode::DataC4 => "DATAC4: 250 Hz, very robust, slow",
+                    _ => "DATAC13: 200 Hz, the most robust; FreeDATA signalling",
+                });
+            }
         });
         ui.add_space(8.0);
 
@@ -138,6 +180,35 @@ impl SdroxideApp {
             }
         }
         ui.add_space(12.0);
+
+        if data_mode {
+            ui.label(
+                RichText::new(format!("frames {} good · {} bad CRC", rade.data_ok, rade.data_bad))
+                    .size(12.0)
+                    .color(crate::theme::TEXT_STRONG()),
+            );
+            ui.add_space(4.0);
+            let log = status.as_ref().map(|s| s.text_rx.clone()).unwrap_or_default();
+            egui::ScrollArea::vertical().max_height(220.0).stick_to_bottom(true).show(ui, |ui| {
+                ui.label(
+                    RichText::new(if log.is_empty() { "no frames yet" } else { log.as_str() })
+                        .monospace()
+                        .size(10.5),
+                );
+            });
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(
+                    "FreeDV data modems (codec2 DATAC, as used by FreeDATA). Tune USB so the \
+                     signal sits around 1500 Hz. Each line is one frame that passed its CRC: \
+                     time, size, first bytes in hex, then any readable text. FreeDATA's own \
+                     messages are compressed, so most frames will not read as plain text.",
+                )
+                .size(10.5)
+                .color(crate::theme::gray(125)),
+            );
+            return;
+        }
 
         // Transmit. `DigiTxActive` is the same command the main PTT button ends
         // up sending in this mode, so the two stay in step.

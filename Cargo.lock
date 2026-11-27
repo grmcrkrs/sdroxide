@@ -5282,6 +5282,7 @@ dependencies = [
  "sdroxide-elad",
  "sdroxide-fobos",
  "sdroxide-hackrf",
+ "sdroxide-hdsdr",
  "sdroxide-hpsdr",
  "sdroxide-hydrasdr",
  "sdroxide-icomnet",
@@ -5289,7 +5290,6 @@ dependencies = [
  "sdroxide-lime",
  "sdroxide-limerfe",
  "sdroxide-net",
- "sdroxide-nrsc5",
  "sdroxide-pluto",
  "sdroxide-proto",
  "sdroxide-radio",
@@ -5428,6 +5428,7 @@ name = "sdroxide-config"
 version = "1.7.3"
 dependencies = [
  "directories",
+ "flate2",
  "sdroxide-types",
  "serde",
  "serde_json",
@@ -5577,6 +5578,18 @@ dependencies = [
  "sdroxide-types",
  "serialport",
  "tracing",
+]
+
+[[package]]
+name = "sdroxide-hdsdr"
+version = "1.7.3"
+dependencies = [
+ "crossbeam-channel",
+ "rtrb",
+ "sdroxide-types",
+ "thiserror 2.0.20",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -5731,19 +5744,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sdroxide-nrsc5"
-version = "1.7.3"
-dependencies = [
- "libloading 0.9.0",
- "num-complex",
- "rtrb",
- "sdroxide-dsp",
- "sdroxide-types",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "sdroxide-picup"
 version = "1.7.3"
 dependencies = [
@@ -5844,7 +5844,6 @@ dependencies = [
  "sdroxide-ism",
  "sdroxide-kiss",
  "sdroxide-net",
- "sdroxide-nrsc5",
  "sdroxide-picup",
  "sdroxide-qo100",
  "sdroxide-relay",

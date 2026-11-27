@@ -16,6 +16,7 @@ mod fec;
 mod fir;
 mod frame48;
 pub mod fsk441;
+mod fsk_detect;
 mod fsq;
 mod fsq_image;
 pub mod g3ruh;
@@ -58,6 +59,7 @@ mod spectrum_paint;
 mod sstv;
 mod sstv_slant;
 mod thor;
+pub mod timecode;
 mod tonegen;
 mod txvoice;
 mod wbddc;
@@ -74,10 +76,7 @@ pub use ctcss::{SubToneDetect, golay23_decode, golay23_encode};
 pub use cw::{CwDecoder, CwRx, CwSelfRx, CwTx, morse_decode, morse_encode, text_duration_s};
 pub use ddc::Ddc;
 pub use decim::{Decimator, FirDecim, HalfbandDecim, RealFirDecim, lowpass_taps};
-pub use demod::{
-    ComplexDcBlock, DcBlock, Demodulator, channel_target, channel_target_at, hd_radio_is_am,
-    make_demod,
-};
+pub use demod::{ComplexDcBlock, DcBlock, Demodulator, channel_target, channel_target_at, make_demod};
 pub use dfnr::DeepFilterNr;
 pub use diversity::{Diversity, DiversityMode};
 pub use eq::ParametricEq;
@@ -110,6 +109,7 @@ pub mod navtex_test {
     pub use crate::navtex::{encode_bits, synth};
 }
 pub use acars::{AcarsEvent, AcarsRx, CENTER_HZ as ACARS_CENTER_HZ};
+pub use fsk_detect::{FskEstimate, estimate_fsk};
 pub use hum::HumFilter;
 pub use nb::NoiseBlanker;
 pub use nco::Nco;

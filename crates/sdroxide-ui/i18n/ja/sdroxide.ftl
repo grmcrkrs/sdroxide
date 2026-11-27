@@ -4493,8 +4493,6 @@ hfdl-listen = 受信
 hfdl-switches-engine-s-hfdl-downconverter = エンジンの HFDL ダウンコンバーターとデコーダーをオンまたはオフに切り替えます。デコードには、窓が開いているかどうかに関係なく、24 kHz のレーンとワーカースレッドのコストがかかります。
 hfdl-channel-assigned-frequency-listen-anything = 受信するチャンネル（割り当てられた周波数）です。ここを中心とする固定の 24 kHz のレーンに対して、バンド内のどれでも動作します。HFDL の局は 2.8〜22 MHz で送信します。
 hfdl-save-hfdl-decode-log-file = HFDL のデコードログをファイルに保存
-hfdl-riverhead-northern-atlantic-north-america = Riverhead（北大西洋 / 北米）です。既定値で、デコーダーが検証されたチャンネルです。
-hfdl-hfdl-assigned-frequency = HFDL の割り当て周波数です。
 hfdl-one-your-saved-channels-click = 保存したチャンネルの 1 つです。クリックで同調、右クリックで削除します。
 hfdl-hfdl-selected-but-decoding-off = HFDL が選択されていますが、デコードはオフです。上の 受信 を押してください
 hfdl-decodes = デコード
@@ -4507,7 +4505,6 @@ hfdl-dbfs = — dBFS
 ## RADE（src/app/panels/rade.rs）
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 デジタル音声
 rade-tx = ● TX
 rade-mute-analog = アナログをミュート
 rade-mute-demodulated-audio-so-only = 復調された音声をミュートし、デコードされた音声だけが聞こえるようにします。モデムが再生するものがないときは、そうでなければ生の信号が通されます。そのヒスは、同期する前に交信を見つける手段なので、同調中はこれをオフにしておいてください。
@@ -4630,7 +4627,6 @@ awards-dxcc-entities = DXCC エンティティ
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = デコーダーのパスバンド内の音声です。
-acars-blocks-framed-blocks-whose-check = フレーム化されたブロックと、チェックシーケンスが失敗したブロックです。
 acars-starting-acars-receiver = ACARS 受信機を開始中…
 acars-channel = チャンネル
 acars-tune-dial-here = ここでダイヤルを同調してください。
@@ -4906,6 +4902,8 @@ hfdl-save-current-channel-khz-one = 現在のチャンネル（{ $cur_khz } kHz�
 hfdl-aircraft = 航空機 { $aircraft }
 hfdl-bursts = バースト { $bursts }
 hfdl-decodes-2 = デコード { $decodes }
+hfdl-crc = CRC 正常 { $ok } · 異常 { $bad }
+hfdl-crc-tip = CRC エラー: フレームヘッダー { $hdr } 件（バースト全体を失う。バーストと誤認した雑音を含む）、正常なバースト内のメッセージ { $msg } 件。
 hfdl-fixed = 修正 { $fec }
 
 ## ism：値を含むメッセージ（src/app/ism.rs）
@@ -4966,7 +4964,6 @@ net-channel-import-channel-s-read = チャンネルの読み込み：{ $n } チ�
 
 ## acars：値を含むメッセージ（src/app/panels/acars.rs）
 
-acars-frames-bad = フレーム { $frames } · 不良 { $bad }
 acars-mode = モード { $mode }
 
 ## adsb：値を含むメッセージ（src/app/panels/adsb.rs）
@@ -5605,6 +5602,9 @@ nr-level-nr2-high = NR2 高
 nr-level-df-low = DFNR 低
 nr-level-df-med = DFNR 中
 nr-level-df-high = DFNR 高
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = 低
 nr-strength-med = 中
 nr-strength-high = 高
@@ -5992,3 +5992,6 @@ textmodem-psk-coded-hint =
 topbar-sk-filter-after-nr-hint = SK を RNN/DFNR の後に — つまり AGC の後: フィルターが下げたレベルは戻らない (隣のブースト参照)。オフ: レベルを戻す AGC の前
 topbar-sk-filter-boost-hint = SK フィルター後のブースト 0–18 dB (5 dB)、フルスケール手前でソフトリミット: NR の後ではフィルターが下げたレベルを戻すものがない
 topbar-sk-filter-boost-before-nr = NR の前では AGC がレベルを戻すため、ブーストは NR の後のみ有効
+hfdl-map = 地図
+hfdl-map-tip = 航空機マップを表示します。オフにするとデコードログが全幅になります。3D 地球儀の HFDL レイヤーにも航空機が表示されます。
+solar-hfdl-aircraft = HFDL パネルの航空機と、カードに表示中の機体から地上局への経路

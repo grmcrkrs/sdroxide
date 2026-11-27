@@ -512,6 +512,17 @@ pub fn save_hfdl_channels(khz: &[u32]) -> Result<(), ConfigError> {
     save_json("hfdl_channels.json", &khz)
 }
 
+/// Where the dial was last left in each shortwave broadcast band
+/// (`sw_broadcast_last.json`), as `(label, Hz)`, so a band preset returns to the
+/// station the listener was on rather than to the band's fixed starting point.
+pub fn load_sw_broadcast_last() -> Vec<(String, f64)> {
+    load_json_list("sw_broadcast_last.json")
+}
+
+pub fn save_sw_broadcast_last(last: &[(String, f64)]) -> Result<(), ConfigError> {
+    save_json("sw_broadcast_last.json", &last)
+}
+
 /// The operator's own receive filter presets (`filter_presets.json`), each
 /// standing in for one of a mode's built-in chips. A missing file is none.
 pub fn load_filter_presets() -> Vec<sdroxide_types::CustomFilterPreset> {
@@ -523,7 +534,6 @@ pub fn save_filter_presets(
 ) -> Result<(), ConfigError> {
     save_json("filter_presets.json", &presets)
 }
-
 /// Load just the remote-access credentials.
 ///
 /// Read fresh rather than cached: the server calls this once per connection, so
@@ -2213,10 +2223,86 @@ const BROADCAST_CACHE_DIR: &str = "broadcast";
 /// the strength of the transport, the payload is parsed into typed rows and
 /// rejected unless it looks like a schedule.
 const EIBI_SKED_URL: &str = "http://www.eibispace.de/dx/sked-{season}.csv";
+/// HFCC's public season data, the stand-in while EiBi's file for a new season
+/// is not out yet. EiBi stays first: its names and windows read better.
+const HFCC_URL: &str = "https://new.hfcc.org/data/{season}/{season}allx2.zip";
 
 /// Where the operator's own station list lives, for showing in the settings panel.
 pub fn broadcast_stations_path() -> Result<PathBuf, ConfigError> {
     Ok(config_dir()?.join(BROADCAST_STATIONS_FILE))
+}
+
+/// Where a season's HFCC download is cached.
+fn hfcc_cache_path(season: &str) -> Result<PathBuf, ConfigError> {
+    let season: String = season.chars().filter(|c| c.is_ascii_alphanumeric()).take(8).collect();
+    Ok(config_dir()?.join(BROADCAST_CACHE_DIR).join(format!("hfcc-{season}.zip")))
+}
+
+/// The entries of a zip archive, by name. Stored and deflated entries only,
+/// which is all HFCC's archives use.
+fn unzip(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    let u16_at = |i: usize| bytes.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize);
+    let u32_at = |i: usize| {
+        bytes.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    };
+    let Some(eocd) =
+        (0..bytes.len().saturating_sub(21)).rev().find(|&i| u32_at(i) == Some(0x0605_4b50))
+    else {
+        return Vec::new();
+    };
+    let (Some(count), Some(mut at)) = (u16_at(eocd + 10), u32_at(eocd + 16)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for _ in 0..count {
+        if u32_at(at) != Some(0x0201_4b50) {
+            break;
+        }
+        let (Some(method), Some(csize), Some(nlen), Some(xlen), Some(clen), Some(local)) = (
+            u16_at(at + 10),
+            u32_at(at + 20),
+            u16_at(at + 28),
+            u16_at(at + 30),
+            u16_at(at + 32),
+            u32_at(at + 42),
+        ) else {
+            break;
+        };
+        let name =
+            String::from_utf8_lossy(bytes.get(at + 46..at + 46 + nlen).unwrap_or(&[])).to_string();
+        at += 46 + nlen + xlen + clen;
+        let (Some(lnlen), Some(lxlen)) = (u16_at(local + 26), u16_at(local + 28)) else { continue };
+        let start = local + 30 + lnlen + lxlen;
+        let Some(data) = bytes.get(start..start + csize) else { continue };
+        let body = match method {
+            0 => data.to_vec(),
+            8 => {
+                let mut v = Vec::new();
+                if std::io::Read::read_to_end(&mut flate2::read::DeflateDecoder::new(data), &mut v)
+                    .is_err()
+                {
+                    continue;
+                }
+                v
+            }
+            _ => continue,
+        };
+        out.push((name, body));
+    }
+    out
+}
+
+/// The stations in an HFCC season archive.
+fn parse_hfcc_zip(bytes: &[u8]) -> Vec<sdroxide_types::BroadcastStation> {
+    let files = unzip(bytes);
+    let get = |suffix: &str| {
+        files
+            .iter()
+            .find(|(n, _)| n.to_ascii_lowercase().ends_with(suffix))
+            .map(|(_, b)| sdroxide_types::broadcast::decode_latin1(b))
+            .unwrap_or_default()
+    };
+    sdroxide_types::broadcast::parse_hfcc(&get("all00.txt"), &get("broadcas.txt"), &get("site.txt"))
 }
 
 /// Where a season's downloaded schedule is cached.
@@ -2323,10 +2409,16 @@ pub fn load_broadcast_schedule_all() -> Vec<sdroxide_types::BroadcastStation> {
 /// The cached schedule for the season we are in, if it has been downloaded.
 fn cached_schedule() -> Option<Vec<sdroxide_types::BroadcastStation>> {
     let season = sdroxide_types::broadcast::season_file(now_unix());
-    let path = broadcast_cache_path(&season).ok()?;
-    let bytes = fs::read(&path).ok()?;
-    let text = sdroxide_types::broadcast::decode_latin1(&bytes);
-    let stations = sdroxide_types::broadcast::parse_schedule(&text);
+    let eibi = broadcast_cache_path(&season).ok().and_then(|p| fs::read(p).ok()).map(|bytes| {
+        sdroxide_types::broadcast::parse_schedule(&sdroxide_types::broadcast::decode_latin1(&bytes))
+    });
+    let stations = match eibi {
+        Some(s) if s.len() >= MIN_SCHEDULE_ROWS => s,
+        _ => {
+            let bytes = fs::read(hfcc_cache_path(&season).ok()?).ok()?;
+            parse_hfcc_zip(&bytes)
+        }
+    };
     if stations.len() < MIN_SCHEDULE_ROWS {
         warn!("cached schedule {season} has only {} entries; ignoring it", stations.len());
         return None;
@@ -2354,7 +2446,8 @@ pub fn broadcast_schedule_due() -> bool {
 /// The season sdroxide is currently using, and whether it came from the network.
 pub fn broadcast_schedule_status() -> (String, bool) {
     let season = sdroxide_types::broadcast::season_file(now_unix());
-    let cached = broadcast_cache_path(&season).map(|p| p.exists()).unwrap_or(false);
+    let cached = broadcast_cache_path(&season).map(|p| p.exists()).unwrap_or(false)
+        || hfcc_cache_path(&season).map(|p| p.exists()).unwrap_or(false);
     (season, cached)
 }
 
@@ -2366,13 +2459,62 @@ pub fn broadcast_schedule_status() -> (String, bool) {
 /// rather than replacing it with a captive portal's login page.
 pub fn fetch_broadcast_schedule() -> Result<Vec<sdroxide_types::BroadcastStation>, String> {
     let season = sdroxide_types::broadcast::season_file(now_unix());
-    let url = EIBI_SKED_URL.replace("{season}", &season);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_global(Some(std::time::Duration::from_secs(120)))
         .user_agent(concat!("sdroxide/", env!("CARGO_PKG_VERSION")))
         .build()
         .into();
+    match fetch_eibi(&agent, &season) {
+        Ok(s) => Ok(s),
+        Err(eibi) => {
+            fetch_hfcc(&agent, &season).map_err(|hfcc| format!("EiBi: {eibi}; HFCC: {hfcc}"))
+        }
+    }
+}
+
+/// HFCC's archive for the season, cached beside EiBi's files. Kept until
+/// EiBi's own file for the season arrives.
+fn fetch_hfcc(
+    agent: &ureq::Agent,
+    season: &str,
+) -> Result<Vec<sdroxide_types::BroadcastStation>, String> {
+    let url = HFCC_URL.replace("{season}", season);
+    let mut resp = agent.get(&url).call().map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let bytes = resp
+        .body_mut()
+        .with_config()
+        .limit(16 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| e.to_string())?;
+    let stations = parse_hfcc_zip(&bytes);
+    if stations.len() < MIN_SCHEDULE_ROWS {
+        return Err(format!(
+            "{url} yielded {} transmissions, which is not a schedule",
+            stations.len()
+        ));
+    }
+    let path = hfcc_cache_path(season).map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    info!("EiBi has no {season} schedule yet; using HFCC's: {} transmissions", stations.len());
+    Ok(apply_broadcast_overrides(
+        sdroxide_types::broadcast::merge(stations),
+        load_broadcast_overrides(),
+    ))
+}
+
+fn fetch_eibi(
+    agent: &ureq::Agent,
+    season: &str,
+) -> Result<Vec<sdroxide_types::BroadcastStation>, String> {
+    let season = season.to_string();
+    let url = EIBI_SKED_URL.replace("{season}", &season);
 
     let mut resp = agent.get(&url).call().map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
@@ -2415,7 +2557,9 @@ fn prune_broadcast_cache(keep: &str) {
     let Some(dir) = path.parent() else { return };
     let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
-        if entry.path() != path && entry.path().extension().is_some_and(|e| e == "csv") {
+        if entry.path() != path
+            && entry.path().extension().is_some_and(|e| e == "csv" || e == "zip")
+        {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -3629,5 +3773,22 @@ mod tests {
         assert!(parsed.len() < MIN_SCHEDULE_ROWS);
         // Whereas the compiled-in fallback comfortably clears the bar.
         assert!(sdroxide_types::broadcast::builtin().len() > MIN_SCHEDULE_ROWS);
+    }
+}
+
+#[cfg(test)]
+mod hfcc_tests {
+    /// Against a real HFCC archive: `HFCC_ZIP=/path/b26allx2.zip cargo test -p
+    /// sdroxide-config -- --ignored hfcc`.
+    #[test]
+    #[ignore]
+    fn a_real_hfcc_archive_parses() {
+        let path = std::env::var("HFCC_ZIP").expect("HFCC_ZIP");
+        let bytes = std::fs::read(path).unwrap();
+        let st = super::parse_hfcc_zip(&bytes);
+        assert!(st.len() > super::MIN_SCHEDULE_ROWS, "{} rows", st.len());
+        let named = st.iter().filter(|s| s.name.len() > 3).count();
+        let placed = st.iter().filter(|s| s.lat.is_some()).count();
+        eprintln!("{} rows, {named} named, {placed} placed; e.g. {:?}", st.len(), st[st.len() / 2]);
     }
 }

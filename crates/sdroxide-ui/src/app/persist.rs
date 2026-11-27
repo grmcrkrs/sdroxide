@@ -359,6 +359,35 @@ pub(in crate::app) fn persist_hfdl_channels(_khz: &[u32]) {
     // Written with the rest of the browser's storage in `App::save`.
 }
 
+// ── SW broadcast presets' last frequencies (native: config-dir JSON; wasm:
+// eframe storage) ─────────────────────────────────────────────────────────────
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) fn load_sw_broadcast_last(
+    _storage: Option<&dyn eframe::Storage>,
+) -> Vec<(String, f64)> {
+    sdroxide_config::load_sw_broadcast_last()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(in crate::app) fn load_sw_broadcast_last(
+    storage: Option<&dyn eframe::Storage>,
+) -> Vec<(String, f64)> {
+    storage.and_then(|s| eframe::get_value(s, "sw_broadcast_last")).unwrap_or_default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) fn persist_sw_broadcast_last(last: &[(String, f64)]) {
+    if let Err(e) = sdroxide_config::save_sw_broadcast_last(last) {
+        eprintln!("failed to save SW broadcast frequencies: {e}");
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(in crate::app) fn persist_sw_broadcast_last(_last: &[(String, f64)]) {
+    // Written with the rest of the browser's storage in `App::save`.
+}
+
 // ── Custom filter presets (native: config-dir JSON; wasm: eframe storage) ──
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -386,7 +415,6 @@ pub(in crate::app) fn persist_filter_presets(presets: &[sdroxide_types::CustomFi
 pub(in crate::app) fn persist_filter_presets(_presets: &[sdroxide_types::CustomFilterPreset]) {
     // Written with the rest of the browser's storage in `App::save`.
 }
-
 // ── Band conditions ──────────────────────────────────────────────────────────
 //
 // Fetched here rather than by the 3D view, and this is the one product of the

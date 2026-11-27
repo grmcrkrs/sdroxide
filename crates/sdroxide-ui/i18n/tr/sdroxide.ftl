@@ -4511,8 +4511,6 @@ hfdl-listen = DİNLE
 hfdl-switches-engine-s-hfdl-downconverter = Motorun HFDL aşağı dönüştürücüsünü ve çözücüsünü açar ya da kapatır. Çözme, pencere açık olsun ya da olmasın 24 kHz'lik bir şerit ve bir çalışan iş parçacığı maliyeti taşır.
 hfdl-channel-assigned-frequency-listen-anything = Dinlenecek kanal (atanmış frekans). Bantta her şey çalışır — HFDL istasyonları 2,8 ile 22 MHz arasında yayın yapar — buraya ortalanmış sabit 24 kHz'lik bir şeride karşı.
 hfdl-save-hfdl-decode-log-file = HFDL çözüm günlüğünü bir dosyaya kaydedin
-hfdl-riverhead-northern-atlantic-north-america = Riverhead (kuzey Atlantik/kuzey Amerika) — varsayılan ve çözücünün doğrulandığı kanal.
-hfdl-hfdl-assigned-frequency = Bir HFDL atanmış frekansı.
 hfdl-one-your-saved-channels-click = Kayıtlı kanallarınızdan biri — ayarlamak için tıklayın, kaldırmak için sağ tıklayın.
 hfdl-hfdl-selected-but-decoding-off = HFDL seçili ama çözme kapalı — yukarıdaki DİNLE'ye basın
 hfdl-decodes = ÇÖZÜMLER
@@ -4525,7 +4523,6 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 dijital ses
 rade-tx = ● TX
 rade-mute-analog = ANALOG'U SUSTUR
 rade-mute-demodulated-audio-so-only = Demodüle edilmiş sesi susturun; böylece yalnızca çözülmüş konuşma duyulur. Aksi halde modemin çalacak bir şeyi olmadığında ham sinyal geçirilir — o tıslama, bir yayını senkron olmadan önce bulmanın yoludur; bu yüzden ayarlarken bunu kapalı bırakın.
@@ -4648,7 +4645,6 @@ awards-dxcc-entities = DXCC varlıkları
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Çözücünün geçiş bandındaki ses.
-acars-blocks-framed-blocks-whose-check = Çerçevelenen bloklar ve denetim dizisi başarısız olan bloklar.
 acars-starting-acars-receiver = ACARS alıcısı başlatılıyor…
 acars-channel = KANAL
 acars-tune-dial-here = Skalayı buraya ayarlayın.
@@ -4939,6 +4935,8 @@ hfdl-save-current-channel-khz-one = Geçerli kanalı ({ $cur_khz } kHz) kendi ç
 hfdl-aircraft = { $aircraft } uçak
 hfdl-bursts = { $bursts } patlama
 hfdl-decodes-2 = { $decodes } çözüm
+hfdl-crc = CRC { $ok } iyi · { $bad } hatalı
+hfdl-crc-tip = Başarısız CRC: { $hdr } çerçeve başlığı (tüm patlama kaybolur; patlama sanılan gürültü dahil) ve iyi patlamalar içinde { $msg } mesaj.
 hfdl-fixed = { $fec } düzeltildi
 
 ## ism: değerli iletiler (src/app/ism.rs)
@@ -4999,7 +4997,6 @@ net-channel-import-channel-s-read = Kanal içe aktarma: { $n } kanal okundu{ $sk
 
 ## acars: değerli iletiler (src/app/panels/acars.rs)
 
-acars-frames-bad = { $frames } çerçeve · { $bad } hatalı
 acars-mode = mod { $mode }
 
 ## adsb: değerli iletiler (src/app/panels/adsb.rs)
@@ -5652,6 +5649,9 @@ nr-level-nr2-high = NR2 Yüksek
 nr-level-df-low = DFNR Düşük
 nr-level-df-med = DFNR Orta
 nr-level-df-high = DFNR Yüksek
+nr-level-bc-low = BCST Low
+nr-level-bc-med = BCST Med
+nr-level-bc-high = BCST High
 nr-strength-low = Düşük
 nr-strength-med = Orta
 nr-strength-high = Yüksek
@@ -6035,3 +6035,6 @@ textmodem-psk-coded-hint =
 topbar-sk-filter-after-nr-hint = SK, RNN/DFNR'den sonra — dolayısıyla AGC'den de sonra: filtrenin aldığı geri gelmez (yanındaki güçlendirmeye bak); kapalı: seviyeyi geri getiren AGC'den önce
 topbar-sk-filter-boost-hint = SK filtresinden sonra güçlendirme, 0–18 dB (5 dB), tam ölçeğin altında yumuşak sınırlı: NR'den sonra filtrenin aldığı seviyeyi kimse geri getirmez
 topbar-sk-filter-boost-before-nr = NR'den önce AGC seviyeyi geri getirir; güçlendirme yalnızca NR'den sonra çalışır
+hfdl-map = HARİTA
+hfdl-map-tip = Uçak haritasını göster. Kapalıyken kod çözme günlüğü tüm genişliği alır; 3B küredeki HFDL katmanı da uçakları gösterir.
+solar-hfdl-aircraft = HFDL panelindeki uçaklar ve kartında gösterilen uçak için yer istasyonuna giden yol

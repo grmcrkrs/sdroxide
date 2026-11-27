@@ -165,6 +165,7 @@ fn build_status(cfg: &DigiConfig, session: &AtChatSession) -> DigiStatus {
         packet: None,
         navtex: None,
         acars: None,
+        time: None,
         aprs: None,
         js8: None,
         atchat: Some(Box::new(atchat)),

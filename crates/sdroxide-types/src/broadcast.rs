@@ -59,6 +59,52 @@ const BANDS: &[(f64, f64)] = &[
     (25670.0, 26100.0),
 ];
 
+/// A shortwave broadcast band as listeners name it, for the band menu's presets.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwBroadcastBand {
+    pub label: &'static str,
+    pub lo_hz: f64,
+    pub hi_hz: f64,
+    /// Where the preset tunes: inside the band, and outside every amateur band
+    /// in every region that gets a button for it.
+    pub preset_hz: f64,
+}
+
+impl SwBroadcastBand {
+    pub fn contains(&self, hz: f64) -> bool {
+        (self.lo_hz..=self.hi_hz).contains(&hz)
+    }
+
+    /// Whether the preset lands in general coverage in `region`. 75 m is
+    /// Region 2's 80 m phone segment, so it gets no button there.
+    pub fn available_in(&self, region: crate::Region) -> bool {
+        crate::Band::containing_in(self.preset_hz, region) == crate::Band::Gen
+    }
+}
+
+const fn swbc(label: &'static str, lo_khz: f64, hi_khz: f64, preset_khz: f64) -> SwBroadcastBand {
+    SwBroadcastBand { label, lo_hz: lo_khz * 1e3, hi_hz: hi_khz * 1e3, preset_hz: preset_khz * 1e3 }
+}
+
+/// The bands of [`BANDS`] under their metre names, lowest first. 41 m opens at
+/// 7.400, clear of Region 2's 40 m, which runs to 7.300.
+pub const SW_BROADCAST_BANDS: [SwBroadcastBand; 14] = [
+    swbc("120m", 2300.0, 2495.0, 2400.0),
+    swbc("90m", 3200.0, 3400.0, 3300.0),
+    swbc("75m", 3900.0, 4000.0, 3950.0),
+    swbc("60m", 4750.0, 5060.0, 4900.0),
+    swbc("49m", 5800.0, 6200.0, 6000.0),
+    swbc("41m", 7200.0, 7600.0, 7400.0),
+    swbc("31m", 9250.0, 9900.0, 9600.0),
+    swbc("25m", 11500.0, 12160.0, 11800.0),
+    swbc("22m", 13570.0, 13870.0, 13700.0),
+    swbc("19m", 15100.0, 15830.0, 15400.0),
+    swbc("16m", 17480.0, 17900.0, 17700.0),
+    swbc("15m", 18900.0, 19020.0, 18950.0),
+    swbc("13m", 21450.0, 21850.0, 21600.0),
+    swbc("11m", 25670.0, 26100.0, 25850.0),
+];
+
 /// Lookup tables from EiBi's README: `"ROU-t"` -> Tiganesti and its position,
 /// plus readable names for the language, country and target-area codes.
 #[derive(Debug, Deserialize)]
@@ -199,6 +245,103 @@ fn parse_rows(csv: &str, everything: bool) -> Vec<BroadcastStation> {
         });
     }
     out
+}
+
+/// Parse HFCC's public season schedule (`B26all00.TXT` and friends, from
+/// <https://new.hfcc.org/data/>) into stations — the stand-in for a season
+/// whose EiBi file has not been published yet.
+///
+/// The schedule is fixed-column text whose columns are given by the ruler line
+/// (`;----+----+...`) above its header; `broadcas.txt` names the broadcaster
+/// codes and `site.txt` places the transmitter sites. Only double-sideband AM
+/// rows are kept. HFCC numbers days from Sunday (`1`); they are turned into
+/// the Monday-first mask used here.
+pub fn parse_hfcc(sked: &str, broadcasters: &str, sites: &str) -> Vec<BroadcastStation> {
+    let names: HashMap<&str, &str> = broadcasters
+        .lines()
+        .filter(|l| !l.starts_with(';') && l.len() > 4)
+        .filter_map(|l| Some((l.get(..3)?.trim(), l.get(4..)?.trim())))
+        .collect();
+    let places: HashMap<&str, (&str, &str, Option<f64>, Option<f64>)> = sites
+        .lines()
+        .filter(|l| !l.starts_with(';') && l.len() > 4)
+        .filter_map(|l| {
+            let code = l.get(..3)?.trim();
+            let name = l.get(4..34)?.trim();
+            let adm = l.get(35..38).unwrap_or("").trim();
+            let lat = l.get(39..44).and_then(hfcc_coord);
+            let lon = l.get(45..51).and_then(hfcc_coord);
+            Some((code, (name, adm, lat, lon)))
+        })
+        .collect();
+    let Some(ruler) = sked.lines().find(|l| l.starts_with(";----+")) else {
+        return Vec::new();
+    };
+    let cuts: Vec<usize> = ruler.match_indices('+').map(|(i, _)| i).collect();
+    let mut out = Vec::new();
+    for line in sked.lines().filter(|l| !l.starts_with(';') && !l.trim().is_empty()) {
+        let field = |k: usize| -> &str {
+            let a = if k == 0 { 0 } else { cuts.get(k - 1).map(|c| c + 1).unwrap_or(line.len()) };
+            let b = cuts.get(k).copied().unwrap_or(line.len());
+            line.get(a.min(line.len())..b.min(line.len())).unwrap_or("").trim()
+        };
+        let Ok(khz) = field(0).parse::<f64>() else { continue };
+        if field(12) != "D" {
+            continue;
+        }
+        let (start_utc, end_utc) = match parse_window(&format!("{}-{}", field(1), field(2))) {
+            Some((a, b)) => (Some(a), Some(b)),
+            None => (None, None),
+        };
+        let mut days: Vec<u8> = field(9)
+            .bytes()
+            .filter(|b| (b'1'..=b'7').contains(b))
+            .map(|b| (b - b'1' + 6) % 7 + 1)
+            .collect();
+        days.sort_unstable();
+        days.dedup();
+        let days = if days.len() == 7 {
+            String::new()
+        } else {
+            days.iter().map(|d| char::from(b'0' + d)).collect()
+        };
+        let brc = field(16);
+        let (site, country, lat, lon) = places
+            .get(field(4))
+            .map(|&(n, a, la, lo)| (n.to_string(), a.to_string(), la, lo))
+            .unwrap_or_else(|| (field(4).to_string(), field(15).to_string(), None, None));
+        let name = names.get(brc).copied().unwrap_or(brc).to_string();
+        if !is_listenable(&name) {
+            continue;
+        }
+        out.push(BroadcastStation {
+            name,
+            freq_khz: khz,
+            site,
+            country,
+            lat,
+            lon,
+            power_kw: field(5).parse().ok(),
+            lang: field(14).to_string(),
+            target: format!("CIRAF {}", field(3)),
+            mode: None,
+            start_utc,
+            end_utc,
+            days,
+            season: None,
+        });
+    }
+    out
+}
+
+/// HFCC's `43N17` / `077E00`: degrees, hemisphere letter, minutes.
+fn hfcc_coord(s: &str) -> Option<f64> {
+    let s = s.trim();
+    let i = s.find(|c: char| matches!(c, 'N' | 'S' | 'E' | 'W'))?;
+    let deg: f64 = s[..i].parse().ok()?;
+    let min: f64 = s[i + 1..].parse().ok()?;
+    let v = deg + min / 60.0;
+    Some(if matches!(&s[i..i + 1], "S" | "W") { -v } else { v })
 }
 
 /// Resolve EiBi's transmitter-site code to a place.
@@ -651,6 +794,42 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sw_broadcast_presets_sit_inside_their_bands_and_match_the_allocations() {
+        for b in SW_BROADCAST_BANDS {
+            assert!(b.contains(b.preset_hz), "{}", b.label);
+            assert!(
+                BANDS.iter().any(|&(lo, hi)| lo * 1e3 == b.lo_hz && hi * 1e3 == b.hi_hz),
+                "{}",
+                b.label
+            );
+        }
+        assert_eq!(SW_BROADCAST_BANDS.len(), BANDS.len());
+    }
+
+    /// A preset inside an amateur band would leave GEN for that band, the bug
+    /// the GEN button itself had with 7.200 in Region 2.
+    #[test]
+    fn sw_broadcast_presets_stay_in_general_coverage() {
+        use crate::Region;
+        for region in Region::ALL {
+            for b in SW_BROADCAST_BANDS {
+                let in_ham = crate::Band::containing_in(b.preset_hz, region) != crate::Band::Gen;
+                assert_eq!(b.available_in(region), !in_ham, "{} in {region:?}", b.label);
+            }
+        }
+        let missing = |r: Region| {
+            SW_BROADCAST_BANDS
+                .iter()
+                .filter(|b| !b.available_in(r))
+                .map(|b| b.label)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(missing(Region::R1), Vec::<&str>::new());
+        assert_eq!(missing(Region::R2), vec!["75m"]);
+        assert_eq!(missing(Region::R3), Vec::<&str>::new());
+    }
+
     use super::*;
 
     /// 2026-07-30 12:34:00 UTC — a Thursday, day 20664 of the epoch.
@@ -991,6 +1170,23 @@ mod tests {
         let spots = on_air(builtin(), THU_1234);
         assert!(spots.iter().any(|s| s.freq_hz == 225_000.0));
         assert!(spots.iter().all(|s| s.kind == SpotKind::Broadcast));
+    }
+    #[test]
+    fn an_hfcc_schedule_parses() {
+        let sked = ";FREQ\n;----+----+----+------------------------------+---+----+-------+---+---+-------+------+------+-+-----+----------+---+---+---+-----+-+-----+-----+-----+-------\n 3265 0000 2400 3-5,9-11                       BCQ   50 245       0 805 1234567 251026 280327 D       Eng        USA BCQ FCC  1283                     \n 9410 1900 2000 27,28                          WOF  250 140       0 215 23456   251026 280327 D       Eng        G   BBC BBC  1000                     \n 9500 1900 2000 27                             WOF  250 140       0 215 1234567 251026 280327 T       Eng        G   BBC BBC  1001                     \n";
+        let brc = ";CO\nBBC British Broadcasting Corporation\nBCQ Brother Stair\n";
+        let site = ";Co\nWOF Woofferton                     G   52N19 002W43\n";
+        let st = parse_hfcc(sked, brc, site);
+        assert_eq!(st.len(), 2, "the DRM row is dropped");
+        assert_eq!(st[0].freq_khz, 3265.0);
+        assert_eq!(st[0].start_utc, None, "0000-2400 is all day");
+        assert_eq!(st[0].days, "");
+        assert_eq!(st[1].name, "British Broadcasting Corporation");
+        assert_eq!(st[1].site, "Woofferton");
+        assert_eq!(st[1].start_utc, Some(1900));
+        assert_eq!(st[1].days, "12345", "HFCC 2-6 is Monday to Friday");
+        assert!((st[1].lon.unwrap() + 2.7167).abs() < 0.01);
+        assert_eq!(st[1].power_kw, Some(250.0));
     }
 
     #[test]

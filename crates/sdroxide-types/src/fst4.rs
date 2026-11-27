@@ -35,6 +35,12 @@ pub enum Fst4Period {
     P120,
     /// FST4-300 — 300 s slots. The deepest: LF/MF and EME at the noise floor.
     P300,
+    /// FST4W, the one-way WSPR-style beacon variant: a 50-bit callsign /
+    /// grid / power message under LDPC(240,74), on its own long periods.
+    W120,
+    W300,
+    W900,
+    W1800,
 }
 
 impl Fst4Period {
@@ -42,6 +48,15 @@ impl Fst4Period {
     /// and the *wire* order, since postcard numbers variants by declaration.
     pub const ALL: [Fst4Period; 5] =
         [Fst4Period::P15, Fst4Period::P30, Fst4Period::P60, Fst4Period::P120, Fst4Period::P300];
+
+    /// The FST4W beacon periods, shortest first.
+    pub const ALL_W: [Fst4Period; 4] =
+        [Fst4Period::W120, Fst4Period::W300, Fst4Period::W900, Fst4Period::W1800];
+
+    /// Whether this is an FST4W beacon period rather than an FST4 one.
+    pub fn is_w(self) -> bool {
+        matches!(self, Fst4Period::W120 | Fst4Period::W300 | Fst4Period::W900 | Fst4Period::W1800)
+    }
 
     /// The label a chip or log row shows: the WSJT-X period number.
     pub fn label(self) -> &'static str {
@@ -51,6 +66,10 @@ impl Fst4Period {
             Fst4Period::P60 => "60",
             Fst4Period::P120 => "120",
             Fst4Period::P300 => "300",
+            Fst4Period::W120 => "W120",
+            Fst4Period::W300 => "W300",
+            Fst4Period::W900 => "W900",
+            Fst4Period::W1800 => "W1800",
         }
     }
 
@@ -62,6 +81,10 @@ impl Fst4Period {
             Fst4Period::P60 => 60.0,
             Fst4Period::P120 => 120.0,
             Fst4Period::P300 => 300.0,
+            Fst4Period::W120 => 120.0,
+            Fst4Period::W300 => 300.0,
+            Fst4Period::W900 => 900.0,
+            Fst4Period::W1800 => 1800.0,
         }
     }
 
@@ -75,6 +98,10 @@ impl Fst4Period {
             Fst4Period::P60 => 3_888,
             Fst4Period::P120 => 8_200,
             Fst4Period::P300 => 21_504,
+            Fst4Period::W120 => 8_200,
+            Fst4Period::W300 => 21_504,
+            Fst4Period::W900 => 66_560,
+            Fst4Period::W1800 => 134_400,
         }
     }
 

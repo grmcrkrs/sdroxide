@@ -1792,9 +1792,44 @@ impl SdroxideApp {
         readout_for(&self.state, self.tab_tx_on(), self.ui_settings.cw_qrg, self.cw_pitch_hz())
     }
 
-    /// The band/mode chip's label, e.g. `20m · USB`.
+    /// The band/mode chip's label, e.g. `20m · USB`. In general coverage it
+    /// reads `MODE · AM`: there is no band to name, and the chip is the way
+    /// into the band and mode presets.
     fn band_mode_label(&self) -> String {
-        format!("{} · {}", self.state.band.label(), self.state.rx[0].mode.label())
+        let band = match self.state.band {
+            Band::Gen => "MODE",
+            b => b.label(),
+        };
+        format!("{band} · {}", self.state.rx[0].mode.label())
+    }
+
+    /// Remember where the dial sits in the SW broadcast band it is tuned
+    /// inside, so that band's preset returns there. Only in general coverage:
+    /// a frequency the station files under an amateur band is not a broadcast
+    /// bookmark, even where the two overlap.
+    pub(in crate::app) fn track_sw_broadcast(&mut self) {
+        if self.state.band != Band::Gen {
+            return;
+        }
+        let dial = self.state.active_freq_hz();
+        let region = sdroxide_types::region();
+        let Some(b) = sdroxide_types::broadcast::SW_BROADCAST_BANDS
+            .iter()
+            .find(|b| b.available_in(region) && b.contains(dial))
+        else {
+            return;
+        };
+        match self.sw_bc_last.iter_mut().find(|(label, _)| label == b.label) {
+            Some((_, hz)) if *hz == dial => {}
+            Some((_, hz)) => {
+                *hz = dial;
+                self.sw_bc_dirty = true;
+            }
+            None => {
+                self.sw_bc_last.push((b.label.to_string(), dial));
+                self.sw_bc_dirty = true;
+            }
+        }
     }
 
     /// The name of the stored memory channel the active VFO is parked on, if
@@ -2420,6 +2455,7 @@ impl SdroxideApp {
         // and it opens on every layout, so it is the one that has to be held
         // inside the screen in both directions rather than hang off it.
         let (state, caps) = (&self.state, &self.caps);
+        let sw_last = &self.sw_bc_last;
         let stated = self.radio_cfg.as_ref().is_some_and(|c| !c.freq_ranges_rx.is_empty());
         let (conditions, daylight) = (self.band_conditions.as_ref(), self.daylight);
         let recent = &self.workplaces;
@@ -2436,7 +2472,17 @@ impl SdroxideApp {
             }
             ui.add_space(2.0);
             crate::app::workplaces::workplace_rows(ui, recent, here, state.active_vfo, cmds);
-            band_mode_menu(ui, mode, state, caps.as_ref(), stated, conditions, daylight, cmds);
+            band_mode_menu(
+                ui,
+                mode,
+                state,
+                caps.as_ref(),
+                stated,
+                conditions,
+                daylight,
+                sw_last,
+                cmds,
+            );
         });
         if dock {
             self.band_docked = true;
@@ -2468,6 +2514,7 @@ impl SdroxideApp {
             stated,
             self.band_conditions.as_ref(),
             self.daylight,
+            &self.sw_bc_last,
             cmds,
         );
     }
@@ -3411,28 +3458,6 @@ impl SdroxideApp {
                 };
                 if crate::chrome::chip(ui, decoding, "DRM").on_hover_text(hover).clicked() {
                     self.show_drm = !self.show_drm;
-                }
-            }
-            RxChip::Hd => {
-                // The same reading as the DRM chip beside it: is this station
-                // being decoded? The window says where the chain stopped when
-                // the answer is no. `decoding` needs the audio, not just the
-                // lock, because holding sync on a silent multiplex is a real
-                // and confusing state.
-                let d = self.hd.as_ref();
-                let decoding = d.is_some_and(|d| d.decoding());
-                let hover = match d {
-                    Some(d) if decoding && !d.station_name.is_empty() => {
-                        tr!("topbar-hd-hover", station = d.station_name.to_string())
-                    }
-                    Some(_) if decoding => {
-                        tr!("topbar-hd-radio-decoding-click-details").to_string()
-                    }
-                    Some(d) => tr!("topbar-hd-state", summary = d.summary()),
-                    None => tr!("topbar-hd-radio-click-decoder-s").to_string(),
-                };
-                if crate::chrome::chip(ui, decoding, "HD").on_hover_text(hover).clicked() {
-                    self.show_hd = !self.show_hd;
                 }
             }
             RxChip::Defaults => self.mode_defaults_chip(ui, cmds),
@@ -7727,8 +7752,6 @@ enum RxChip {
     Rds,
     /// The DRM decoder's state.
     Drm,
-    /// The HD Radio decoder's state.
-    Hd,
     /// NFM's sub-audible tone.
     Tone,
     /// The way back to the mode's own settings, drawn only while they differ
@@ -7779,7 +7802,6 @@ impl RxChip {
             Self::Stereo => "ST",
             Self::Rds => "RDS",
             Self::Drm => "DRM",
-            Self::Hd => "HD",
             // Armed but silent — the dot marks the tone as a requirement
             // rather than a decode, and a DCS code reads longer than any
             // CTCSS tone.
@@ -7977,8 +7999,6 @@ fn rx_chips(mode: Mode, mic: bool) -> Vec<RxChip> {
         Mode::Wfm => chips.extend([RxChip::Stereo, RxChip::Rds]),
         // Only DRM has a decoder whose state is worth a light of its own.
         Mode::Drm => chips.push(RxChip::Drm),
-        // The same for HD Radio, which can hold sync without decoding audio.
-        Mode::HdRadio => chips.push(RxChip::Hd),
         // Only NFM carries a sub-audible tone.
         Mode::Nfm => chips.push(RxChip::Tone),
         _ => {}
@@ -8629,6 +8649,8 @@ fn band_mode_menu(
     // solar window has been opened once, and colours nothing.
     conditions: Option<&sdroxide_solar::BandConditions>,
     daylight: bool,
+    // Where the dial was last left in each SW broadcast band, `(label, Hz)`.
+    sw_bc_last: &[(String, f64)],
     cmds: &mut Vec<Command>,
 ) {
     crate::chrome::menu_caption(ui, &tr!("topbar-band"));
@@ -8640,9 +8662,10 @@ fn band_mode_menu(
             // Americas', and offering an operator a button that tunes outside
             // their own allocation — out of band, and with `tx_ham_only` set,
             // straight into a transmit lockout — would be offering them
-            // something their licence has not got. GEN is the one bandless entry
-            // that stays: it is the absence of a band.
-            if b != Band::Gen && b.edges().is_none() {
+            // something their licence has not got. GEN gets no button either:
+            // general coverage is the SW Broadcast row below, and any frequency
+            // outside the amateur bands.
+            if b == Band::Gen || b.edges().is_none() {
                 continue;
             }
             let std_hz = if digital { digi_freq_for_band(mode, b) } else { None };
@@ -8703,6 +8726,43 @@ fn band_mode_menu(
         }
     });
     ui.add_space(6.0);
+    crate::chrome::menu_caption(ui, "SW Broadcast");
+    ui.horizontal_wrapped(|ui| {
+        let dial = state.active_freq_hz();
+        let region = sdroxide_types::region();
+        for b in
+            sdroxide_types::broadcast::SW_BROADCAST_BANDS.iter().filter(|b| b.available_in(region))
+        {
+            let enabled = caps.is_none_or(|c| c.may_rx_span(b.lo_hz, b.hi_hz));
+            // Back to where the listener left this band, as long as that is
+            // still inside it and still general coverage — a region change can
+            // turn a remembered frequency into somebody's amateur band.
+            let last = sw_bc_last
+                .iter()
+                .find(|(label, _)| label == b.label)
+                .map(|&(_, hz)| hz)
+                .filter(|&hz| b.contains(hz) && Band::containing_in(hz, region) == Band::Gen);
+            let target = last.unwrap_or(b.preset_hz);
+            let resp = crate::chrome::chip_enabled(ui, enabled, b.contains(dial), b.label)
+                .on_hover_text(format!(
+                    "{} shortwave broadcast band, {:.0}–{:.0} kHz. Tunes to {:.1} kHz in AM{}.",
+                    b.label,
+                    b.lo_hz / 1e3,
+                    b.hi_hz / 1e3,
+                    target / 1e3,
+                    if last.is_some() { ", where you last listened" } else { "" },
+                ));
+            if resp.clicked() {
+                // AM unless already on a broadcast demodulator: SAM and DRM
+                // are what a listener picks on purpose in these bands.
+                if !matches!(mode, Mode::Am | Mode::Sam | Mode::Drm) {
+                    cmds.push(Command::SetMode { rx: RxId::Main, mode: Mode::Am });
+                }
+                cmds.push(Command::SetVfo { vfo: state.active_vfo, hz: target });
+            }
+        }
+    });
+    ui.add_space(6.0);
     crate::chrome::menu_caption(ui, &tr!("topbar-mode"));
     ui.horizontal_wrapped(|ui| {
         for m in [
@@ -8718,10 +8778,6 @@ fn band_mode_menu(
             // transmits, and DRM is a broadcast to listen to — a demodulator,
             // like WFM beside it.
             Mode::Drm,
-            // HD Radio is the same kind of thing — the digital sidecar of an FM
-            // broadcast, a demodulator and not a digi-engine mode — so it sits
-            // here too.
-            Mode::HdRadio,
             Mode::Digu,
             Mode::Digl,
             Mode::Dsb,
@@ -8729,8 +8785,7 @@ fn band_mode_menu(
             Mode::Spec,
         ] {
             // Offered even where it cannot run, greyed out with the reason, so
-            // the operator learns the mode exists and what it would take —
-            // HD Radio without an nrsc5 on the station's machine (issue #488).
+            // the operator learns the mode exists and what it would take.
             let why = state.mode_unavailable(m);
             let resp = crate::chrome::chip_enabled(ui, why.is_none(), mode == m, m.label());
             let resp = match why {
@@ -8742,27 +8797,41 @@ fn band_mode_menu(
             }
         }
     });
-    ui.add_space(6.0);
-    crate::chrome::menu_caption(ui, &tr!("topbar-digital"));
-    ui.horizontal_wrapped(|ui| {
-        // ADS-B, VDL2, AIS and HFDL ride along at the end of this row rather
-        // than in [`Mode::DIGITAL`] itself: that list is what the digi engine
-        // decodes and transmits, and none of these is — each has its own lane,
-        // no QSO and no transmitter. They are digital signals all the same, and
-        // this is where an operator looks for one.
-        for m in Mode::DIGITAL.into_iter().chain([Mode::Adsb, Mode::Vdl2, Mode::Ais, Mode::Hfdl]) {
-            if crate::chrome::chip(ui, mode == m, m.label()).clicked() {
-                if mode == m {
-                    // Clicked again: leave it. The curtain falls and the mode
-                    // before it comes back (see `frame::curtain_drop_id`).
-                    ui.ctx()
-                        .data_mut(|d| d.insert_temp(crate::app::frame::curtain_drop_id(), true));
-                } else {
+    // The receive-only decoders — aircraft, ships, weather and broadcast
+    // data — apart from the modes an operator works on the air, so the row
+    // says which it is. The weak-signal modes whose transmit is not wired yet
+    // (PI4, MSK144, JT65, JT9, FST4, Q65) stay with the digital modes: they
+    // are QSO modes all the same. ADS-B, VDL2, AIS and HFDL join the decoders
+    // rather than living in [`Mode::DIGITAL`]: that list is what the digi
+    // engine decodes and transmits, and none of these is — each has its own
+    // lane, no QSO and no transmitter.
+    let all = || Mode::DIGITAL.into_iter().chain([Mode::Adsb, Mode::Vdl2, Mode::Ais, Mode::Hfdl]);
+    let rx_only = |m: Mode| {
+        matches!(
+            m,
+            Mode::Wefax
+                | Mode::Navtex
+                | Mode::Acars
+                | Mode::Time
+                | Mode::Adsb
+                | Mode::Vdl2
+                | Mode::Ais
+                | Mode::Hfdl
+        )
+    };
+    for (caption, want_rx_only) in
+        [(tr!("topbar-digital"), false), ("Receive only".to_string(), true)]
+    {
+        ui.add_space(6.0);
+        crate::chrome::menu_caption(ui, &caption);
+        ui.horizontal_wrapped(|ui| {
+            for m in all().filter(|&m| rx_only(m) == want_rx_only) {
+                if crate::chrome::chip(ui, mode == m, m.label()).clicked() {
                     cmds.push(Command::SetMode { rx: RxId::Main, mode: m });
                 }
             }
-        }
-    });
+        });
+    }
 }
 
 /// The VFO A/B selector chips. In the frequency box on a desktop, in the VFO
@@ -10654,24 +10723,76 @@ mod tests {
         assert_eq!(ink, Some(crate::theme::ALERT()));
     }
 
+    /// A SW broadcast preset tunes in AM and stays in general coverage; once
+    /// the listener has been in the band, it goes back to where they left it,
+    /// unless that is no longer inside the band.
+    #[test]
+    fn sw_broadcast_presets_tune_am_and_return_to_the_last_frequency() {
+        let mut state = RadioState::default();
+        state.rx[0].mode = Mode::Usb;
+        let vfo_hz = |cmds: &[Command]| match cmds.last() {
+            Some(Command::SetVfo { hz, .. }) => *hz,
+            other => panic!("expected a SetVfo last, got {other:?}"),
+        };
+
+        let first = click_in_band_mode_menu(&state, "31m");
+        assert!(matches!(first[0], Command::SetMode { rx: RxId::Main, mode: Mode::Am }));
+        assert_eq!(vfo_hz(&first), 9_600_000.0);
+
+        let last = vec![("31m".to_string(), 9_650_000.0)];
+        assert_eq!(vfo_hz(&click_in_band_mode_menu_remembering(&state, &last, "31m")), 9_650_000.0);
+
+        let stale = vec![("31m".to_string(), 14_200_000.0)];
+        assert_eq!(
+            vfo_hz(&click_in_band_mode_menu_remembering(&state, &stale, "31m")),
+            9_600_000.0
+        );
+
+        // SAM is kept: it is a broadcast demodulator the listener chose.
+        state.rx[0].mode = Mode::Sam;
+        let sam = click_in_band_mode_menu(&state, "49m");
+        assert_eq!(sam.len(), 1, "{sam:?}");
+        assert_eq!(vfo_hz(&sam), 6_000_000.0);
+    }
+
     /// Draw the band/mode menu for `state` and click the chip labelled
     /// `label`, returning what the menu asked for. Two passes, as `press` does
     /// in the public-SDR browser: the first finds where the label was painted,
     /// the second aims at it.
     fn click_in_band_mode_menu(state: &RadioState, label: &str) -> Vec<Command> {
-        click_in_band_mode_menu_ctx(state, label).0
+        click_in_band_mode_menu_remembering(state, &[], label)
     }
 
-    /// [`click_in_band_mode_menu`], with the context it ran in, for what the
-    /// menu leaves in egui's memory rather than asks of the engine.
+    /// [`click_in_band_mode_menu`], with the SW broadcast bands' remembered
+    /// frequencies the app would pass in.
+    fn click_in_band_mode_menu_remembering(
+        state: &RadioState,
+        sw_last: &[(String, f64)],
+        label: &str,
+    ) -> Vec<Command> {
+        click_in_band_mode_menu_ctx_remembering(state, sw_last, label).0
+    }
+
+    /// The same click, keeping the [`egui::Context`] so a test can read the
+    /// app's temp data (the curtain-drop flag) after the menu has closed.
     fn click_in_band_mode_menu_ctx(
         state: &RadioState,
+        label: &str,
+    ) -> (Vec<Command>, egui::Context) {
+        click_in_band_mode_menu_ctx_remembering(state, &[], label)
+    }
+
+    /// The shared body of the menu-click helpers, returning the commands and
+    /// the context they were drawn in.
+    fn click_in_band_mode_menu_ctx_remembering(
+        state: &RadioState,
+        sw_last: &[(String, f64)],
         label: &str,
     ) -> (Vec<Command>, egui::Context) {
         let (ctx, input) = desktop_ctx();
         let draw = |input: egui::RawInput, cmds: &mut Vec<Command>| {
             ctx.run_ui(input, |ui| {
-                band_mode_menu(ui, state.rx[0].mode, state, None, false, None, true, cmds);
+                band_mode_menu(ui, state.rx[0].mode, state, None, false, None, true, sw_last, cmds);
             })
         };
         let first = draw(input.clone(), &mut Vec::new());
@@ -10718,34 +10839,6 @@ mod tests {
         assert_eq!(drop, None, "another digital mode let the curtain fall");
     }
 
-    /// HD Radio stays on the mode row on a station without an nrsc5, but
-    /// greyed out: a click on it asks for nothing (issue #488). With the
-    /// library there, the same click picks the mode — so the test is of the
-    /// greying, not of a chip that could never be clicked.
-    #[test]
-    fn a_mode_the_station_cannot_run_is_offered_but_cannot_be_picked() {
-        let mut state = RadioState::default();
-        let picked = click_in_band_mode_menu(&state, "HD RADIO");
-        assert!(
-            picked.contains(&Command::SetMode { rx: RxId::Main, mode: Mode::HdRadio }),
-            "{picked:?}"
-        );
-
-        state.hd_radio_unavailable = Some("no libnrsc5 here".into());
-        assert_eq!(state.mode_unavailable(Mode::HdRadio), Some("no libnrsc5 here"));
-        assert_eq!(state.mode_unavailable(Mode::Wfm), None);
-        let picked = click_in_band_mode_menu(&state, "HD RADIO");
-        assert!(picked.is_empty(), "a greyed-out chip asked for {picked:?}");
-
-        state.hd_radio_unavailable =
-            Some("Icom LAN provides only AF or a 12 kHz IF; HD Radio requires wideband I/Q".into());
-        assert!(click_in_band_mode_menu(&state, "HD RADIO").is_empty());
-        assert!(
-            click_in_band_mode_menu(&state, "WFM")
-                .contains(&Command::SetMode { rx: RxId::Main, mode: Mode::Wfm })
-        );
-    }
-
     /// Open the band/mode menu on a `screen`-sized viewport and measure the
     /// popup it produced.
     fn band_menu_rect(screen: egui::Vec2) -> egui::Rect {
@@ -10770,6 +10863,7 @@ mod tests {
                     false,
                     None,
                     true,
+                    &[],
                     &mut Vec::new(),
                 );
             });

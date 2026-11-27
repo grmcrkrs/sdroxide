@@ -55,11 +55,17 @@ pub(super) fn acars_header(
         )
         .on_hover_text(tr!("acars-audio-decoder-s-passband"));
         ui.label(
-            RichText::new(tr!("acars-frames-bad", frames = st.frames, bad = st.bad))
-                .size(10.0)
-                .color(if st.bad > 0 { theme::YELLOW() } else { theme::CYAN_DIM() }),
+            RichText::new(format!(
+                "{} frames · {} repaired · {} bad",
+                st.frames, st.repaired, st.bad
+            ))
+            .size(10.0)
+            .color(if st.bad > 0 { theme::YELLOW() } else { theme::CYAN_DIM() }),
         )
-        .on_hover_text(tr!("acars-blocks-framed-blocks-whose-check"));
+        .on_hover_text(
+            "Blocks that framed, those that needed a bit or two put right with \
+             the check sequence, and blocks whose check failed.",
+        );
         super::clear_rx_chip_at(ui, cmds, true);
         super::save_rx_chip_for(ui, status);
     });

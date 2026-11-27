@@ -172,10 +172,20 @@ pub enum Backend {
     /// demod-audio CAT rig, minus the serial. Appended last, for the same
     /// reason as `SmartSdr` above.
     UsbAudio,
+    /// A Xiegu G7250 in its network HDSDR mode: raw wideband I/Q over UDP,
+    /// discovered on the LAN rather than addressed like a TCP server. Receive
+    /// only here; the vendor driver's transmit path is not implemented.
+    /// Appended last, for the same reason as every variant above.
+    Hdsdr,
+    /// A Xiegu G7250 driven as a hybrid: the network HDSDR stream for wideband
+    /// I/Q receive, and the USB CI-V port for control, in one interface — the
+    /// same composition as the ELAD backend, on the G7250's two links. Appended
+    /// last, for the same reason as every variant above.
+    G7250Hybrid,
 }
 
 impl Backend {
-    pub const ALL: [Backend; 23] = [
+    pub const ALL: [Backend; 25] = [
         Backend::Auto,
         Backend::Soapy,
         Backend::Cat,
@@ -199,6 +209,8 @@ impl Backend {
         Backend::HydraSdr,
         Backend::Fobos,
         Backend::UsbAudio,
+        Backend::Hdsdr,
+        Backend::G7250Hybrid,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -225,6 +237,8 @@ impl Backend {
             Backend::HydraSdr => "HydraSDR RFOne (USB)",
             Backend::Fobos => "RigExpert Fobos SDR (USB)",
             Backend::UsbAudio => "USB audio radio (sound card)",
+            Backend::Hdsdr => "Xiegu G7250 HDSDR (network)",
+            Backend::G7250Hybrid => "Xiegu G7250 Hybrid (network + CAT)",
             Backend::None => "Not configured",
         }
     }
@@ -444,10 +458,24 @@ pub enum CatFamily {
     /// Appended after [`CatFamily::RsHfiq`] for the reason [`CatFamily::Flrig`]
     /// gives.
     TrUsdx,
+    /// Xiegu G7250 — an IC-7300-dialect CI-V radio with one antenna port.
+    ///
+    /// It frames CI-V the Xiegu way (`FE FE <to> <from> <cmd> [data] FD`) and
+    /// encodes the commands the way the IC-7300 does, but it answers the
+    /// commands the Xiegu and Icom profiles probe on connect — the antenna
+    /// socket read above all — with *silence* rather than a NAK. A probe that
+    /// is never answered looks, to the link, exactly like a radio that has
+    /// gone away, which is why the plain Xiegu profile tracks for one tune and
+    /// then locks. This profile asks only what the G7250's own CI-V reference
+    /// documents as supported: the dial, the mode, and PTT.
+    ///
+    /// Appended after [`CatFamily::TrUsdx`] for the reason [`CatFamily::Flrig`]
+    /// gives.
+    G7250,
 }
 
 impl CatFamily {
-    pub const ALL: [CatFamily; 11] = [
+    pub const ALL: [CatFamily; 12] = [
         CatFamily::Xiegu,
         CatFamily::Icom,
         CatFamily::Yaesu,
@@ -459,6 +487,7 @@ impl CatFamily {
         CatFamily::TrUsdx,
         CatFamily::Rigctld,
         CatFamily::Flrig,
+        CatFamily::G7250,
     ];
 
     /// Whether this family reaches the radio over the network rather than a
@@ -479,6 +508,7 @@ impl CatFamily {
             CatFamily::TrUsdx => "(tr)uSDX",
             CatFamily::Rigctld => "Hamlib rigctld (network)",
             CatFamily::Flrig => "flrig (network)",
+            CatFamily::G7250 => "Xiegu G7250",
         }
     }
 }
@@ -3154,6 +3184,22 @@ impl KiwiConfig {
     pub fn link_kbytes_s(&self) -> f64 {
         44.3 + if self.wide_lane { 20.4 * f64::from(self.wf_speed.clamp(1, 4)) / 4.0 } else { 0.0 }
     }
+}
+
+/// Xiegu G7250 network HDSDR settings. Empty `address` means discover the
+/// radio by broadcast; a `host` or `host:port` sends the discovery there too.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HdsdrConfig {
+    pub address: String,
+    /// UDP port this end listens on for the radio's I/Q. `0` lets the OS pick,
+    /// which is the default because two sdroxide radios cannot share one port.
+    pub listen_port: u16,
+}
+
+impl HdsdrConfig {
+    /// The radio's fixed HDSDR discovery port. I/Q goes to the port in REPORT.
+    pub const DISCOVERY_PORT: u16 = 50002;
 }
 
 /// One RTL-SDR dongle found on the USB bus. Wasm-safe so it can cross the
@@ -7564,6 +7610,9 @@ pub struct RadioConfig {
     ///
     /// Appended last: the protocol numbers fields by position.
     pub dwell_recentre_off: bool,
+    /// Xiegu G7250 network HDSDR. Appended after `dwell_recentre_off`, for the
+    /// same positional-layout reason as every field above it.
+    pub hdsdr: HdsdrConfig,
 }
 
 impl RadioConfig {
@@ -7789,7 +7838,7 @@ mod tests {
     /// disappears from the dialog instead of failing to build.
     #[test]
     fn every_cat_family_is_offered_and_labelled() {
-        assert_eq!(CatFamily::ALL.len(), 11);
+        assert_eq!(CatFamily::ALL.len(), 12);
         for f in CatFamily::ALL {
             assert!(!f.label().is_empty(), "{f:?}");
         }

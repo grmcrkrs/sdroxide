@@ -99,6 +99,8 @@ fn non_ham(region: Region) -> Vec<Seg> {
     let mut v = vec![
         s(0.153 * M, 0.279 * M, "LW AM", Kind::Am),
         s(0.531 * M, 1.602 * M, "MW AM", Kind::Am),
+        s(2.300 * M, 2.495 * M, "120m BC", Kind::Broadcast),
+        s(3.200 * M, 3.400 * M, "90m BC", Kind::Broadcast),
         s(4.750 * M, 5.060 * M, "60m BC", Kind::Broadcast),
         s(5.900 * M, 6.200 * M, "49m BC", Kind::Broadcast),
         s(9.400 * M, 9.900 * M, "31m BC", Kind::Broadcast),
@@ -106,6 +108,7 @@ fn non_ham(region: Region) -> Vec<Seg> {
         s(13.570 * M, 13.870 * M, "22m BC", Kind::Broadcast),
         s(15.100 * M, 15.830 * M, "19m BC", Kind::Broadcast),
         s(17.480 * M, 17.900 * M, "16m BC", Kind::Broadcast),
+        s(18.900 * M, 19.020 * M, "15m BC", Kind::Broadcast),
         s(21.450 * M, 21.850 * M, "13m BC", Kind::Broadcast),
         s(25.670 * M, 26.100 * M, "11m BC", Kind::Broadcast),
         s(26.965 * M, 27.405 * M, "CB", Kind::Cb),

@@ -77,10 +77,23 @@ impl HfdlController {
                     let mut log: VecDeque<HfdlDecode> = VecDeque::with_capacity(HFDL_LOG_DEPTH);
                     let (mut bursts, mut decodes) = (0u64, 0u64);
                     let mut tick = 0u64;
+                    // Set by a channel change, so the emptied log goes out on
+                    // the next block rather than at the next idle tick.
+                    let mut retuned = false;
                     loop {
                         select! {
                             recv(ctl_rx) -> msg => match msg {
-                                Ok(Ctl::Config(next)) => cfg = next,
+                                Ok(Ctl::Config(next)) => {
+                                    // A new channel starts a new log: every
+                                    // line is stamped with the channel it was
+                                    // heard on, and the last channel's lines
+                                    // left at the bottom read as this one's.
+                                    if (next.frequency_hz - cfg.frequency_hz).abs() >= 0.5 {
+                                        log.clear();
+                                        retuned = true;
+                                    }
+                                    cfg = next;
+                                }
                                 Ok(Ctl::Stop) | Err(_) => break,
                             },
                             recv(iq_rx) -> msg => match msg {
@@ -107,13 +120,18 @@ impl HfdlController {
                                     // level immediately, then periodically even
                                     // through silence, and immediately whenever
                                     // anything decoded.
-                                    if emitted || tick % IDLE_TICK == 0 || tick == 1 {
+                                    if emitted || retuned || tick % IDLE_TICK == 0 || tick == 1 {
+                                        retuned = false;
+                                        let fcs = decoder.fcs_stats();
                                         let _ = res_tx.send(HfdlStatus {
                                             running: cfg.enabled,
                                             level_dbfs: decoder.level_dbfs(),
                                             bursts,
                                             decodes,
                                             log: log.iter().cloned().collect(),
+                                            crc_ok: fcs.frames_ok + fcs.lpdus_ok,
+                                            crc_bad_frames: fcs.frames_bad,
+                                            crc_bad_msgs: fcs.lpdus_bad,
                                         });
                                     }
                                 }
@@ -173,9 +191,28 @@ fn mk_decode(cfg: &HfdlSettings, e: &HfdlEvent, unix: i64) -> HfdlDecode {
         snr_db: e.snr_db,
         freq_skew_hz: e.freq_skew_hz,
         fec_corrected: e.fec_corrected,
-        details: serde_json::to_string(&e.details).unwrap_or_default(),
+        details: details_of(e),
         position: fix_of(e),
     }
+}
+
+/// The payload details as JSON, with an ACARS message's registration and
+/// flight lifted in beside its `who` — the card above the map looks the
+/// aircraft's photo up by registration when no ICAO address is known.
+fn details_of(e: &HfdlEvent) -> String {
+    let mut d = e.details.clone();
+    if let (Some(b), Some(obj)) = (&e.acars, d.as_object_mut()) {
+        fn field(v: &Option<String>) -> Option<&str> {
+            v.as_deref().map(|s| s.trim().trim_start_matches('.')).filter(|s| !s.is_empty())
+        }
+        if let Some(reg) = field(&b.core.tail) {
+            obj.insert("reg".into(), reg.into());
+        }
+        if let Some(flight) = field(&b.core.flight) {
+            obj.insert("flight".into(), flight.into());
+        }
+    }
+    serde_json::to_string(&d).unwrap_or_default()
 }
 
 /// The aircraft fix an event carried, if it carried one — xng's normalized
@@ -320,12 +357,54 @@ mod tests {
     fn the_worker_reports_running_and_survives_pure_noise() {
         let c = HfdlController::new(
             24_000.0,
-            HfdlSettings { enabled: true, frequency_hz: 21_931_000.0 },
+            HfdlSettings { enabled: true, frequency_hz: 21_931_000.0, ..Default::default() },
         );
         c.on_rx_iq(&noise(24_000 * 2));
         let s = wait_for(&c, |s| s.running).expect("an idle snapshot should arrive");
         assert!(s.running);
         assert_eq!(s.decodes, 0, "pure noise must never decode");
+    }
+
+    fn reference_capture() -> Vec<Complex32> {
+        let raw = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/xng/crates/xng-mode-hfdl/tests/data/hfdl_21931khz_8s.i16"
+        ))
+        .expect("reference capture");
+        raw.chunks_exact(4)
+            .map(|b| {
+                Complex32::new(
+                    i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0,
+                    i16::from_le_bytes([b[2], b[3]]) as f32 / 32768.0,
+                )
+            })
+            .collect()
+    }
+
+    /// Lines from the last channel must not linger under the new one's
+    /// frequency: a retune empties the log.
+    #[test]
+    fn a_channel_change_starts_a_fresh_log() {
+        let mut cfg =
+            HfdlSettings { enabled: true, frequency_hz: 21_931_000.0, ..Default::default() };
+        let c = HfdlController::new(24_000.0, cfg);
+        for chunk in reference_capture().chunks(65_536) {
+            c.on_rx_iq(chunk);
+        }
+        let s = wait_for(&c, |s| !s.log.is_empty()).expect("a decode should come back");
+        assert!(s.log.iter().all(|d| d.freq_khz == 21_931));
+        cfg.frequency_hz = 17_919_000.0;
+        c.set_config(cfg);
+        // Blocks keep coming, as they do off the radio; the config and the
+        // queued capture race on separate channels.
+        for _ in 0..250 {
+            c.on_rx_iq(&noise(2_400));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if c.poll().is_some_and(|s| s.log.is_empty()) {
+                return;
+            }
+        }
+        panic!("the log never emptied after a retune");
     }
 
     /// End to end on the reference off-air capture: the worker, the bounded
@@ -348,7 +427,7 @@ mod tests {
             .collect();
         let c = HfdlController::new(
             24_000.0,
-            HfdlSettings { enabled: true, frequency_hz: 21_931_000.0 },
+            HfdlSettings { enabled: true, frequency_hz: 21_931_000.0, ..Default::default() },
         );
         let before = now_unix();
         for chunk in samples.chunks(65_536) {

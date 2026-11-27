@@ -52,6 +52,13 @@ const EASE: f64 = 0.06;
 /// and a marker that old would be a stale claim about where it is.
 pub const PLOT_STALE_S: i64 = 30 * 60;
 
+/// Most points a trail keeps; past it the oldest after the start drop out, so
+/// the start marker stays where the aircraft was first heard.
+const TRAIL_MAX: usize = 256;
+
+/// The aircraft the card is showing, on the map.
+const VIEWED: eframe::egui::Color32 = eframe::egui::Color32::from_rgb(255, 72, 72);
+
 /// One aircraft's latest known position, as the map holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HfdlPlot {
@@ -68,6 +75,27 @@ pub struct HfdlPlot {
     /// How many fixes this aircraft has contributed — a lone fix is a plot, a
     /// dozen is a track.
     pub fixes: u32,
+    /// The ICAO address, once a logon has resolved it.
+    pub icao: Option<String>,
+    /// The flight identifier, when a fix carried one.
+    pub flight: Option<String>,
+    /// The ground station's local alias for the aircraft.
+    pub aircraft_id: Option<u32>,
+    /// The registration, once an ACARS message from the same aircraft gave it.
+    pub reg: Option<String>,
+    /// The ground station the newest fix was heard through, when the decode
+    /// named it.
+    pub gs_id: Option<u8>,
+    /// Every position heard, oldest first: where it was first heard, then on
+    /// to [`Self::lat`]/[`Self::lon`].
+    pub trail: Vec<(f64, f64)>,
+}
+
+/// What the logons and ACARS traffic have said about one alias on a channel.
+#[derive(Debug, Default)]
+struct Ident {
+    icao: Option<String>,
+    reg: Option<String>,
 }
 
 /// The map's state, owned by the app so the view survives across frames and the
@@ -79,18 +107,37 @@ pub struct HfdlMapState {
     pub selected: Option<String>,
     /// Latest fix per identity, keyed by [`sdroxide_types::HfdlFix::key`].
     plots: BTreeMap<String, HfdlPlot>,
+    /// ICAO and registration by (channel kHz, ground-station alias).
+    idents: std::collections::HashMap<(u32, u32), Ident>,
+    /// Registration by flight number, from ACARS messages carrying both.
+    regs_by_flight: std::collections::HashMap<String, String>,
 }
 
 impl HfdlMapState {
-    /// Fold a status snapshot's log — newest first — into the table.
+    /// Fold a status snapshot's log — newest first — into the table, walking
+    /// it oldest first so every fix in it lands on the trail in order.
     ///
     /// Idempotent: a fix already held at the same timestamp is left alone, so a
     /// snapshot re-sent (they carry the whole log every time) cannot inflate the
     /// fix count. Only a strictly newer fix moves a plot.
+    ///
+    /// A fix newer than any held hands the card back to that aircraft: the
+    /// card follows each position as it is decoded, and a selection made on
+    /// the map or with the card's arrows lasts until the next one.
     pub fn observe(&mut self, log: &[HfdlDecode], now: i64) {
-        for d in log {
+        let newest_before = self.plots.values().map(|p| p.last_at).max().unwrap_or(i64::MIN);
+        let mut moved = false;
+        for d in log.iter().rev() {
+            self.learn(d);
             let Some(fix) = &d.position else { continue };
             let key = fix.key();
+            let gs_id = serde_json::from_str::<serde_json::Value>(&d.details)
+                .ok()
+                .and_then(|v| v.pointer("/who/gs_id").and_then(|g| g.as_u64()))
+                .and_then(|g| u8::try_from(g).ok());
+            let fresh =
+                d.unix > newest_before && self.plots.get(&key).is_none_or(|p| d.unix > p.last_at);
+            moved |= fresh;
             match self.plots.get_mut(&key) {
                 Some(p) if d.unix > p.last_at => {
                     p.label = fix.label();
@@ -100,6 +147,17 @@ impl HfdlMapState {
                     p.snr_db = d.snr_db;
                     p.freq_khz = d.freq_khz;
                     p.fixes = p.fixes.saturating_add(1);
+                    p.icao = fix.icao.clone().filter(|s| !s.is_empty()).or(p.icao.take());
+                    p.flight =
+                        fix.flight.clone().filter(|s| !s.trim().is_empty()).or(p.flight.take());
+                    p.aircraft_id = fix.aircraft_id.or(p.aircraft_id);
+                    p.gs_id = gs_id.or(p.gs_id);
+                    if p.trail.last() != Some(&(fix.lat, fix.lon)) {
+                        if p.trail.len() >= TRAIL_MAX {
+                            p.trail.remove(1);
+                        }
+                        p.trail.push((fix.lat, fix.lon));
+                    }
                 }
                 Some(_) => {}
                 None => {
@@ -113,13 +171,64 @@ impl HfdlMapState {
                             snr_db: d.snr_db,
                             freq_khz: d.freq_khz,
                             fixes: 1,
+                            icao: fix.icao.clone().filter(|s| !s.is_empty()),
+                            flight: fix.flight.clone().filter(|s| !s.trim().is_empty()),
+                            aircraft_id: fix.aircraft_id,
+                            reg: None,
+                            gs_id,
+                            trail: vec![(fix.lat, fix.lon)],
                         },
                     );
                 }
             }
         }
+        if moved {
+            self.selected = None;
+        }
         // Retire what nothing has refreshed for a long time.
         self.plots.retain(|_, p| now - p.last_at <= PLOT_STALE_S);
+        // Fill in what the position records left out from what the logons and
+        // ACARS traffic said about the same aircraft.
+        for p in self.plots.values_mut() {
+            let ident = p.aircraft_id.and_then(|id| self.idents.get(&(p.freq_khz, id)));
+            if p.icao.is_none() {
+                p.icao = ident.and_then(|i| i.icao.clone());
+            }
+            if p.reg.is_none() {
+                p.reg = ident.and_then(|i| i.reg.clone()).or_else(|| {
+                    p.flight.as_deref().and_then(|f| self.regs_by_flight.get(f.trim()).cloned())
+                });
+            }
+        }
+    }
+
+    /// Note the identities a logon confirm (alias to ICAO) or an ACARS message
+    /// (alias to registration and flight) gives away.
+    fn learn(&mut self, d: &HfdlDecode) {
+        if d.kind != "acars" && d.kind != "logon-confirm" {
+            return;
+        }
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&d.details) else { return };
+        let text = |x: Option<&serde_json::Value>| {
+            x.and_then(|x| x.as_str()).map(str::trim).filter(|x| !x.is_empty()).map(str::to_owned)
+        };
+        let (alias, icao, reg) = if d.kind == "logon-confirm" {
+            (v.get("assigned_id"), text(v.get("icao")), None)
+        } else {
+            (v.pointer("/who/aircraft_id"), text(v.pointer("/who/icao")), text(v.get("reg")))
+        };
+        if let (Some(reg), Some(flight)) = (&reg, text(v.get("flight"))) {
+            self.regs_by_flight.insert(flight, reg.clone());
+        }
+        if let Some(id) = alias.and_then(|a| a.as_u64()) {
+            let e = self.idents.entry((d.freq_khz, id as u32)).or_default();
+            if icao.is_some() {
+                e.icao = icao;
+            }
+            if reg.is_some() {
+                e.reg = reg;
+            }
+        }
     }
 
     /// The aircraft currently plotted, oldest-heard first (a stable order, so
@@ -130,6 +239,46 @@ impl HfdlMapState {
 
     pub fn len(&self) -> usize {
         self.plots.len()
+    }
+
+    /// The aircraft the details card describes: the one selected on the map,
+    /// else the most recently heard.
+    pub fn featured(&self) -> Option<&HfdlPlot> {
+        self.featured_key().and_then(|k| self.plots.get(k))
+    }
+
+    /// [`Self::featured`]'s key — the plot the map draws red.
+    pub fn featured_key(&self) -> Option<&String> {
+        self.selected
+            .as_ref()
+            .filter(|k| self.plots.contains_key(*k))
+            .or_else(|| self.browse_order().into_iter().next())
+    }
+
+    /// The order the card steps through: most recently heard first.
+    fn browse_order(&self) -> Vec<&String> {
+        let mut keys: Vec<&String> = self.plots.keys().collect();
+        keys.sort_by_key(|k| std::cmp::Reverse(self.plots[*k].last_at));
+        keys
+    }
+
+    /// Where the featured aircraft is in [`Self::browse_order`], 1-based, and
+    /// how many there are.
+    pub fn browse_position(&self) -> Option<(usize, usize)> {
+        let order = self.browse_order();
+        let at = order.iter().position(|k| Some(*k) == self.featured_key())?;
+        Some((at + 1, order.len()))
+    }
+
+    /// Select the aircraft `delta` steps on from the featured one, wrapping.
+    pub fn step(&mut self, delta: i32) {
+        let order = self.browse_order();
+        if order.is_empty() {
+            return;
+        }
+        let at = order.iter().position(|k| Some(*k) == self.featured_key()).unwrap_or(0);
+        let next = (at as i64 + i64::from(delta)).rem_euclid(order.len() as i64) as usize;
+        self.selected = Some(order[next].clone());
     }
 
     pub fn is_empty(&self) -> bool {
@@ -276,16 +425,44 @@ pub fn show(
     }
 
     let font = FontId::monospace(9.0);
-    let selected = state.selected.clone();
+    let selected = state.featured_key().cloned();
     let tint_for = |key: &str, top: bool| -> eframe::egui::Color32 {
         if selected.as_deref() == Some(key) {
-            map.dx
+            VIEWED
         } else if top {
             map.hover
         } else {
             map.station
         }
     };
+
+    // ── trails, under everything: a ring where each aircraft was first heard
+    // and a line through every fix since. The viewed one's goes on top. ──
+    let draw_trail = |key: &str, a: &HfdlPlot| {
+        if a.trail.len() < 2 {
+            return;
+        }
+        let viewed = selected.as_deref() == Some(key);
+        let tint =
+            alpha(if viewed { VIEWED } else { map.station }, if viewed { 220.0 } else { 120.0 });
+        let width = if viewed { 1.8 } else { 1.0 };
+        let pts: Vec<_> = a.trail.iter().map(|&(lat, lon)| project(lat, lon)).collect();
+        for w in pts.windows(2) {
+            // A hop across the map's seam would draw the long way round.
+            if (w[1].x - w[0].x).abs() < rect.width() * 0.5 {
+                p.line_segment([w[0], w[1]], (width, tint));
+            }
+        }
+        p.circle_stroke(pts[0], 2.5, (width, tint));
+    };
+    for (key, a) in &live {
+        if selected.as_deref() != Some(key.as_str()) {
+            draw_trail(key, a);
+        }
+    }
+    if let Some((key, a)) = live.iter().find(|(k, _)| selected.as_deref() == Some(k.as_str())) {
+        draw_trail(key, a);
+    }
 
     // ── targets, under the data blocks ──
     let draw_target = |key: &str, a: &HfdlPlot, top: bool| {
@@ -440,6 +617,33 @@ mod tests {
     }
 
     #[test]
+    fn an_acars_registration_reaches_the_plot() {
+        let mut m = HfdlMapState::default();
+        let mut acars = decode(100, None);
+        acars.kind = "acars".into();
+        acars.details =
+            r#"{"who":{"dir":"downlink","gs_id":4,"aircraft_id":12},"reg":"N160AN"}"#.into();
+        m.observe(&[acars, decode(101, Some(fix(None, Some(12), 40.0, -40.0)))], 102);
+        assert_eq!(plot_of(&m, "ac:12").unwrap().reg.as_deref(), Some("N160AN"));
+    }
+
+    #[test]
+    fn a_logon_confirm_resolves_the_icao() {
+        let mut m = HfdlMapState::default();
+        let mut logon = decode(100, None);
+        logon.kind = "logon-confirm".into();
+        logon.details = r#"{"icao":"A1B2C3","assigned_id":7}"#.into();
+        m.observe(&[logon, decode(101, Some(fix(None, Some(7), 40.0, -40.0)))], 102);
+        assert_eq!(plot_of(&m, "ac:7").unwrap().icao.as_deref(), Some("A1B2C3"));
+        // Another channel's alias 7 is a different aircraft.
+        let mut other = decode(103, Some(fix(None, Some(7), 41.0, -41.0)));
+        other.freq_khz = 8_977;
+        let mut m2 = HfdlMapState::default();
+        m2.observe(&[other], 104);
+        assert_eq!(plot_of(&m2, "ac:7").unwrap().icao, None);
+    }
+
+    #[test]
     fn observe_keeps_the_newest_fix_per_identity() {
         let mut m = HfdlMapState::default();
         let now = 1_000;
@@ -455,7 +659,58 @@ mod tests {
         let (key, plot) = m.plots().next().unwrap();
         assert_eq!(key, "icao:040087");
         assert!((plot.lat - 50.0).abs() < 1e-9, "the newer fix wins");
-        assert_eq!(plot.fixes, 1);
+        assert_eq!(plot.fixes, 2, "both fixes count");
+        assert_eq!(plot.trail, [(49.0, -2.0), (50.0, -3.0)], "and both are on the trail");
+    }
+
+    #[test]
+    fn the_trail_starts_where_first_heard_and_follows_each_fix() {
+        let mut m = HfdlMapState::default();
+        let f = |t, lat, lon| decode(t, Some(fix(Some("040087"), Some(1), lat, lon)));
+        m.observe(&[f(100, 10.0, 20.0)], 100);
+        m.observe(&[f(200, 11.0, 21.0), f(100, 10.0, 20.0)], 200);
+        m.observe(&[f(300, 11.0, 21.0), f(200, 11.0, 21.0)], 300);
+        let p = plot_of(&m, "icao:040087").unwrap();
+        assert_eq!(p.trail, [(10.0, 20.0), (11.0, 21.0)], "a repeat position adds nothing");
+        assert_eq!((p.lat, p.lon), (11.0, 21.0));
+    }
+
+    #[test]
+    fn the_card_follows_each_new_position() {
+        let mut m = HfdlMapState::default();
+        let a = decode(100, Some(fix(Some("AAAAAA"), Some(1), 1.0, 1.0)));
+        let b = decode(200, Some(fix(Some("BBBBBB"), Some(2), 2.0, 2.0)));
+        m.observe(&[b.clone(), a.clone()], 200);
+        m.step(1);
+        assert_eq!(m.featured_key().unwrap(), "icao:AAAAAA", "stepped back to the older one");
+        m.observe(&[b.clone(), a.clone()], 210);
+        assert_eq!(m.featured_key().unwrap(), "icao:AAAAAA", "a re-sent snapshot changes nothing");
+        let a2 = decode(300, Some(fix(Some("AAAAAA"), Some(1), 1.5, 1.5)));
+        m.step(1);
+        m.observe(&[a2, b, a], 300);
+        assert_eq!(m.featured_key().unwrap(), "icao:AAAAAA", "the aircraft that just reported");
+        assert_eq!(m.browse_position(), Some((1, 2)));
+    }
+
+    #[test]
+    fn stepping_walks_the_aircraft_newest_first_and_wraps() {
+        let mut m = HfdlMapState::default();
+        m.observe(
+            &[
+                decode(300, Some(fix(Some("AAAAAA"), Some(1), 1.0, 1.0))),
+                decode(200, Some(fix(Some("BBBBBB"), Some(2), 2.0, 2.0))),
+                decode(100, Some(fix(Some("CCCCCC"), Some(3), 3.0, 3.0))),
+            ],
+            300,
+        );
+        assert_eq!(m.featured_key().unwrap(), "icao:AAAAAA", "newest is shown first");
+        assert_eq!(m.browse_position(), Some((1, 3)));
+        m.step(1);
+        assert_eq!(m.featured_key().unwrap(), "icao:BBBBBB");
+        m.step(2);
+        assert_eq!(m.featured_key().unwrap(), "icao:AAAAAA", "wraps past the oldest");
+        m.step(-1);
+        assert_eq!(m.browse_position(), Some((3, 3)));
     }
 
     #[test]

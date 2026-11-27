@@ -30,7 +30,16 @@ or connects to a remote sdroxide server.
     - [3.24 Q65](#324-q65)
     - [3.25 FSK441](#325-fsk441)
     - [3.26 JTTY](#326-jtty)
-    - [3.27 Mercury and Data2G](#327-mercury-and-data2g)
+    - [3.27 VARA HF](#327-vara-hf)
+    - [3.28 Time signals](#328-time-signals-wwv-wwvh-wwvb-chu)
+    - [3.29 SELCAL](#329-selcal-aircraft-paging-tones)
+    - [3.30 DSC](#330-dsc-maritime-digital-selective-calling)
+    - [3.31 Classic FreeDV](#331-classic-freedv-700d-700e-1600)
+    - [3.32 FreeDV data modes](#332-freedv-data-modes-datac-receive-only)
+    - [3.33 Utility RTTY](#333-utility-rtty-utility-stations-and-auto)
+    - [3.34 UTIL](#334-util-utility-modem-monitor-stanag-mil-std-188-110-link-11)
+    - [3.35 ALE](#335-ale-2g-automatic-link-establishment)
+    - [3.36 Shortwave broadcast listening](#336-shortwave-broadcast-listening-bcst-noise-reduction-and-widths)
 4. [Skimmers (CW, PSK, RTTY)](#4-skimmers)
 5. [ISM band decoder (315 / 345 / 433 / 868 / 915 MHz devices)](#5-ism-band-decoder)
 6. [Settings](#6-settings)
@@ -374,17 +383,15 @@ shift-clicking anywhere else on the panadapter does.
 
 ### 2.4 Bands and modes
 
-Click the **Band / Mode** button (which reads, for example, `20M · USB`) to open a
-popup with three rows:
+Click the **Band / Mode** button (which reads, for example, `20M · USB`, or
+`MODE · AM` when you're tuned outside the amateur bands) to open a popup with
+these rows:
 
 - **BAND:** `160M 80M 60M 40M 30M 20M 17M 15M 12M 10M 6M 4M 2M 1.25M 70CM 33CM
-  23CM 13CM 9CM 6CM GEN`. Each
-  band remembers your last frequency, mode, and filter. A digital mode is the
-  exception: a band left in FT8, WSPR or another mode with its own panel comes
-  back in that mode only while you are in it. From SSB, AM or FM a band button
-  passes those entries over and lands on its last SSB, CW, AM or FM entry, or on its
-  default, exactly as tuning out of a band keeps your mode. To work a digital
-  mode, choose it. A band your region's
+  23CM 13CM 9CM 6CM`. General coverage has no button of its own: the
+  **SW BROADCAST** row below takes you there, and so does tuning anywhere outside
+  the amateur bands. Each
+  band remembers your last frequency, mode, and filter. A band your region's
   band plan does not have gets no button at all — `4M` (70 MHz) is an amateur
   allocation in IARU Region 1 only, so it is absent in Regions 2 and 3, and
   `1.25M` (220 MHz) and `33CM` (902 MHz) are Region 2's alone, so they are absent
@@ -397,6 +404,14 @@ popup with three rows:
   [§2.15](#215-band-conditions). In a digital mode, the bands where that mode
   has a standard calling frequency carry a cyan underline; see
   [§3.1](#31-general-considerations).
+- **SW BROADCAST:** `120m 90m 75m 60m 49m 41m 31m 25m 22m 19m 16m 15m 13m 11m`,
+  the shortwave broadcast bands. A click tunes into that band in AM (SAM and
+  DRM are kept if you're already in them), in general coverage. The first time
+  it goes to a fixed point inside the band (31m: 9.600 MHz); after that, to
+  wherever you last listened in that band, remembered across restarts. The
+  button for the band you're tuned inside lights up, and every broadcast band
+  is marked `BC` on the bandplan strip along the bottom of the waterfall. `75m` has no button in Region 2,
+  where 3.900–4.000 is the 80 m amateur phone segment.
 - **MODE:** `LSB USB CW AM SAM NFM WFM DRM HD DIGU DIGL DSB ISB SPEC`.
 - **DIGITAL:** `FT8 FT4 FT2 JS8 WSPR PI4 MSK144 JT65 JT9 FST4 Q65 FSK441 JTTY PSK RTTY RTTY-FM OLIVIA THOR FSQ ATCHAT HELL SSTV SSTV-FM RIFP WEFAX NAVTEX ACARS RFPAINT RADE PACKET PACKET-HF APRS ADS-B VDL2 AIS HFDL` (see
   [Digital modes](#3-digital-modes)).
@@ -4808,6 +4823,21 @@ Choose **PSK** or **RTTY** from the DIGITAL row of the Band/Mode popup. As with
 FT8/FT4/FT2 the panadapter switches to a zoomed sub-band waterfall, but the lower
 panel is a live **messaging area** instead of a QSO sequencer.
 
+**PSK speed.** In PSK the settings row has **PSK31 / PSK63 / PSK125** — 31.25,
+62.5 and 125 baud BPSK with the same Varicode. The faster speeds are common in
+contests and on busy evenings; pick the one the station you see is using (a
+PSK63 trace is twice as wide as PSK31, PSK125 four times). Receive and transmit
+both follow the choice.
+
+**QPSK.** Next to the speed, **BPSK / QPSK** picks the modulation. QPSK31,
+QPSK63 and QPSK125 add G3PLX's rate-1/2 convolutional error correction
+(decoded with a Viterbi decoder), which rides through fades and static
+crashes that garble BPSK. Both stations must choose QPSK, and it only reads
+correctly in **USB**. A short run of idle is sent after each message so the
+other end's decoder can finish the last characters. The code is our own; its
+bit order and phase conventions follow **fldigi** (W1HKJ and contributors,
+GPL-3.0) so the two interoperate.
+
 ![The PSK/RTTY messaging panel](images/rtty.jpg)
 
 **Receiving:**
@@ -6422,10 +6452,11 @@ whether a radar is interrogating them where you can hear the answer.
 frame that checks out; it recovers some weak transmissions and it also invents
 aircraft, and an invented aircraft on a map looks exactly like a real one.
 
-Two encodings are deliberately not decoded, and an aircraft using either shows no
-altitude rather than a wrong one: the 100-foot Gillham encoding, used above
-50 175 feet and by a few older transponders, and the metric encoding, which the
-standard provides for and nothing transmits.
+The 100-foot Gillham encoding, used above 50 175 feet and by a few older
+transponders, is decoded as well as the usual 25-foot one. The metric
+encoding, which the standard provides for and nothing transmits, is
+deliberately not decoded: an aircraft using it shows no altitude rather than a
+wrong one.
 
 #### Trying it without an aerial
 
@@ -6490,6 +6521,20 @@ assigned one — the centre of the two tones — and a receiver in upper sideban
 has to sit below it to put them at 1615 and 1785 Hz. That arithmetic is done
 for you, and the readout still says where the signal is. A dial a few hundred
 hertz off is fine too: the decoder follows the tones up to ±350 Hz away.
+
+**Stations.** The **STATIONS** chip beside the panel title opens a picker of
+every NAVTEX transmitter on 518 and 490 kHz. All stations on a channel share
+it by time: each has a letter, A–X, and a ten-minute slot that repeats every
+four hours (A at 0000, 0400 … UTC, B ten minutes later, and so on). The picker
+lists who is **on the air now** and who starts in the **next 10 minutes**
+(nearest first when the digital setup has your grid), then every NAVAREA, with
+yours open. Stations in their slot are shown in green; hovering one shows its
+callsign, country, language, slot times and distance. Clicking tunes the dial
+1.7 kHz below its channel. While you are tuned to a station that is on the
+air, the chip shows its letter and name. The list comes from William R.
+Hepburn's DX Info Centre NAVTEX list (after the IMO GMDSS Master Plan);
+stations marked out of service, vacant, planned or testing are left out.
+Schedules change, so treat it as a guide.
 
 **What you see.** Two panes:
 
@@ -7002,7 +7047,7 @@ ACARS (Aircraft Communications Addressing and Reporting System) is the text data
 
 **What you see.** The panel lists messages newest first: the time (UTC), the aircraft registration (`F-GTAE`, `N12345`), the mode character, the two-character label that says what kind of message it is (`H1` to or from the crew, `Q0` a link test, `_d` a general response), the acknowledgement (`NAK` when there is none), the block identifier, and the text. Only messages whose block check matches are listed; a damaged one is counted in the header's **bad** figure instead. The level meter sits beside the counters — a channel with no ACARS traffic shows no messages, but the meter still moves with airband noise, so you know the passband is open.
 
-**Damaged blocks are not repaired.** acarsdec corrects a bit error or two against the block check; this decoder does not yet, so a weak or fading signal that acarsdec would rescue shows up here as a bad block. A **bad** count that keeps climbing on a busy channel means the signal needs to be stronger.
+**Damaged blocks are repaired where they can be.** As acarsdec does, a block whose check fails is given a second chance: a bit error breaks its character's parity, which says where the damage is, and the check sequence then says which bit. Up to two damaged characters, or a damaged check sequence, are put right; the status line counts those frames as **repaired**. Damage the parity cannot see, or more than two characters, is not guessed at and counts as **bad**. A **bad** count that keeps climbing on a busy channel means the signal needs to be stronger.
 
 **Receive only.** ACARS is an airline service shared with air traffic control — there is nothing here for an amateur licence to do. The mode does not transmit, and its channel chips tune the dial without touching the transmit side.
 
@@ -7016,11 +7061,13 @@ Choose **HFDL** from the end of the **DIGITAL** row, or press the **HFDL** chip 
 
 **One channel at a time, and you choose which.** This is the difference between HFDL and the other aircraft lanes. ADS-B has exactly one frequency and AIS and VDL2 cover all of their channels at once, because theirs sit next to each other. HFDL's do not — they are scattered across the whole shortwave spectrum — so the decoder listens to one 24 kHz lane and the frequency is yours to pick.
 
+**You can hear the channel too.** While the decoder reads its lane, the receiver plays the same channel as upper-sideband audio through the normal volume control — the warbling PSK bursts of the ground station's squitters and the aircraft answering. The **Audio** checkbox next to the channel box switches that off when you want to decode in silence, without touching the receiver's mute. The filter presets set that monitor and the panadapter shading: **3k** (the default, the whole 2.8 kHz channel with a little room), **2.8k**, and **24k** to shade the full lane the decoder reads. None of them narrows the decode itself.
+
 | Control | What it does |
 | --- | --- |
 | **LISTEN** | Switches the decoder on and off. It costs a downconverter and a worker thread whether the panel is on screen or not, so it starts off, and it is off again next time you start sdroxide. |
 | The kHz field | The channel to listen on. Anything from 2 800 to 30 000 kHz. |
-| The frequency chips | The published assigned frequencies, one click each. **21.931 M** — Riverhead, covering the northern Atlantic and North America — is the default. Your own channels follow them: **+** saves the channel in force as a chip, a click tunes to one, a right-click removes it. They are kept per machine in `hfdl_channels.json`. |
+| The station picker and its chips | Pick a ground station (Shannon, Riverhead, Reykjavik, …) and its assigned frequencies come up as chips, one click each — the network's system table, version 52. Hovering a chip names every station on that channel, since some share one. **21.931 M** on Riverhead, covering the northern Atlantic and North America, is the default. Your own channels follow on the row below: **+** saves the channel in force as a chip, a click tunes to one, a right-click removes it. They are kept per machine in `hfdl_channels.json`. |
 
 Changing the channel moves the dial with it, so the panadapter shows the signal the decoder is working on. The channel frequency is the *assigned* frequency, which is where the suppressed carrier of the upper-sideband channel sits; the decoder finds its own subcarrier 1440 Hz above that, so put the assigned frequency on the dial and do not offset it by hand.
 
@@ -7042,13 +7089,25 @@ The strip along the top of the panel:
 | bursts | Blocks of the channel in which the demodulator found a transmission. |
 | decodes | Messages that came out of them whole. |
 
-Below that, the log, newest first: the time (UTC), what kind of record it is, the ground station that sent it where one is named, the channel, the burst's signal-to-noise figure and how many symbols the error correction had to repair, and then the payload — the position itself where the record carried one, and otherwise the fields the parser recovered. The filter box above matches on any of those, so typing `SQUITTER`, a ground station name or a flight number narrows the list to it.
+Below that, the log, newest at the bottom — it fills from the floor of the pane upward, each new decode pushing the older ones up; once full, it scrolls to follow each new decode, and holds still while you scroll up to read an older one: the time (UTC), what kind of record it is, the ground station that sent it where one is named, the channel, the burst's signal-to-noise figure and how many symbols the error correction had to repair, and then the payload — the position itself where the record carried one, and otherwise the fields the parser recovered. The filter box above matches on any of those, so typing `SQUITTER`, a ground station name or a flight number narrows the list to it.
+
+The checkboxes beside the filter box choose which kinds of record the log shows — **Squitter**, **Logon** (logon and logoff exchanges), **Performance**, **Freq data**, **ACARS**, **Systable** and **Other** for everything else. Untick the ground-station chatter to leave just the aircraft traffic; the decoder and the map carry on receiving everything either way.
 
 **A squitter every 32 seconds is the first thing to look for.** Each ground station announces itself on its own schedule whether or not any aircraft are talking to it, so a channel that is open gives you something to see within a minute of switching **LISTEN** on. Aircraft traffic is much rarer than that.
 
+Every HFDL channel — the published plan's and your own — is also marked along the bottom of the waterfall in cyan, drawn like a network spot box: a line over the channel, a leader across to a box reading `8977 Shannon` with an `HFDL` badge (and `+n` where several stations share the channel). Clicking a mark switches to HFDL mode, tunes both the dial and the decoder to that channel, and turns the station picker to the station the mark names. The marks keep one row of the waterfall even when the HFDL panel leaves it short.
+
+The decode log belongs to the channel you are on: changing channel — by chip, waterfall mark or dial — empties it, so every line in it was heard on the channel shown. The decoder also filters hard at the channel edges, so a strong burst on the neighbouring channel 3 kHz away (21 931 kHz Riverhead while you sit on 21 934 kHz San Francisco) is not decoded as if it were on yours.
+
 #### The aircraft map
 
+The **MAP** tick box above the decode log switches the map off and on. Off, the decode log takes the whole width; the aircraft stay tracked, the card keeps working, and the `HFDL` layer of the 3D globe (☀ 3D, section 7) shows the same aircraft: a yellow dot and flight label for each, and the one on the card larger in pink with its trail and a pulsing path to the ground station it was heard through. Ground-station sites come from dumphfdl's `etc/systable.conf`. The choice is remembered with the rest of the layout.
+
 Every position an aircraft has sent, over the same dotted continents the FT8, ADS-B and AIS maps use. Drag to pan, scroll to zoom, click a square to select it; the view eases to fit what it is holding. Your own station is placed from the grid square in the digital-mode setup, the same one those other maps use.
+
+Beside the station picker, at the right above the map, a card describes the aircraft that sent the newest position — it moves on to each aircraft as its position is decoded — and that aircraft is drawn red on the map. Clicking another aircraft on the map shows that one instead, until the next position arrives. With more than one aircraft heard, the ◀ ▶ buttons under the photo (or the mouse wheel over it) step through them, newest first, with `2 / 7` showing where you are; the red mark moves with the card, and the next position decoded brings it back to the newest. The card shows its flight number, ICAO address and the ground station's alias for it, where the decodes have said them, with the last position, the channel, how long ago it was heard and how many fixes it has sent. When the aircraft's ICAO address is known — from the decode itself or from a logon confirm heard for its alias — or its registration is, from an ACARS message it sent, the card fetches its photo from planespotters.net (desktop only) and credits the photographer with a link to the photo's page. Each photo that arrives is archived, with its credit, in the `aircraft_photos` folder of the configuration directory — shrunk to 288 × 192 and recompressed as JPEG, typically 8–17 kB a photo — and shown from there instantly the next time the aircraft is heard — after a restart too — without asking the internet again (delete the folder to clear the archive). When neither is known, or there is no photo, it shows a generic airliner — HFDL does not say what type an aircraft is.
+
+Every aircraft on the map draws its trail: a small ring where it was first heard and a line through each position it has reported since, growing as new positions arrive. The trail of the aircraft on the card is drawn red, over the others.
 
 **It is not ADS-B and it does not look like it.** A position arrives only when an aircraft sends a performance-data or frequency-data record — minutes apart at best, not twice a second — and the record carries latitude and longitude and nothing else. There is no altitude, no speed and no heading in it, so there is no leader line and no aeroplane symbol pointed anywhere: just a square, the flight number beside it, and the plot moved in place as later fixes arrive. An aircraft is dropped from the map after half an hour with nothing new, which is far longer than one stays in range of a single ground station.
 
@@ -7061,6 +7120,11 @@ Where an aircraft is labelled by a number rather than a flight, the ground stati
 The demodulator, the error correction and the message parser come from [`airframesio/xng`](https://github.com/airframesio/xng) (MIT/Apache-2.0), vendored at a pinned revision under `vendor/xng`. The whole chain — lane, worker, log — was validated off air against a recorded 21 931 kHz capture, which it decodes into a Riverhead squitter.
 
 It has **not** been watched working against live aircraft traffic. That capture carried a ground station and no aircraft position, so the map and the identity handling are tested against constructed records rather than against the air. Expect the ground-station side to behave and treat the aircraft side as new.
+
+
+**All channels at once.** The **ALL CHANNELS** chip beside LISTEN also decodes every other HFDL channel from the ground network's table that falls inside the receiver's span — up to seven more, nearest the centre first — each in its own 24 kHz lane. The log merges them, newest first, each line stamped with its channel. On an Airspy HF+ at 768 kS/s a span holds a handful of channels in the 8.9, 10, 11.3, 13.3 and 17.9 MHz groups; centre the receiver on the group you want. Each lane costs a worker thread, so leave it off on a slow computer.
+
+**How much you hear is set by the receiver's bandwidth, not the tuner.** All-channel mode can only decode a channel whose frequency falls inside the span the receiver is streaming, and the channels of a band group are spread across it rather than stacked together. Most wideband receivers stream enough bandwidth to cover a band group out of the box — several hundred kilohertz, like the Airspy HF+ above — but there are exceptions. A narrow stream — the 48 kHz of a network HDSDR receiver, for example — only ever covers the channels within that slice, often one or two at a time, so all-channel mode buys little there. If the channels you want sit further apart than the receiver is wide, no amount of tuning catches them all: adequate receive bandwidth is what allows reception, and it is the first thing to check when all-channel mode seems to hear nothing.
 
 ### 3.20 PI4 (Next Generation Beacon)
 
@@ -7259,6 +7323,21 @@ slot to be skipped rather than queued if the machine cannot keep up.
 Nothing beyond an SSB receiver on the band. Receive only: transmit is not
 wired in this build, as for JT65/JT9 — an FST4 contact is a precisely-timed,
 minutes-long handshake and the panel decodes rather than sequences.
+
+#### FST4W beacons
+
+The second chip row, **FST4W**, picks a beacon period of **120, 300, 900 or
+1800 seconds**. FST4W is the one-way, WSPR-style form of FST4: each
+transmission is a 50-bit `CALL GRID dBm` spot under stronger error
+correction, so it decodes deeper than WSPR. It is used mostly on 2200 m and
+630 m, and on HF where WSPR beacons are heard. Tune USB on the beacon dial;
+decodes land in the same list with the sender and grid filled in. The 900
+and 1800 second periods take a long time to decode. Receive only.
+
+**Credit:** FST4W decoding uses **mfsk-core** 0.14 by JL1NIE
+(github.com/jl1nie/mfsk-core, GPL-3.0-or-later), a Rust port of the WSJT-X
+FST4W decoder by Joe Taylor K1JT, Steve Franke K9AN and the WSJT team. The
+FST4 periods above stay on mfsk-core 0.10.
 
 ### 3.24 Q65
 
@@ -7467,6 +7546,151 @@ there and offers your programs its own host ports instead. Its log is
 `mercury/mercury.log` in the configuration directory. Mercury is not part of
 Windows builds made with Microsoft's compiler — the mode is shown, and its
 panel says why it is not running.
+
+### 3.28 Time signals (WWV, WWVH, WWVB, CHU)
+
+The **TIME** mode, in the mode picker's Receive only row, decodes the time code the standard-time stations send and shows the station's UTC beside how far your computer's clock is from it.
+
+**Which station.** The code to read follows the dial:
+
+- **WWV / WWVH** on 2.5, 5, 10 and 15 MHz (both), and 20 and 25 MHz (WWV). The code is a 100 Hz tone under the audio. WWV's seconds ticks are 1000 Hz and WWVH's 1200 Hz, which is how the panel tells which one you are hearing — on the shared channels it may say **WWV + WWVH**.
+- **WWVB** on 60 kHz (any dial below 300 kHz). Its code is the carrier dropping in level each second, so there is nothing to hear. Receivers that cover 60 kHz, such as the Airspy HF+, need a decent antenna for it outside North America's evening hours.
+- **CHU** on 3.330, 7.850 and 14.670 MHz, its 300-baud Bell 103 bursts in seconds 31–39. CHU closed on 22 June 2026; the decoder stays for recordings and in case it returns.
+
+The panel's chips tune to all of these. The mode is AM, with the carrier on the dial.
+
+**What you see.** The first decode takes a full minute of clean code (CHU's, a few seconds). Then the panel shows the station's UTC, the computer clock's offset from it (positive means the computer is ahead), the daylight-saving status and DUT1 as the station announces them, and the last minute of pulses as read (`0`, `1`, `M` for a marker, `-` for WWV's empty first second, `?` unreadable). Each minute's decode goes into the log, marked **verified** when it agrees with the one before.
+
+**How accurate.** The offset includes the receiver's own audio delay and the signal's travel time, together usually a few tens of milliseconds, so it tells you whether the clock is right to a tenth of a second — enough for FT8, which wants it within about one second. The mode does not set the computer's clock.
+
+**Credits.** Written for sdroxide from NIST Special Publication 250-67 (WWV, WWVH, WWVB) and the NRC's CHU format. The method — averaging the pulses over many seconds to find the second, then reading each pulse's width — is the one David L. Mills describes for NTP's WWV and CHU audio drivers, and CHU's digit order follows NTP's `refclock_chu.c`. No code is copied from either.
+
+### 3.29 SELCAL (aircraft paging tones)
+
+HF ground stations call one aircraft out of many with SELCAL: two tones together for about a second, a short gap, then two more — a four-letter code such as **AB-CD** that the aircraft's decoder recognises before the crew turns up the radio. **SELCAL** in the Receive only row listens for those codes on an HF aeronautical voice channel in USB and lists each one heard, with the time and the dial. The panel's chips tune to busy North Atlantic, Caribbean and Pacific channels; any HF voice channel works. While a pair is sounding the header shows its letters.
+
+A code is only listed when both pulses have SELCAL's timing (about a second each, a fraction of a second apart) and no letter repeats, so voice and noise do not produce false codes. The 16 standard tones (A–S without I, N and O) are decoded; the newer SELCAL 32 tones are not yet. Written for sdroxide from the tone table and timing ARINC Characteristic 714 publishes.
+
+### 3.30 DSC (maritime digital selective calling)
+
+Ships and coast stations use DSC to call each other and to raise distress alerts: short 100-baud FSK bursts on 2187.5, 4207.5, 6312, 8414.5, 12577 and 16804.5 kHz. **DSC** in the Receive only row decodes them in USB with the dial 1.7 kHz below the channel, as for NAVTEX; the panel's chips do that for you.
+
+Each call lists its type (distress alert, all ships, individual, group or area call), its category (distress in red, urgency and safety in yellow), the calling and called MMSI numbers, and whatever it carries — nature of distress, position and time, the working channel or frequency, and whether an acknowledgement is asked for. Every character is sent twice and the call ends with an error-check character; a call whose check fails is still shown, marked **check failed**, and counted as bad. VHF DSC (channel 70) is not decoded yet.
+
+Written for sdroxide from Recommendation ITU-R M.493-16.
+
+### 3.31 Classic FreeDV (700D, 700E, 1600)
+
+The **RADE** mode (DIGITAL row) runs FreeDV digital voice. The chips at the top
+of its panel choose the waveform:
+
+- **RADE** — FreeDV's neural-codec mode (the default, as before).
+- **700D** — OFDM with LDPC error correction; the classic HF workhorse.
+- **700E** — like 700D with shorter frames, better on fast-fading paths.
+- **1600** — the original FDMDV mode, still heard on 14.236 and 7.177 MHz.
+
+Tune in USB as for RADE. Sync, SNR and frequency offset show in the same
+status line. Transmit works the same way: hold PTT and talk. Classic modes
+have no End-of-Over callsign, so nothing appears in the callsign field.
+
+**Credit:** the classic modes use **codec2** by David Rowe and contributors
+(github.com/drowe67/codec2, tag 1.2.0, LGPL-2.1), built unmodified from
+`vendor/codec2`.
+
+### 3.32 FreeDV data modes (DATAC, receive only)
+
+The RADE panel's second chip row, **DATA**, switches the modem to one of
+codec2's OFDM data waveforms: **DATAC0, DATAC1, DATAC3, DATAC4, DATAC13**.
+These are the modems FreeDATA uses for HF messaging. sdroxide only receives
+them; the TALK button goes away while one is selected.
+
+Tune USB so the signal is in the passband. Each frame that passes its CRC
+gets one line in the log: UTC, size, the first bytes in hex, and any readable
+text. The line above the log counts good and bad-CRC frames. FreeDATA
+compresses and frames its own traffic, so expect mostly hex rather than plain
+text; the log shows activity and decode quality.
+
+**Credit:** the data modems are codec2's (David Rowe and contributors, tag
+1.2.0, LGPL-2.1), the same library as the classic FreeDV modes.
+
+### 3.33 Utility RTTY: UTILITY stations and AUTO
+
+The RTTY parameter row has two extra controls for non-amateur stations:
+
+- **UTILITY** lists scheduled utility RTTY broadcasts (currently Deutscher
+  Wetterdienst, Pinneberg: 147.3, 4583, 7646, 10100.8, 11039 and 14467.3 kHz,
+  50 baud / 450 Hz). Picking one tunes USB so the station's centre lands on
+  the standard 2125/2295 Hz tone pair and sets shift, speed and polarity.
+- **AUTO** measures an unknown signal: it finds the two tones (shift and
+  centre), then the keying speed, and switches to them. It listens in 4 s
+  attempts and gives up after four. When it finds the signal it moves the
+  dial so the signal lands on the standard tone pair, as clicking it would. Polarity isn't measured; if the text is
+  garbled, press **RV**.
+
+Shifts it recognises: 85, 170, 200, 340, 400, 425, 450, 500, 540, 850 and
+1000 Hz (others are rounded to 5 Hz). Speeds: 45.45, 50, 75, 100, 150, 200
+and 300 baud. The method is sdroxide's own.
+
+### 3.34 UTIL (utility-modem monitor: STANAG, MIL-STD-188-110, Link 11)
+
+**UTIL** is in the Receive only row. It listens to USB audio in 2-second
+windows and names the utility modem it hears, then logs each stretch of
+activity with its time, frequency, duration and tuning error. Its job is
+detection only: the traffic is military, usually encrypted, and isn't decoded.
+
+- **STANAG 4285:** a 2400 baud serial-tone modem on an 1800 Hz carrier. Tune USB
+  1.8 kHz below the signal's centre. It's recognised by the synchronisation
+  sequence that starts every 106.67 ms frame.
+- **STANAG 4529:** 4285 narrowed to about 1.24 kHz: 1200 baud, with its frame
+  repeating every 213.33 ms. It has no fixed carrier, so it's found anywhere in
+  the passband, and its frequency is the signal's measured centre.
+- **MIL-STD-188-110 (serial tone):** 2400 baud on an 1800 Hz carrier like 4285;
+  tune the same way. It's recognised by its 66.67 ms repeat.
+- **STANAG 4539 (MIL-STD-188-110 Appendix C):** the high-rate PSK/QAM waveform,
+  also 2400 baud on 1800 Hz, recognised by its 119.6 ms repeat. Only a small
+  part of each frame repeats, so it needs a stronger signal than the others.
+- **Link 11 (CLEW):** a parallel-tone modem with a steady 605 Hz Doppler tone
+  and data tones 110 Hz apart. Tune USB with the dial on its carrier, so the
+  605 Hz tone sits at 605 Hz. Short preambles between data bursts aren't logged
+  separately.
+
+All are recognised from published waveform figures: the symbol rates,
+bandwidths, carriers and repeat (ACF) periods given by the
+[Signal Identification Wiki](https://www.sigidwiki.com/) and the PROCITEC
+modem descriptions it links. Only those facts are used, not their text or
+recordings; the method is sdroxide's own, and no other program's code is used.
+Each has been tested on synthetic signals only. MIL-STD-188-110's 39-tone
+parallel mode and STANAG 4529's data aren't covered.
+
+### 3.35 ALE (2G Automatic Link Establishment)
+
+**ALE** is in the Receive only row. It decodes MIL-STD-188-141 2G ALE: the
+8-tone 125 baud bursts that HF networks use to call stations and sound
+channels. Tune USB with the dial on the channel.
+
+- **Calls log:** each call or sounding is put back together from its words,
+  e.g. `TO K6ABC  TIS W1XYZ`. Kinds: Call (TO plus TIS or TWS), Sounding (TIS
+  or TWS alone), Command, Fragment. Repeats within a minute are counted, not
+  listed again. Address padding (`@`) is removed.
+- **Raw words:** the words as received (TO, TIS, TWS, DATA, REP, CMD, ...).
+- **Channel buttons:** the amateur HFN network (HFLink): 3596, 5357, 7102,
+  10145.5, 14109, 18106, 21096, 24926 and 28146 kHz.
+
+Words are triple-voted and Golay (24,12) corrected, as the standard sends
+them. The bit order and Golay code follow LinuxALE (Charles Brain, Ilkka
+Toivanen, Glenn Valenta; GPL-2.0-or-later), and sdroxide's output was checked
+by decoding it with LinuxALE. The decoder itself is sdroxide's own code.
+Linking-protection (scrambled) ALE and 3G ALE aren't read.
+
+### 3.36 Shortwave broadcast listening: BCST noise reduction and widths
+
+- **BCST noise reduction** (in the NR picker, Low/Med/High): NR2 with a
+  broadcast profile. It over-estimates noise less, keeps a higher floor, and
+  lets each frequency's gain fall back slowly (about 150 ms). Music and held
+  notes keep their body, and the gaps don't turn watery. Start at Med on AM or
+  SAM. The other engines (RNN, DFNR, SPEC, NR2, NR) are tuned for speech.
+- **AM/SAM width presets:** 4.5k, 6k, 8k, 9k, 10k and 16k. Use 4.5k to dig a
+  station out from close neighbours; 9k is one full broadcast channel.
 
 ## 4. Skimmers
 
@@ -14655,7 +14879,7 @@ Switching the `QSO` layer off leaves AUTO on its normal loop.
 
 **Layers** — `ORBITS` (orbital paths, sampled from the real ephemeris, so they
 are the true eccentric orbits), `CLOUDS`, `PLANETS`, `CME`, `SUN OBS`, `LABELS`,
-`SMALL BODIES`, `QSO`, `SATS`, `AURORA`, `PROP` and `AWARDS`. All but `PROP` and
+`SMALL BODIES`, `QSO`, `SATS`, `HFDL`, `AURORA`, `PROP` and `AWARDS`. All but `PROP` and
 `AWARDS` are on to begin with — those two each paint the whole planet (one with a
 marker on all three hundred-odd DXCC entities, the other with a wash of colour),
 so they wait until you ask for them. Switching either on stands the other down,
@@ -16162,6 +16386,11 @@ current instead of shipping a snapshot that goes stale:
   October — the cache no longer matches the season SDRoxide is in, so the new
   file is fetched. The check happens at startup and once a day thereafter, and
   the previous season's file is deleted once the new one lands.
+- **If EiBi has not published the new season yet**, SDRoxide falls back to the
+  [HFCC](https://new.hfcc.org/data/)'s public schedule for the season (for
+  example `b26allx2.zip`) and caches it alongside, keeping only its AM rows. EiBi
+  is still tried at every start, and its file replaces HFCC's as soon as it
+  appears — its station names and windows read better.
 - **Until then, or if there is no network**, the copy compiled into the binary is
   used. A failed download changes nothing except how fresh the schedule is; it is
   reported on the **Spots** settings tab and retried on the next start.
@@ -16641,7 +16870,7 @@ and not the station's.
 | `satellites.json` | JSON | Satellite additions for the 3D tracker: subscribed element-set listings, element sets pasted in by hand, and frequency entries that override the built-in table. Belongs to the engine, like `net.json`: the listings are fetched and cached where the radio is, so remote and browser clients track the same satellites. |
 | `relay.json` | JSON | The station's external transmit/receive switch ([§6.11](#611-tr-switch-protecting-the-receiver-on-transmit)): which relay board or contact closure, the contact table, the sequencer's lead and hold times, what to do if it stops answering, and the transmit sense input. Belongs to the engine — the relay is bolted to the antenna — so remote and browser clients set up the real one. |
 | `broadcast_stations.json` | JSON | *Your own* broadcast stations and corrections, merged over the downloaded schedule ([§10.6](#106-broadcast-stations-on-longwave-and-shortwave)). Never written by sdroxide, and absent until you create it. |
-| `broadcast/` | CSV | The broadcasting season's schedule as downloaded from eibispace.de, one file per season. Managed by sdroxide: refetched when the season changes, and safe to delete. |
+| `broadcast/` | CSV / ZIP | The broadcasting season's schedule as downloaded from eibispace.de (or HFCC's archive while EiBi's is not out yet), one file per season. Managed by sdroxide: refetched when the season changes, and safe to delete. |
 | `sstv_messages.json` | JSON | The overlay message stored for each of the ten SSTV transmit slots. |
 | `hfdl_channels.json` | JSON | Your own HFDL frequency chips, in kHz ([§3.19](#319-hfdl-aircraft-on-shortwave)). |
 | `filter_presets.json` | JSON | Your own receive filter presets: for each one, the mode, which built-in chip it replaces, its label and its two edges in Hz. |
@@ -18006,6 +18235,58 @@ and those answer on **port 80** rather than on a Kiwi's usual 8073. Give the
 port explicitly. Picking a receiver from the browse window always gets this
 right.
 
+### 15.22 Xiegu G7250
+
+- The same CI-V family as the X6100 ([15.2](#152-xiegu-x6100)), but at a
+  faster link: serial at **115200 8N1** (the radio does not answer at the
+  X6100's 19200), CI-V address **`A0h`** in **Radio ID**, and **Demod audio**
+  for sound. The G7250's USB1 port shows up as a `USB-SERIAL CH340` port
+  (CAT-control) and a USB Audio Device (Audio-IN/OUT); pick both. It has no
+  CI-V scope command, so there is no I/Q panadapter — the spectrum is the
+  audio-band one, width set by **Panadapter BW**
+  ([§6.2.2](#622-cat-radios-serial-control--usb-audio)).
+- TX/PTT over CI-V is unverified on this radio: if the dial and mode track but
+  nothing keys up, that is the first place to look.
+- For digital modes enable **DIG-ON** on the radio — it switches the modes to
+  their `-D` forms and uses the line input as modulation — and keep TX power
+  at or below ~80% while watching the radio's temperature.
+- Firmware V1.0.1+ adds network control in the radio's `wfview` (CI-V, address
+  `A0h`) or `HDSDR` (a network I/Q stream — see
+  [15.23](#1523-xiegu-g7250-network-hdsdr)) modes; USB CI-V control works on any
+  firmware. See the radio's own manual §16.3/§17 for the CI-V reference.
+
+### 15.23 Xiegu G7250 network HDSDR
+
+The G7250 has two network personalities. **WFview** is CI-V control plus
+demodulated audio, with the same narrow panadapter as USB CAT. **HDSDR** is the
+one that carries raw I/Q, and it is the interface sdroxide wants for a true
+wideband panadapter.
+
+Radio side, once:
+
+- Put the radio on the same wired or wireless LAN as the PC, with a **static IP**
+  on the same subnet as the PC (for example the PC is `192.168.1.20`, give the
+  G7250 `192.168.1.30`). DHCP is workable only if the address is reserved.
+- In the radio's **NETWORK** menu set the mode to **HDSDR**.
+- Allow inbound UDP on the PC for the port sdroxide listens on (by default the
+  OS chooses one; the radio learns it from the discovery packet). The radio's
+  discovery port is UDP **50002** and its I/Q stream goes to the port sdroxide
+  advertised in that discovery.
+
+sdroxide side:
+
+- Settings → Radio → **Radio interface**: **Xiegu G7250 HDSDR (network)**.
+- Leave **Address** empty to discover by broadcast, or type `host` / `host:port`
+  to send the discovery there as well. The first radio to answer wins, which is
+  the driver's rule rather than sdroxide's.
+- Apply / reconnect. Tuning sends the radio's SET_LO; sdroxide keeps the link
+  alive with the protocol heartbeat and rediscovers if the I/Q stream stops.
+
+What this interface is: 48 kSps complex I/Q, 192 int16 I/Q pairs per UDP frame,
+receive only. It is not WFview and it is not USB CAT: those remain the choices
+when only demod audio or narrowband control is wanted. The G7250's HDSDR transmit
+path is not implemented here.
+
 ---
 
 ## 16. Appendix
@@ -18092,7 +18373,7 @@ using. Bind them under **Speech** on the Controls tab:
 | PI4 | "Next Generation Beacon" — a one-minute four-tone FSK beacon carrying a callsign. Receive only. Not a QSO mode: it measures paths, and carries no grid to feed the propagation heat map with. See [3.20](#320-pi4-next-generation-beacon). |
 | MSK144 | Meteor scatter on 6 m and 2 m: continuous-phase MSK at 2000 baud carrying FT8's 77-bit message in a 15-second period, the decoder hunting each period for meteor-trail bursts around the audio cursor. Receive only. See [3.21](#321-msk144). |
 | JT65 / JT9 | The classic WSJT weak-signal modes in a 60-second slot: JT65A (65-FSK, Reed–Solomon) and JT9 (9-FSK, 16 Hz wide), with the short 72-bit JT message. Receive only. See [3.22](#322-jt65-and-jt9). |
-| FST4 | The slow weak-signal mode for EME, troposcatter and LF/MF, at a chosen 15/30/60/120/300-second period, with FT8's 77-bit message. Receive only. See [3.23](#323-fst4). |
+| FST4 | The slow weak-signal mode for EME, troposcatter and LF/MF, at a chosen 15/30/60/120/300-second period, with FT8's 77-bit message. Receive only. Also decodes FST4W beacons at 120/300/900/1800 seconds. See [3.23](#323-fst4). |
 | Q65 | WSJT-X's modern weak-signal mode for EME and scatter paths: ten sub-modes (period and tone spacing), FT8's 77-bit message and a CRC. Receive only. See [3.24](#324-q65). |
 | FSK441 | The original meteor-scatter mode on 6 m and 2 m: 4-FSK at 441 baud carrying free text and the `R26`/`R27`/`RRR`/`73` single-tone shorthand, in a 15/30-second period. The decoder hunts the period for meteor-trail pings; transmit repeats the message for the length of the over. See [3.25](#325-fsk441). |
 | JTTY | **Experimental.** The WSJT-X 3.2 asynchronous RTTY-like text mode: no T/R slots, ~1.888-second frames of 4-GFSK about 125 Hz wide carrying free text or typed contest atoms behind a tail-biting convolutional code. Sends a message once. Checked against the reference encoder, not yet off-air. See [3.26](#326-jtty). |
@@ -18124,8 +18405,8 @@ using. Bind them under **Speech** on the Controls tab:
 
 `160M`, `80M`, `60M`, `40M`, `30M`, `20M`, `17M`, `15M`, `12M`, `10M`, `6M`,
 `4M` (Region 1 only), `2M`, `1.25M` (Region 2 only), `70CM`, `33CM` (Region 2
-only), `23CM`, `13CM`, `9CM`, `6CM` — read as `5CM` outside Region 1 — and `GEN`
-(general coverage). Bands your
+only), `23CM`, `13CM`, `9CM`, `6CM` — read as `5CM` outside Region 1. General
+coverage is reached through the SW broadcast presets (`120m` … `11m`). Bands your
 device cannot receive are disabled in the selector; bands your region does not
 have are not offered.
 
