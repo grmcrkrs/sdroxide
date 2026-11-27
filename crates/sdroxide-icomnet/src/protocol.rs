@@ -876,6 +876,14 @@ pub struct Model {
     /// and — on FM — its pre-emphasis, which tilts a Bell 202 tone pair about
     /// 6 dB and makes packet unreadable while still sounding like packet.
     pub data_mode_sub: Option<u8>,
+    /// Whether frequency and mode sets must go out in the selected-VFO forms
+    /// (`0x25 00` and `0x26`) instead of the classic `0x05`/`0x06` pair.
+    ///
+    /// wfview uses the selected-VFO forms on every radio in VFO mode, and the
+    /// Xiegu G7250's network server honours *only* them: `0x05` is echoed back
+    /// yet never applied (field-verified 2026-11-27 - the readback never moves),
+    /// while `0x25 00` lands exactly where commanded.
+    pub vfo_select_commands: bool,
     /// Whether this model's 12 kHz IF output comes out mirrored about its
     /// centre, so the mix down to baseband has to run the other way.
     ///
@@ -925,6 +933,7 @@ pub const UNKNOWN_MODEL: Model = Model {
     // failure than a digital mode that quietly transmits through the
     // microphone path.
     data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
     if_inverted: false,
     antenna_sockets: 2,
 };
@@ -950,6 +959,7 @@ pub const MODELS: &[Model] = &[
         // 1A 05 00 79 = LAN AF/IF Output → Output Select, `00=AF, 01=IF`.
         lan_afif_select: Some(0x0079),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         if_inverted: false,
         // One aerial socket. Its `0x12` is not a selector: the guide lists
         // sub-command `00` alone, `00/01` switching the receiving antenna.
@@ -973,6 +983,7 @@ pub const MODELS: &[Model] = &[
         // The network CI-V emulation accepts the Icom DATA switch even though
         // the radio's USB CI-V uses Xiegu's combined 26 V M D K frame.
         data_mode_sub: Some(0x06),
+        vfo_select_commands: true,
         if_inverted: false,
         // ANT1/ANT2 on the main unit.
         antenna_sockets: 2,
@@ -993,6 +1004,7 @@ pub const MODELS: &[Model] = &[
         // wrong one to write for a network session.
         lan_afif_select: Some(0x0114),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         if_inverted: false,
         antenna_sockets: 2,
     },
@@ -1016,6 +1028,7 @@ pub const MODELS: &[Model] = &[
         // are the same setting on a socket this session is not using.
         lan_afif_select: Some(0x0123),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         // Field report: on the 12 kHz IF this radio's stream is mirrored, and
         // SSB lands on the wrong sideband until the mix runs the other way.
         // See `Model::if_inverted` for what is and is not known about that.
@@ -1043,6 +1056,7 @@ pub const MODELS: &[Model] = &[
         // one to write for a network session.
         lan_afif_select: Some(0x0086),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         if_inverted: false,
         antenna_sockets: 2,
     },
@@ -1059,6 +1073,7 @@ pub const MODELS: &[Model] = &[
         // `00=AF, 01=IF`. 01 05 is the [USB] port's copy.
         lan_afif_select: Some(0x0110),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         if_inverted: false,
         antenna_sockets: 2,
     },
@@ -1080,6 +1095,7 @@ pub const MODELS: &[Model] = &[
         // 01 17 is the USB/AV-OUT copy.
         lan_afif_select: Some(0x0122),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         if_inverted: false,
         antenna_sockets: 2,
     },
@@ -1104,6 +1120,7 @@ pub const MODELS: &[Model] = &[
         // so the family default would be a frame the receiver can only answer
         // NG to, once per mode change.
         data_mode_sub: None,
+        vfo_select_commands: false,
         if_inverted: false,
         antenna_sockets: 2,
     },
@@ -1132,6 +1149,7 @@ pub const MODELS: &[Model] = &[
         // 00 44 S/P DIF, 00 50 USB B — and only the last of the five is ours.
         lan_afif_select: Some(0x0056),
         data_mode_sub: Some(0x06),
+        vfo_select_commands: false,
         if_inverted: false,
         antenna_sockets: 2,
     },

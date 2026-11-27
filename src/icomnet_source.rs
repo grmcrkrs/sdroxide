@@ -172,6 +172,9 @@ pub struct IcomNetSource {
     /// operator has retyped that address since.
     key: String,
     audio: rtrb::Consumer<f32>,
+    /// Whether the receive jitter buffer has filled enough to play; see
+    /// [`Self::drain`]. Starts false so the first audio is a primed block.
+    audio_primed: bool,
     tx: Option<rtrb::Producer<f32>>,
     rate: f64,
     rx_source: IcomRxSource,
@@ -342,6 +345,7 @@ impl IcomNetSource {
             dev,
             key,
             audio,
+            audio_primed: false,
             tx,
             rate: match rx_source {
                 IcomRxSource::Af => f64::from(cfg.sample_rate_hz),
@@ -615,6 +619,17 @@ impl IcomNetSource {
         self.dev.send_civ(frame);
     }
 
+    /// Frequency set in the form this radio actually honours: the
+    /// selected-VFO `0x25 00` where the model table says the classic `0x05` is
+    /// ignored (the G7250's network server), `0x05` everywhere else.
+    fn freq_frame(&self, hz: f64) -> Vec<u8> {
+        if self.dev.info().model.vfo_select_commands {
+            civ::set_freq_frame_selected(self.civ_addr, hz)
+        } else {
+            civ::set_freq_frame(self.civ_addr, hz)
+        }
+    }
+
     /// Ask the radio to run its scope and stream it here.
     ///
     /// Every frame is idempotent, which is what lets [`Self::watch_scope`] send
@@ -727,7 +742,7 @@ impl IcomNetSource {
         if !self.transmitting
             && let Some(f) = self.dial.retry()
         {
-            self.send(civ::set_freq_frame(self.civ_addr, f));
+            self.send(self.freq_frame(f));
         }
 
         if self.last_poll.elapsed() >= POLL_PERIOD {
@@ -777,6 +792,25 @@ impl IcomNetSource {
         match reply.cmd {
             // Frequency, both the polled read and an unsolicited transceive
             // report when the operator turns the knob.
+            // The selected-VFO forms of the same reports: the G7250's server
+            // answers and announces in these, with the VFO selector in front
+            // of the payload — `25 00 <freq>` and `26 00 <mode> <data> <filter>`.
+            0x25 => {
+                if reply.data.len() >= 6
+                    && let Some(hz) = civ::decode_freq(&reply.data[1..])
+                    && let Some(vfo) = self.dial.report(hz)
+                {
+                    self.pending.push(ControlUpdate::Freq(vfo));
+                }
+            }
+            0x26 => {
+                if let Some(&b) = reply.data.get(1)
+                    && let Some(m) = civ::civ_to_mode(b)
+                {
+                    self.rig_mode = Some(b);
+                    self.pending.push(ControlUpdate::Mode(m));
+                }
+            }
             0x00 | 0x03 => {
                 if let Some(hz) = civ::decode_freq(&reply.data) {
                     // The dial carries RIT, and for the length of an over it
@@ -944,11 +978,34 @@ impl IcomNetSource {
         self.pump();
         match self.rx_source {
             IcomRxSource::Af => {
+                // Jitter buffering: the network delivers audio in bursts, and
+                // the output device pulls it steadily. Playing whatever has
+                // arrived the moment it arrives turns every gap between
+                // packets into silence — the stutter-cycling the G7250 showed.
+                // Hold playback until a target fill has accumulated, and if the
+                // ring ever runs dry, hold again until it re-fills rather than
+                // drip-feeding the underrun. The cost is a fixed 150 ms of
+                // latency, which is what wfview ships as its default anyway.
+                const PRIME: usize = 7_200; // 150 ms at 48 kHz
+                if !self.audio_primed {
+                    if self.audio.slots() >= PRIME {
+                        self.audio_primed = true;
+                    } else {
+                        return 0;
+                    }
+                }
                 let mut n = 0;
                 while n < buf.len() {
-                    let Ok(s) = self.audio.pop() else { break };
-                    buf[n] = Complex32::new(s, 0.0);
-                    n += 1;
+                    match self.audio.pop() {
+                        Ok(s) => {
+                            buf[n] = Complex32::new(s, 0.0);
+                            n += 1;
+                        }
+                        Err(_) => {
+                            self.audio_primed = false;
+                            break;
+                        }
+                    }
                 }
                 n
             }
@@ -1016,14 +1073,14 @@ impl IqSource for IcomNetSource {
 
     fn set_center_hz(&mut self, hz: f64) -> Result<()> {
         if let Some(f) = self.dial.set_vfo(hz) {
-            self.send(civ::set_freq_frame(self.civ_addr, f));
+            self.send(self.freq_frame(f));
         }
         Ok(())
     }
 
     fn set_rit_hz(&mut self, hz: f64) {
         if let Some(f) = self.dial.set_rit(hz) {
-            self.send(civ::set_freq_frame(self.civ_addr, f));
+            self.send(self.freq_frame(f));
         }
     }
 
@@ -1130,8 +1187,14 @@ impl IqSource for IcomNetSource {
         // switch, so sending it alone took a rig the operator had put in FM-D
         // straight back to FM — and it is sent before every over, so a beacon
         // could never go out through the data path at all (issue #150).
-        for f in civ::set_mode_frames(self.civ_addr, mode, self.dev.info().model.data_mode_sub) {
-            self.send(f);
+        if self.dev.info().model.vfo_select_commands {
+            // The G7250 carries mode, DATA and filter in one `0x26` frame —
+            // the pair below is as ignored here as `0x05` is.
+            self.send(civ::set_mode_frame_g7250(self.civ_addr, mode));
+        } else {
+            for f in civ::set_mode_frames(self.civ_addr, mode, self.dev.info().model.data_mode_sub) {
+                self.send(f);
+            }
         }
         Ok(())
     }
@@ -1308,7 +1371,7 @@ impl IqSource for IcomNetSource {
         // frequency control, so an over that transmits away from where we
         // listen borrows the dial until unkey.
         if let Some(f) = self.dial.begin_tx(center_hz) {
-            self.send(civ::set_freq_frame(self.civ_addr, f));
+            self.send(self.freq_frame(f));
             // …and the radio may have armed a shift of its own on that
             // frequency the moment it took it (issue #233). Only on a dial the
             // over actually moved: where transmit lands where we listen there
@@ -1361,7 +1424,7 @@ impl IqSource for IcomNetSource {
         self.send(civ::ptt_frame(self.civ_addr, false));
         self.transmitting = false;
         if let Some(f) = self.dial.end_tx() {
-            self.send(civ::set_freq_frame(self.civ_addr, f));
+            self.send(self.freq_frame(f));
         }
         self.last_telem = None;
         Ok(())

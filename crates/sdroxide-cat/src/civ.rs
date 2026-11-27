@@ -144,6 +144,17 @@ pub fn frame(radio: u8, cmd: u8, data: &[u8]) -> Vec<u8> {
 pub fn set_freq_frame(radio: u8, hz: f64) -> Vec<u8> {
     frame(radio, 0x05, &encode_freq(hz))
 }
+
+/// Frequency set in the selected-VFO form (`0x25 00`), for the models whose
+/// network server ignores the classic `0x05` — the Xiegu G7250 echoes `0x05`
+/// back yet never applies it, while this form lands exactly where commanded.
+/// It is also the form wfview uses on every radio in VFO mode, so the frame
+/// itself is ordinary modern-Icom, not a Xiegu invention.
+pub fn set_freq_frame_selected(radio: u8, hz: f64) -> Vec<u8> {
+    let mut data = vec![0x00];
+    data.extend_from_slice(&encode_freq(hz));
+    frame(radio, 0x25, &data)
+}
 pub fn read_freq_frame(radio: u8) -> Vec<u8> {
     frame(radio, 0x03, &[])
 }
