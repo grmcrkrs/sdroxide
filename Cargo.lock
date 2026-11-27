@@ -5638,6 +5638,7 @@ version = "1.7.3"
 dependencies = [
  "crossbeam-channel",
  "rtrb",
+ "socket2",
  "thiserror 2.0.20",
  "tracing",
  "tracing-subscriber",

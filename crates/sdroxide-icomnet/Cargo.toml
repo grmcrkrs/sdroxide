@@ -9,6 +9,7 @@ license.workspace = true
 # wire-level radio simulator. Plain UDP sockets from std: pure Rust, no system
 # library. Must never be a dependency of any wasm-targeted crate.
 [dependencies]
+socket2 = "0.6"
 crossbeam-channel.workspace = true
 rtrb.workspace = true
 thiserror.workspace = true

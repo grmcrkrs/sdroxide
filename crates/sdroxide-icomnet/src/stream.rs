@@ -93,7 +93,16 @@ impl Stream {
         trace: Trace,
         tag: &'static str,
     ) -> io::Result<Stream> {
-        let sock = UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, local_port))?;
+        let sock = {
+            // The G7250's sender delivers RX audio in bursts after brief
+            // stalls; a default-sized kernel buffer silently discards the
+            // overflow, which listeners hear as choppy waves of loss. 8 MiB
+            // holds minutes of audio, far beyond any observed burst.
+            let s2 = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, Some(socket2::Protocol::UDP))?;
+            s2.set_recv_buffer_size(8 * 1024 * 1024)?;
+            s2.bind(&SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, local_port).into())?;
+            UdpSocket::from(s2)
+        };
         // All three streams share one thread, so none of them may block: the
         // thread drains every socket each turn and sleeps only when all three
         // are empty.
