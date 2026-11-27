@@ -994,6 +994,13 @@ impl IcomNetSource {
                         return 0;
                     }
                 }
+                // Once primed, an underrun returns just what arrived rather
+                // than re-arming the whole 150 ms buffer: a single late packet
+                // would otherwise cost a tenth of a second of silence, which
+                // is what the dropouts were. The shortfall must NOT be
+                // zero-filled — the engine has no flow control of its own, so
+                // fabricated samples would let it pull faster than real time
+                // and flood the downstream ring.
                 let mut n = 0;
                 while n < buf.len() {
                     match self.audio.pop() {
@@ -1001,10 +1008,7 @@ impl IcomNetSource {
                             buf[n] = Complex32::new(s, 0.0);
                             n += 1;
                         }
-                        Err(_) => {
-                            self.audio_primed = false;
-                            break;
-                        }
+                        Err(_) => break,
                     }
                 }
                 n
