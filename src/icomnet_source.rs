@@ -175,6 +175,7 @@ pub struct IcomNetSource {
     /// Whether the receive jitter buffer has filled enough to play; see
     /// [`Self::drain`]. Starts false so the first audio is a primed block.
     audio_primed: bool,
+    audio_starved_since: Option<Instant>,
     tx: Option<rtrb::Producer<f32>>,
     rate: f64,
     rx_source: IcomRxSource,
@@ -346,6 +347,7 @@ impl IcomNetSource {
             key,
             audio,
             audio_primed: false,
+            audio_starved_since: None,
             tx,
             rate: match rx_source {
                 IcomRxSource::Af => f64::from(cfg.sample_rate_hz),
@@ -747,6 +749,10 @@ impl IcomNetSource {
 
         if self.last_poll.elapsed() >= POLL_PERIOD {
             self.last_poll = Instant::now();
+            let wire = self.dev.measured_rx_rate();
+            if wire > 0 && !(46_000..=50_000).contains(&wire) {
+                tracing::info!(wire, "Icom LAN audio wire rate outside the healthy band");
+            }
             self.send(civ::read_freq_frame(self.civ_addr));
             self.send(civ::read_mode_frame(self.civ_addr));
             if self.transmitting {
@@ -986,7 +992,7 @@ impl IcomNetSource {
                 // ring ever runs dry, hold again until it re-fills rather than
                 // drip-feeding the underrun. The cost is a fixed 150 ms of
                 // latency, which is what wfview ships as its default anyway.
-                const PRIME: usize = 7_200; // 150 ms at 48 kHz
+                const PRIME: usize = 9_600; // 200 ms at 48 kHz
                 if !self.audio_primed {
                     if self.audio.slots() >= PRIME {
                         self.audio_primed = true;
@@ -1001,6 +1007,12 @@ impl IcomNetSource {
                 // zero-filled — the engine has no flow control of its own, so
                 // fabricated samples would let it pull faster than real time
                 // and flood the downstream ring.
+                // A dry ring mid-buffer ends the buffer short without
+                // re-arming the prime — a lone late packet then costs a hole
+                // its own size, not 200 ms of re-buffering. Only if the ring
+                // stays dry for a sustained stretch (the stream has actually
+                // collapsed, not jittered) do we re-arm, so playback resumes
+                // behind a full cushion instead of alternating holes.
                 let mut n = 0;
                 while n < buf.len() {
                     match self.audio.pop() {
@@ -1010,6 +1022,15 @@ impl IcomNetSource {
                         }
                         Err(_) => break,
                     }
+                }
+                if n == 0 {
+                    let since = self.audio_starved_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() > Duration::from_millis(400) {
+                        self.audio_primed = false;
+                        self.audio_starved_since = None;
+                    }
+                } else {
+                    self.audio_starved_since = None;
                 }
                 n
             }
