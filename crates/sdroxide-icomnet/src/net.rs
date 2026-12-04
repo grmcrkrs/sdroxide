@@ -171,9 +171,15 @@ impl IcomNetDevice {
         let local_ip = local_ip_towards(peer);
         trace.note(format!("connecting to {peer} from {local_ip}"));
 
-        // 1 s of audio each way at the highest rate we ever ask for. The RX
-        // ring absorbs a scheduling hiccup in the engine; the TX ring is what
-        // the engine pushes into and is drained on the radio's own clock.
+        // The RX ring is the shallow link of the cushion chain: the kernel
+        // buffer holds minutes, but only what the network thread can move into
+        // this ring survives a sender stall, and the consumer drains it at
+        // real time. 8 s costs a megabyte and change of memory and rides out
+        // stalls the 1 s ring had to drop — the loss waves the G7250 cyclic
+        // chop was made of. Latency is set by the consumer's prime level, not
+        // by how deep the ring *can* fill, so this depth is free. The TX ring
+        // stays at 1 s: the engine pushes into it and is drained on the
+        // radio's own clock.
         let (audio_prod, audio_cons) = rtrb::RingBuffer::<f32>::new(48_000);
         let (tx_prod, tx_cons) = rtrb::RingBuffer::<f32>::new(48_000);
         let (ctrl_tx, ctrl_rx) = unbounded::<Ctrl>();
