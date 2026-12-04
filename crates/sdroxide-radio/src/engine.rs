@@ -6184,7 +6184,9 @@ impl Engine {
     /// without touching the mute they use everywhere else.
     fn speaker_rx0(&self) -> RxState {
         let mut rx0 = self.state.rx[0];
-        // MERGE-TODO(task7): hfdl monitor_audio mute
+        if rx0.mode.is_hfdl() && !self.state.hfdl.monitor_audio {
+            rx0.muted = true;
+        }
         rx0
     }
 
@@ -12707,7 +12709,6 @@ impl Engine {
         if self.hfdl.is_none() {
             self.hfdl_main_status = None;
         }
-        // MERGE-TODO: sync_hfdl_extra removed — upstream multi-channel core owns this now
     }
 
     /// The lane the HFDL settings ask for, inside the receiver's window, and

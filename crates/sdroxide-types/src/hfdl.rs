@@ -53,6 +53,15 @@ pub struct HfdlSettings {
     /// the wire is positional.
     #[serde(default)]
     pub auto_follow: bool,
+    /// Play the channel as USB audio on the speakers while it decodes
+    /// (when the dial mode is HFDL). Off means decode in silence. Appended
+    /// last: the wire is positional.
+    #[serde(default = "monitor_audio_default")]
+    pub monitor_audio: bool,
+}
+
+fn monitor_audio_default() -> bool {
+    true
 }
 
 impl Default for HfdlSettings {
@@ -62,6 +71,7 @@ impl Default for HfdlSettings {
             frequency_hz: HFDL_DEFAULT_HZ,
             also_khz: [0; HFDL_MAX_CHANNELS - 1],
             auto_follow: false,
+            monitor_audio: true,
         }
     }
 }

@@ -1112,7 +1112,7 @@ impl eframe::App for SdroxideApp {
             // The geometry the window should open at, from this screen's
             // settings. Only consulted when the window is (re)built.
             self.solar.set_window_seed(self.ui_settings.solar3d_window);
-            let hfdl = Default::default(); // MERGE-TODO(task7): hfdl_globe
+            let hfdl = if self.solar.open { self.hfdl_globe() } else { Default::default() };
             let lock_change = self.solar.viewport(
                 &ctx,
                 &grid,

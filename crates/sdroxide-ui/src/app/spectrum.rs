@@ -959,7 +959,7 @@ impl SdroxideApp {
                 }
             })
             .collect();
-        // MERGE-TODO(task7): marks.extend(self.hfdl_waterfall_marks(lo, hi));
+        marks.extend(self.hfdl_waterfall_marks(lo, hi));
         marks
     }
 

@@ -69,6 +69,8 @@ impl SdroxideApp {
             if khz != old_khz {
                 cfg.frequency_hz = khz * 1e3;
             }
+            ui.checkbox(&mut cfg.monitor_audio, RichText::new(tr!("hfdl-audio")).size(10.5))
+                .on_hover_text(tr!("hfdl-audio-tip"));
             // Where decoded frames go besides this panel.
             let feeding = self.state.hfdl_outputs.airframes_ready();
             let btn = crate::chrome::chip(ui, feeding, tr!("hfdl-feeds").to_string())
@@ -537,6 +539,15 @@ impl SdroxideApp {
                         .desired_width(90.0),
                 );
             }
+            if self.view.hfdl_tab == HFDL_TAB_DECODES {
+                for (i, label) in HFDL_KIND_GROUPS.iter().enumerate() {
+                    let bit = 1u8 << i;
+                    let mut shown = self.hfdl_hidden_kinds & bit == 0;
+                    if ui.checkbox(&mut shown, RichText::new(*label).size(10.5)).changed() {
+                        self.hfdl_hidden_kinds ^= bit;
+                    }
+                }
+            }
         });
         match self.view.hfdl_tab {
             HFDL_TAB_STATIONS => self.hfdl_stations_pane(ui, now, (cur_hz / 1e3).round() as u32),
@@ -603,6 +614,49 @@ impl SdroxideApp {
                     .color(crate::theme::gray(120)),
             );
             return;
+        }
+        // The photo card: the aircraft selected on the map, looked up by ICAO
+        // or registration on planespotters.net (the cache fetches in the
+        // background and archives what it finds).
+        if let Some(a) = fleet
+            .iter()
+            .find(|a| a.map_key.as_deref().is_some_and(|k| Some(k) == self.hfdl_map.selected.as_deref()))
+        {
+            let ctx = ui.ctx().clone();
+            let photo = self.hfdl_photos.get(&ctx, a.icao.as_deref(), a.registration.as_deref());
+            egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    match photo {
+                        Some(photo) => {
+                            ui.vertical(|ui| {
+                                ui.add(
+                                    egui::Image::new(&photo.texture)
+                                        .fit_to_exact_size(egui::vec2(216.0, 144.0))
+                                        .corner_radius(4.0),
+                                );
+                                ui.hyperlink_to(
+                                    RichText::new(format!("© {}", photo.photographer)).size(9.5),
+                                    &photo.link,
+                                )
+                                .on_hover_text("Photo from planespotters.net — opens its page");
+                            });
+                        }
+                        None => hfdl_airliner_picture(ui),
+                    }
+                    ui.vertical(|ui| {
+                        if let Some(f) = a.flight.as_deref() {
+                            ui.label(RichText::new(f).size(13.0).strong());
+                        }
+                        if let Some(r) = a.registration.as_deref() {
+                            ui.label(RichText::new(r).size(11.0));
+                        }
+                        if let Some(i) = a.icao.as_deref() {
+                            ui.label(RichText::new(format!("ICAO {i}")).size(10.5).color(crate::theme::gray(140)));
+                        }
+                    });
+                });
+            });
+            ui.add_space(4.0);
         }
         // The width the pane really has, taken before the scroll area, inside
         // which the width is unbounded (it scrolls sideways).
@@ -700,6 +754,7 @@ impl SdroxideApp {
     /// The decode log, newest first, with a filter over it.
     fn hfdl_log_pane(&mut self, ui: &mut egui::Ui) {
         let filter = self.hfdl_filter.trim().to_ascii_uppercase();
+        let hidden = self.hfdl_hidden_kinds;
         // The log is carried whole in every status snapshot, newest first —
         // shown in that order, as the manual says, with the latest at the top.
         let log = self.hfdl_status.as_ref().map(|s| s.log.as_slice()).unwrap_or(&[]);
@@ -713,6 +768,9 @@ impl SdroxideApp {
             .show(ui, |ui| {
                 let mut shown = 0;
                 for d in log {
+                    if hidden & (1 << hfdl_kind_group(&d.kind)) != 0 {
+                        continue;
+                    }
                     if !filter.is_empty() && !hfdl_matches(d, &filter) {
                         continue;
                     }
@@ -728,6 +786,81 @@ impl SdroxideApp {
                     ui.label(RichText::new(text).size(10.5).color(crate::theme::gray(120)));
                 }
             });
+    }
+
+    /// The aircraft as traffic for the 3D globe: every plot, the selected
+    /// one's trail, a line to the ground station the channel belongs to, and
+    /// a re-centering hint on the freshest fix (once per new decode).
+    pub(in crate::app) fn hfdl_globe(&mut self) -> crate::solar3d::HfdlTraffic {
+        let now = crate::time::now_unix();
+        let stations: &[HfdlStation] =
+            self.hfdl_status.as_ref().map(|s| s.stations.as_slice()).unwrap_or(&[]);
+        let builtin = sdroxide_types::hfdl_builtin_stations();
+        let featured = self.hfdl_map.selected.clone();
+        let mut newest_at = 0_i64;
+        let mut newest_ll = None;
+        let planes = self
+            .hfdl_map
+            .plots()
+            .map(|(k, p)| {
+                if p.last_at > newest_at {
+                    newest_at = p.last_at;
+                    newest_ll = Some((p.lat, p.lon));
+                }
+                let is_featured = featured.as_ref() == Some(k);
+                crate::solar3d::GlobePlane {
+                    lat: p.lat,
+                    lon: p.lon,
+                    label: p.label.clone(),
+                    featured: is_featured,
+                    trail: if is_featured {
+                        p.trail.iter().map(|t| (t.lat, t.lon)).collect()
+                    } else {
+                        Vec::new()
+                    },
+                    gs: hfdl_gs_site(stations, &builtin, p.freq_khz),
+                    fade: (1.0
+                        - (now - p.last_at) as f32 / crate::hfdl_map::PLOT_STALE_S as f32)
+                        .clamp(0.25, 1.0),
+                }
+            })
+            .collect::<Vec<_>>();
+        // Point the globe at the freshest fix, once per new decode — not every
+        // frame, or it would fight the operator's own orbiting.
+        let center = if newest_at > self.hfdl_globe_centered_at {
+            self.hfdl_globe_centered_at = newest_at;
+            newest_ll
+        } else {
+            None
+        };
+        crate::solar3d::HfdlTraffic { planes, center }
+    }
+
+    /// The HFDL channels as waterfall marks inside `[lo, hi]` (Hz): the plan
+    /// (the live system table's once heard, the builtin before) plus the
+    /// operator's own saved channels. Clicking one switches to HFDL there.
+    pub(in crate::app) fn hfdl_waterfall_marks(
+        &self,
+        lo: f64,
+        hi: f64,
+    ) -> Vec<crate::widgets::memories::MemMark> {
+        let stations: &[HfdlStation] =
+            self.hfdl_status.as_ref().map(|s| s.stations.as_slice()).unwrap_or(&[]);
+        let builtin = sdroxide_types::hfdl_builtin_stations();
+        let plan = hfdl_plan_khz(stations, &sdroxide_types::hfdl_builtin_plan_khz());
+        let mut khz: Vec<u32> =
+            plan.iter().copied().chain(self.hfdl_channels.iter().copied()).collect();
+        khz.sort_unstable();
+        khz.dedup();
+        khz.into_iter()
+            .filter(|&k| (lo..=hi).contains(&(f64::from(k) * 1e3)))
+            .map(|k| crate::widgets::memories::MemMark {
+                target: crate::widgets::memories::MarkTarget::Hfdl,
+                freq_hz: f64::from(k) * 1e3,
+                text: hfdl_mark_text(stations, &builtin, k),
+                tag: "HFDL".into(),
+            })
+            .collect()
     }
 
     /// The aircraft map, fed by the app's plot table.
@@ -855,6 +988,79 @@ fn hfdl_log_row(ui: &mut egui::Ui, d: &HfdlDecode) {
             );
         }
     });
+}
+
+/// A generic airliner, seen from above and drawn rather than bundled: HFDL
+/// rarely says what type an aircraft is, so this stands for any of them.
+fn hfdl_airliner_picture(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(137.0, 93.0), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, crate::theme::gray(30));
+    let c = rect.center();
+    let ink = crate::theme::CYAN_DIM();
+    // Drawn on a 76-point-wide grid, scaled to the slot.
+    let k = rect.width() / 76.0;
+    let pt = |x: f32, y: f32| egui::pos2(c.x + x * k, c.y + y * k);
+    painter.line_segment([pt(-30.0, 0.0), pt(30.0, 0.0)], egui::Stroke::new(5.0 * k, ink));
+    painter.circle_filled(pt(30.0, 0.0), 2.5 * k, ink);
+    for side in [-1.0f32, 1.0] {
+        let wing = vec![pt(6.0, 0.0), pt(-8.0, 21.0 * side), pt(-14.0, 21.0 * side), pt(-6.0, 0.0)];
+        let tail =
+            vec![pt(-22.0, 0.0), pt(-29.0, 9.0 * side), pt(-33.0, 9.0 * side), pt(-29.0, 0.0)];
+        for poly in [wing, tail] {
+            painter.add(egui::Shape::convex_polygon(poly, ink, egui::Stroke::NONE));
+        }
+    }
+}
+
+/// The ground station a channel belongs to, as a globe endpoint: the live
+/// table first (it carries positions received over the air), the builtin
+/// roster after. `None` where no station carrying the channel has a position.
+fn hfdl_gs_site(stations: &[HfdlStation], builtin: &[HfdlStation], khz: u32) -> Option<(f64, f64)> {
+    for s in hfdl_stations_on(stations, khz) {
+        if let (Some(lat), Some(lon)) = (s.lat, s.lon) {
+            return Some((lat, lon));
+        }
+    }
+    for s in hfdl_stations_on(builtin, khz) {
+        if let (Some(lat), Some(lon)) = (s.lat, s.lon) {
+            return Some((lat, lon));
+        }
+    }
+    None
+}
+
+/// A waterfall mark's label: the channel, then the first station carrying it
+/// (live table preferred, builtin otherwise) and a count of any more.
+fn hfdl_mark_text(stations: &[HfdlStation], builtin: &[HfdlStation], khz: u32) -> String {
+    let live = hfdl_stations_on(stations, khz);
+    let names: Vec<String> = if live.is_empty() {
+        hfdl_stations_on(builtin, khz).iter().map(|s| s.name.split(',').next().unwrap_or(&s.name).to_string()).collect()
+    } else {
+        live.iter().map(|s| s.name.split(',').next().unwrap_or(&s.name).to_string()).collect()
+    };
+    match names.as_slice() {
+        [] => format!("{khz}"),
+        [one] => format!("{khz} {one}"),
+        [first, rest @ ..] => format!("{khz} {first} +{}", rest.len()),
+    }
+}
+
+/// The decode-type checkboxes over the log, in the order they are drawn.
+pub(in crate::app) const HFDL_KIND_GROUPS: &[&str] =
+    &["Squitter", "Logon", "Performance", "Freq data", "ACARS", "Systable", "Other"];
+
+/// Which [`HFDL_KIND_GROUPS`] entry an xng event kind belongs to.
+fn hfdl_kind_group(kind: &str) -> usize {
+    match kind {
+        "squitter" => 0,
+        k if k.starts_with("logon") || k.starts_with("logoff") => 1,
+        "performance-data" => 2,
+        "frequency-data" => 3,
+        "acars" => 4,
+        k if k.starts_with("systable") => 5,
+        _ => 6,
+    }
 }
 
 /// Whether a decode matches the log's filter text: the kind, the ground station,

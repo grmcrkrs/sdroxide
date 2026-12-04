@@ -7038,3 +7038,5 @@ hfdl-map-tip = Show the aircraft map. Off gives the decode log the whole width; 
 
 solar-hfdl-aircraft = HFDL aircraft from the HFDL panel, and the path to the ground station for the one its card shows
 
+hfdl-audio = Audio
+hfdl-audio-tip = Play the channel as USB audio on the speakers while it decodes. Decoding carries on either way.
