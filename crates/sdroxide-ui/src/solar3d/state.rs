@@ -368,8 +368,21 @@ pub struct DigiTraffic {
 #[derive(Debug, Clone, Default)]
 pub struct HfdlTraffic {
     pub planes: Vec<GlobePlane>,
+    /// The ground stations the decoder knows positions for.
+    pub stations: Vec<GlobeStation>,
     /// Where to point the camera for the freshest fix this frame, if any.
     pub center: Option<(f64, f64)>,
+}
+
+/// One HFDL ground station on the globe.
+#[derive(Debug, Clone)]
+pub struct GlobeStation {
+    pub lat: f64,
+    pub lon: f64,
+    /// The station's town, as the HFDL panel names it.
+    pub label: String,
+    /// 1.0 for a station heard just now, dimmer the longer ago that was.
+    pub fade: f32,
 }
 
 /// One HFDL aircraft on the globe.

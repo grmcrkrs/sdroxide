@@ -51,7 +51,7 @@ use crate::view::Solar3dView;
 pub use app::SolarApp;
 #[cfg(not(target_arch = "wasm32"))]
 use state::SolarUi;
-pub use state::{DigiTraffic, GlobePlane, HfdlTraffic, QsoInfo};
+pub use state::{DigiTraffic, GlobePlane, GlobeStation, HfdlTraffic, QsoInfo};
 
 /// Stable id of the child viewport, distinct per radio: a split view can
 /// have two radios' solar windows up at once, and one id would be one window

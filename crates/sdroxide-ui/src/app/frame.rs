@@ -272,7 +272,7 @@ impl eframe::App for SdroxideApp {
         // Whether the band selector can dock beside the waterfall, from the
         // same column: the top bar's chip reads it before the column is drawn.
         self.band_dock_room = super::top_bar::band_dock_room(tier, ui.max_rect().width());
-        // MERGE-TODO(task7): self.track_sw_broadcast();
+        self.track_sw_broadcast();
         // …and the two questions the tier does not answer, published the same
         // way and for the same reason — the operator's override lives in
         // settings the context cannot see. `Small screen` asked for on a tall

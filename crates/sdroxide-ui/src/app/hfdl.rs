@@ -836,7 +836,46 @@ impl SdroxideApp {
         } else {
             None
         };
-        crate::solar3d::HfdlTraffic { planes, center }
+        // The ground stations themselves, so the globe shows where the
+        // network sits — the live table's positions first, the builtin
+        // roster filling any gaps, dimmer the longer since one was heard.
+        let mut stations_out: Vec<crate::solar3d::GlobeStation> = Vec::new();
+        let mut seen_ids: Vec<u8> = Vec::new();
+        for st in stations {
+            if let (Some(lat), Some(lon)) = (st.lat, st.lon) {
+                seen_ids.push(st.gs_id);
+                let fade = if st.heard_at > 0 {
+                    (1.0 - (now - st.heard_at) as f32 / crate::hfdl_map::PLOT_STALE_S as f32)
+                        .clamp(0.35, 1.0)
+                } else {
+                    0.4
+                };
+                stations_out.push(crate::solar3d::GlobeStation {
+                    lat,
+                    lon,
+                    label: st.name.split(',').next().unwrap_or(&st.name).trim().to_string(),
+                    fade,
+                });
+            }
+        }
+        for st in &builtin {
+            if seen_ids.contains(&st.gs_id) {
+                continue;
+            }
+            if let (Some(lat), Some(lon)) = (st.lat, st.lon) {
+                stations_out.push(crate::solar3d::GlobeStation {
+                    lat,
+                    lon,
+                    label: st.name.split(',').next().unwrap_or(&st.name).trim().to_string(),
+                    fade: 0.3,
+                });
+            }
+        }
+        crate::solar3d::HfdlTraffic {
+            planes,
+            stations: stations_out,
+            center,
+        }
     }
 
     /// The HFDL channels as waterfall marks inside `[lo, hi]` (Hz): the plan
@@ -1692,7 +1731,7 @@ fn hfdl_aircraft_row(
             if let Some(photo) = photo {
                 ui.add(
                     egui::Image::new(&photo.texture)
-                        .fit_to_exact_size(egui::vec2(48.0, 32.0))
+                        .fit_to_exact_size(egui::vec2(96.0, 64.0))
                         .corner_radius(2.0),
                 )
                 .on_hover_text(format!("© {} — planespotters.net", photo.photographer));

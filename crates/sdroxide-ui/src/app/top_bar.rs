@@ -2499,6 +2499,7 @@ impl SdroxideApp {
         let (state, caps) = (&self.state, &self.caps);
         let stated = self.radio_cfg.as_ref().is_some_and(|c| !c.freq_ranges_rx.is_empty());
         let (conditions, daylight) = (self.band_conditions.as_ref(), self.daylight);
+        let sw_last = &self.sw_bc_last;
         let station_tx = self.marks_tx_modes();
         let recent = &self.workplaces;
         let here = (Band::containing(state.active_freq_hz()), mode);
@@ -2523,6 +2524,7 @@ impl SdroxideApp {
                 stated,
                 conditions,
                 daylight,
+                sw_last,
                 station_tx,
                 &mut probes,
                 cmds,
@@ -2563,12 +2565,42 @@ impl SdroxideApp {
             stated,
             self.band_conditions.as_ref(),
             self.daylight,
+            &self.sw_bc_last,
             self.marks_tx_modes(),
             &mut probes,
             cmds,
         );
         if let Some(p) = probes.picked {
             self.open_probe(p);
+        }
+    }
+
+    /// Remember where the dial sits in the SW broadcast band it is tuned
+    /// inside, so that band's preset returns there. Only in general coverage:
+    /// a frequency the station files under an amateur band is not a broadcast
+    /// bookmark, even where the two overlap.
+    pub(in crate::app) fn track_sw_broadcast(&mut self) {
+        if self.state.band != Band::Gen {
+            return;
+        }
+        let dial = self.state.active_freq_hz();
+        let region = sdroxide_types::region();
+        let Some(b) = sdroxide_types::broadcast::SW_BROADCAST_BANDS
+            .iter()
+            .find(|b| b.available_in(region) && b.contains(dial))
+        else {
+            return;
+        };
+        match self.sw_bc_last.iter_mut().find(|(label, _)| label == b.label) {
+            Some((_, hz)) if *hz == dial => {}
+            Some((_, hz)) => {
+                *hz = dial;
+                self.sw_bc_dirty = true;
+            }
+            None => {
+                self.sw_bc_last.push((b.label.to_string(), dial));
+                self.sw_bc_dirty = true;
+            }
         }
     }
 
@@ -9185,6 +9217,9 @@ fn band_mode_menu(
     // solar window has been opened once, and colours nothing.
     conditions: Option<&sdroxide_solar::BandConditions>,
     daylight: bool,
+    // Where the dial last sat inside each SW broadcast band, so a band's chip
+    // returns the listener to their spot rather than the bare preset.
+    sw_bc_last: &[(String, f64)],
     // Whether this station can transmit at all. Without it the mode chips
     // carry no TX/RX edge and the legend is left out: on a receiver nothing
     // transmits, and a menu of grey edges would only be noise.
@@ -9272,6 +9307,47 @@ fn band_mode_menu(
             band_chip(ui, block[i], size)
         });
     }
+    ui.add_space(6.0);
+
+    // SW BROADCAST: the general-coverage band chips, each returning to where
+    // the listener last left it. Broadcast listening is half of what a
+    // general-coverage receiver is for, and these are its bands.
+    crate::chrome::menu_caption(ui, "SW Broadcast");
+    ui.horizontal_wrapped(|ui| {
+        let dial = state.active_freq_hz();
+        let region = sdroxide_types::region();
+        for b in
+            sdroxide_types::broadcast::SW_BROADCAST_BANDS.iter().filter(|b| b.available_in(region))
+        {
+            let enabled = caps.is_none_or(|c| c.may_rx_span(b.lo_hz, b.hi_hz));
+            // Back to where the listener left this band, as long as that is
+            // still inside it and still general coverage — a region change can
+            // turn a remembered frequency into somebody's amateur band.
+            let last = sw_bc_last
+                .iter()
+                .find(|(label, _)| label == b.label)
+                .map(|&(_, hz)| hz)
+                .filter(|&hz| b.contains(hz) && Band::containing_in(hz, region) == Band::Gen);
+            let target = last.unwrap_or(b.preset_hz);
+            let resp = crate::chrome::chip_enabled(ui, enabled, b.contains(dial), b.label)
+                .on_hover_text(format!(
+                    "{} shortwave broadcast band, {:.0}–{:.0} kHz. Tunes to {:.1} kHz in AM{}.",
+                    b.label,
+                    b.lo_hz / 1e3,
+                    b.hi_hz / 1e3,
+                    target / 1e3,
+                    if last.is_some() { ", where you last listened" } else { "" },
+                ));
+            if resp.clicked() {
+                // AM unless already on a broadcast demodulator: SAM and DRM
+                // are what a listener picks on purpose in these bands.
+                if !matches!(mode, Mode::Am | Mode::Sam | Mode::Drm) {
+                    cmds.push(Command::SetMode { rx: RxId::Main, mode: Mode::Am });
+                }
+                cmds.push(Command::SetVfo { vfo: state.active_vfo, hz: target });
+            }
+        }
+    });
     ui.add_space(6.0);
 
     // MODE: one category at a time behind a row of tabs, rather than sixty
@@ -9597,8 +9673,15 @@ const MODE_TABS: &[(ModeTab, ModeGroups)] = &[
     ),
     // DRM and HD Radio are here rather than with the digital modes: they are
     // broadcasts to listen to, demodulators like WFM beside them, not modes
-    // the digi engine works.
-    (ModeTab::Broadcast, &[(None, &[Mode::Wfm, Mode::Drm, Mode::HdRadio, Mode::Spec])]),
+    // the digi engine works. AM and SAM repeat here from the Voice tab: they
+    // are the shortwave and medium-wave broadcast listener's modes too.
+    (
+        ModeTab::Broadcast,
+        &[(
+            None,
+            &[Mode::Am, Mode::Sam, Mode::Wfm, Mode::Drm, Mode::HdRadio, Mode::Spec],
+        )],
+    ),
     (
         ModeTab::Keyboard,
         &[(
@@ -11697,6 +11780,7 @@ mod tests {
                     false,
                     None,
                     true,
+                    &[],
                     true,
                     &mut ProbeRow::default(),
                     cmds,
@@ -11923,8 +12007,12 @@ mod tests {
             .collect();
         for m in Mode::ALL {
             let n = tabbed.iter().filter(|t| **t == m).count();
-            assert_eq!(n, 1, "{} is in {n} tabs", m.label());
+            // AM and SAM are deliberately in two: Voice for working them,
+            // Broadcast for listening to them.
+            let want = if matches!(m, Mode::Am | Mode::Sam) { 2 } else { 1 };
+            assert_eq!(n, want, "{} is in {n} tabs", m.label());
         }
+        assert!(tabbed.len() >= Mode::ALL.len(), "a tab holds a mode Mode::ALL does not");
         assert_eq!(tabbed.len(), Mode::ALL.len(), "a tab holds a mode Mode::ALL does not");
         for t in ModeTab::ALL {
             assert!(!t.groups().is_empty(), "{t:?} has no chips");

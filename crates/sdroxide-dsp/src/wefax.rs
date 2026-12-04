@@ -270,6 +270,24 @@ pub struct WefaxRx {
     rephase_lines: u32,
     rephase_skew: f64,
 
+    // Line folding, the weak-signal half of phasing. Every phasing line is the
+    // same signal on the same clock, so averaging them sample by sample washes
+    // out noise and leaves the pulse standing: a transmission too weak for one
+    /// line's correlation still locks once a few lines are folded together.
+    fold: Vec<f32>,
+    fold_n: u32,
+
+    // Auto-slant. The phasing pulse is a fixed feature on the station's clock,
+    // so its drift across the phasing lines is exactly the error between that
+    // clock and this one's, in samples per line — the same quantity
+    // `slant_ppm` corrects by hand. Measured here and applied on top of the
+    /// manual trim, so a straight chart needs no knob at all.
+    auto_slant_ppm: f64,
+    /// (which phasing line, where its pulse sat) for the drift fit.
+    skew_track: Vec<(u32, f64)>,
+    /// Phasing lines seen, counting the ones the pulse was not found on.
+    phase_line_no: u32,
+
     start_det: ToneDetect,
     stop_det: ToneDetect,
     /// Consecutive matching windows, for start and stop respectively.
@@ -358,6 +376,11 @@ impl WefaxRx {
             phase_samples: 0,
             rephase_lines: 0,
             rephase_skew: 0.0,
+            fold: Vec::new(),
+            fold_n: 0,
+            auto_slant_ppm: 0.0,
+            skew_track: Vec::new(),
+            phase_line_no: 0,
             start_det: ToneDetect::default(),
             stop_det: ToneDetect::default(),
             start_run: 0,
@@ -459,7 +482,46 @@ impl WefaxRx {
 
     /// Samples in one scan line, including the slant trim.
     fn samples_per_line(&self) -> f64 {
-        self.rate * self.lpm.line_secs() * (1.0 + self.slant_ppm * 1e-6)
+        self.rate * self.lpm.line_secs() * (1.0 + (self.slant_ppm + self.auto_slant_ppm) * 1e-6)
+    }
+
+    /// Fit the phasing pulse's drift across the lines tracked so far into the
+    /// auto-slant correction, where there is enough track to fit. The pulse is
+    /// a fixed feature on the station's clock: if the true line is longer than
+    /// the nominal one, each cut puts it earlier by the difference, so the
+    /// slope of its position against the line number, negated, is how long the
+    /// line really is in excess — the clock error itself.
+    fn fit_auto_slant(&mut self) {
+        if self.skew_track.len() < 4 {
+            return;
+        }
+        let n_samp = self.samples_per_line();
+        // Unwrap: the position is modulo a line, so a drift crossing the
+        // boundary reads as a jump of nearly a whole line otherwise.
+        let mut pts: Vec<(f64, f64)> = Vec::with_capacity(self.skew_track.len());
+        let mut prev = self.skew_track[0].1;
+        for &(line_no, skew) in &self.skew_track {
+            let mut sk = skew;
+            while sk - prev > n_samp / 2.0 {
+                sk -= n_samp;
+            }
+            while prev - sk > n_samp / 2.0 {
+                sk += n_samp;
+            }
+            pts.push((line_no as f64, sk));
+            prev = sk;
+        }
+        let n = pts.len() as f64;
+        let sx: f64 = pts.iter().map(|p| p.0).sum();
+        let sy: f64 = pts.iter().map(|p| p.1).sum();
+        let sxx: f64 = pts.iter().map(|p| p.0 * p.0).sum();
+        let sxy: f64 = pts.iter().map(|p| p.0 * p.1).sum();
+        let denom = n * sxx - sx * sx;
+        if denom.abs() < 1e-9 {
+            return;
+        }
+        let slope = (n * sxy - sx * sy) / denom;
+        self.auto_slant_ppm = -slope / n_samp * 1e6;
     }
 
     fn begin(&mut self, ioc: Ioc, auto: bool, out: &mut Vec<WefaxEvent>) {
@@ -471,6 +533,11 @@ impl WefaxRx {
         self.phase_lines = 0;
         self.phase_skew = 0.0;
         self.phase_samples = 0;
+        self.fold.clear();
+        self.fold_n = 0;
+        self.auto_slant_ppm = 0.0;
+        self.skew_track.clear();
+        self.phase_line_no = 0;
         self.rephase_lines = 0;
         self.start_det.reset();
         self.start_run = 0;
@@ -660,13 +727,51 @@ impl WefaxRx {
         match self.phase {
             Phase::Phasing => {
                 self.phase_samples += line.len() as u64;
-                if let Some(skew) = phasing_skew(&line) {
+                // Fold every line into the running average first: the pulse is
+                // periodic on the line clock and the noise is not, so the
+                // average's correlation locks onto signals a single line —
+                // or five — never would. Three folded lines are evidence
+                // enough, because the folding is itself the averaging the
+                // per-line path needs five for.
+                if self.fold.len() == line.len() {
+                    for (f, &v) in self.fold.iter_mut().zip(line.iter()) {
+                        *f += v;
+                    }
+                } else {
+                    self.fold = line.clone();
+                    self.fold_n = 0;
+                }
+                self.fold_n += 1;
+                self.phase_line_no += 1;
+                let per_line = phasing_skew(&line);
+                if let Some(skew) = per_line {
+                    self.skew_track.push((self.phase_line_no, f64::from(skew)));
+                    // Bounded: the whole phasing signal is all the track there
+                    // ever is, and the fit only reads it once.
+                    if self.skew_track.len() > 64 {
+                        self.skew_track.remove(0);
+                    }
+                }
+                let mut folded_lock = None;
+                if self.fold_n >= 3 {
+                    let scale = 1.0 / self.fold_n as f32;
+                    let avg: Vec<f32> = self.fold.iter().map(|v| v * scale).collect();
+                    folded_lock = phasing_skew(&avg);
+                }
+                if let Some(skew) = folded_lock {
+                    let mean = f64::from(skew).round();
+                    self.fit_auto_slant();
+                    self.line_start += mean;
+                    self.phase = Phase::Image;
+                    out.push(WefaxEvent::Phased { skew: mean.max(0.0) as u32 });
+                } else if let Some(skew) = per_line {
                     self.phase_skew += skew as f64;
                     self.phase_lines += 1;
                     if self.phase_lines >= PHASE_LINES {
                         // The pulse sits at the *end* of a phasing line, so the
                         // picture starts just after it.
                         let mean = (self.phase_skew / self.phase_lines as f64).round();
+                        self.fit_auto_slant();
                         self.line_start += mean;
                         self.phase = Phase::Image;
                         out.push(WefaxEvent::Phased { skew: mean.max(0.0) as u32 });

@@ -2134,6 +2134,27 @@ fn hfdl_aircraft(s: &mut Scene, st: &SolarUi, b: &Bodies, cam: &Camera, anim_t: 
             );
         }
     }
+    // The ground stations: fixed infrastructure, drawn in cyan a touch
+    // bigger than an aircraft so the network's shape reads at a glance.
+    for stn in &st.hfdl.stations {
+        s.sprites.push(SpriteInst {
+            center: to_world(ephem::geodetic_to_body(stn.lat, stn.lon), MARK_LIFT).arr(),
+            size_px: (7.0_f32).min(earth_px * 0.9),
+            color: lin(ink::CYAN, stn.fade * fade),
+            params: [SPRITE_DOT, 0.0, 0.0, 0.0],
+        });
+        if names {
+            station_label(
+                s,
+                b,
+                cam,
+                (stn.lat, stn.lon),
+                &stn.label,
+                lin_color(ink::CYAN, stn.fade * fade),
+                Label::station_rank(stn.fade),
+            );
+        }
+    }
 }
 
 fn digi_traffic(s: &mut Scene, st: &SolarUi, b: &Bodies, cam: &Camera, now: f64, anim_t: f32) {
