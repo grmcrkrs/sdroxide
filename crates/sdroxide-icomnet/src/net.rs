@@ -790,6 +790,7 @@ impl SessionThread {
                                     // alive and the loss audible rather than
                                     // stalling the whole thread.
                                     if self.audio_out.push(s).is_err() {
+                                        self.trace.audio_ring_dropped();
                                         break;
                                     }
                                 }

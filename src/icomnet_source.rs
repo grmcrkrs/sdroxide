@@ -180,6 +180,9 @@ pub struct IcomNetSource {
     /// [`Self::drain`]. Starts false so the first audio is a primed block.
     audio_primed: bool,
     audio_starved_since: Option<Instant>,
+    /// Times playback had to re-prime because the ring ran dry for a sustained
+    /// stretch — the audible chop events themselves.
+    starve_events: u64,
     wire_log_at: Option<Instant>,
     tx: Option<rtrb::Producer<f32>>,
     /// The audio the radio buffers before it modulates, ms (the session's
@@ -362,6 +365,7 @@ impl IcomNetSource {
             audio,
             audio_primed: false,
             audio_starved_since: None,
+            starve_events: 0,
             wire_log_at: None,
             tx,
             tx_latency_ms: cfg.tx_latency_ms,
@@ -788,14 +792,23 @@ impl IcomNetSource {
         if self.last_poll.elapsed() >= POLL_PERIOD {
             self.last_poll = Instant::now();
             let wire = self.dev.measured_rx_rate();
-            if wire > 0 && !(46_000..=50_000).contains(&wire) {
-                // At 200 ms polls a degraded stream would otherwise write five
-                // lines a second for as long as the radio stays sick.
-                let due = self.wire_log_at.map_or(true, |t| t.elapsed() > Duration::from_secs(5));
-                if due {
-                    tracing::info!(wire, "Icom LAN audio wire rate outside the healthy band");
-                    self.wire_log_at = Some(Instant::now());
-                }
+            // The full audio-health picture every five seconds while anything
+            // is off: what the wire delivers, what the ring had to drop, and
+            // how often playback starved — the three numbers that split a
+            // radio-side stall from a consumer-side one.
+            let counters = self.dev.trace().counters();
+            let unhealthy = wire > 0 && !(46_000..=50_000).contains(&wire);
+            let busy = counters.audio_ring_dropped > 0 || self.starve_events > 0;
+            if (unhealthy || busy)
+                && self.wire_log_at.map_or(true, |t| t.elapsed() > Duration::from_secs(5))
+            {
+                tracing::info!(
+                    wire,
+                    ring_dropped = counters.audio_ring_dropped,
+                    starve_events = self.starve_events,
+                    "Icom LAN audio health"
+                );
+                self.wire_log_at = Some(Instant::now());
             }
             self.send(civ::read_freq_frame(self.civ_addr));
             self.send(civ::read_mode_frame(self.civ_addr));
@@ -1129,6 +1142,7 @@ impl IcomNetSource {
                     if since.elapsed() > Duration::from_millis(400) {
                         self.audio_primed = false;
                         self.audio_starved_since = None;
+                        self.starve_events += 1;
                     }
                 } else {
                     self.audio_starved_since = None;

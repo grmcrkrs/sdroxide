@@ -29,6 +29,9 @@ pub struct Counters {
     pub audio_duplicates: u64,
     /// Audio-stream datagrams that carried data but did not parse as audio.
     pub audio_unparsed: u64,
+    /// Decoded audio samples thrown away because the ring to the consumer was
+    /// full — the consumer being behind, not the radio failing to send.
+    pub audio_ring_dropped: u64,
     pub civ_frames: u64,
     pub scope_sweeps: u64,
     pub sent: u64,
@@ -112,6 +115,10 @@ impl Trace {
 
     pub fn audio_unparsed(&self) {
         self.lock().counters.audio_unparsed += 1;
+    }
+
+    pub fn audio_ring_dropped(&self) {
+        self.lock().counters.audio_ring_dropped += 1;
     }
 
     pub fn sent(&self) {
