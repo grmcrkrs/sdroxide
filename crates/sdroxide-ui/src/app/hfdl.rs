@@ -602,8 +602,9 @@ impl SdroxideApp {
     /// arrow at the start of a row filters the decode log to that aircraft.
     fn hfdl_aircraft_pane(&mut self, ui: &mut egui::Ui, now: i64) {
         let home = self.hfdl_home();
-        let fleet: &[HfdlAircraft] =
-            self.hfdl_status.as_ref().map(|s| s.aircraft.as_slice()).unwrap_or(&[]);
+        let fleet_owned: Vec<HfdlAircraft> =
+            self.hfdl_status.as_ref().map(|s| s.aircraft.clone()).unwrap_or_default();
+        let fleet: &[HfdlAircraft] = &fleet_owned;
         let (col, asc) = (self.view.hfdl_aircraft_sort, self.view.hfdl_aircraft_asc);
         let room = ui.available_height().max(48.0);
         let mut act = AircraftAction::None;
@@ -679,11 +680,13 @@ impl SdroxideApp {
                             act = AircraftAction::Sort(c);
                         }
                         ui.end_row();
+                        let ctx = ui.ctx().clone();
                         for a in hfdl_aircraft_sorted(fleet, col, asc, home) {
                             let plotted =
                                 a.map_key.as_deref().is_some_and(|k| self.hfdl_map.has(k));
                             let selected = plotted && self.hfdl_map.selected == a.map_key;
-                            let next = hfdl_aircraft_row(ui, a, now, home, plotted, selected, geom);
+                            let photo = self.hfdl_photos.get(&ctx, a.icao.as_deref(), a.registration.as_deref());
+                            let next = hfdl_aircraft_row(ui, a, now, home, plotted, selected, geom, photo);
                             if !matches!(next, AircraftAction::None) {
                                 act = next;
                             }
@@ -1641,6 +1644,7 @@ fn hfdl_aircraft_row(
     plotted: bool,
     selected: bool,
     geom: TableGeom,
+    photo: Option<&crate::aircraft_photo::Photo>,
 ) -> AircraftAction {
     let mut action = AircraftAction::None;
     let dim = crate::theme::gray(130);
@@ -1683,11 +1687,23 @@ fn hfdl_aircraft_row(
     if a.logged_off {
         text = text.strikethrough();
     }
-    let r = ui.add(egui::Label::new(text).sense(if plotted {
-        egui::Sense::click()
-    } else {
-        egui::Sense::hover()
-    }));
+    let r = ui
+        .horizontal(|ui| {
+            if let Some(photo) = photo {
+                ui.add(
+                    egui::Image::new(&photo.texture)
+                        .fit_to_exact_size(egui::vec2(48.0, 32.0))
+                        .corner_radius(2.0),
+                )
+                .on_hover_text(format!("© {} — planespotters.net", photo.photographer));
+            }
+            ui.add(egui::Label::new(text).sense(if plotted {
+                egui::Sense::click()
+            } else {
+                egui::Sense::hover()
+            }))
+        })
+        .inner;
     // The hand only where a click does something: an aircraft with no plot has
     // nothing to blink.
     let r = if plotted { r.on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
