@@ -258,6 +258,11 @@ pub enum Mode {
     /// decoded/encoded by `sdroxide-atchat`. Appended for the same reason as
     /// [`Mode::Hell`].
     AtChat,
+    /// HD Radio (NRSC-5): the digital broadcast riding an FM or AM station's
+    /// channel, decoded by the system libnrsc5. A broadcast mode like
+    /// [`Mode::Drm`], and receive only. Appended for the same reason as
+    /// [`Mode::Hell`].
+    HdRadio,
     /// ACARS — the VHF aircraft datalink around 130 MHz (issue #436): an AM
     /// carrier in the airband carrying 2400-baud MSK, character-oriented, with
     /// odd parity and a 16-bit block check. Receive only: it is an airline
@@ -439,9 +444,23 @@ const PHONE_LSB_BANDS: [(f64, f64); 3] =
     [(1_800_000.0, 2_000_000.0), (3_500_000.0, 4_000_000.0), (7_000_000.0, 7_300_000.0)];
 
 impl Mode {
+    /// The modes a hardware mode key steps through: voice, CW and the two
+    /// digital modes most stations live on. See [`crate::Action::ModeNextEveryday`].
+    pub const EVERYDAY: [Mode; 9] = [
+        Mode::Lsb,
+        Mode::Usb,
+        Mode::Cw,
+        Mode::Am,
+        Mode::Nfm,
+        Mode::Digu,
+        Mode::Digl,
+        Mode::Ft8,
+        Mode::Ft4,
+    ];
+
     /// Every mode, in the order they cycle and appear in the picker — which is
     /// deliberately *not* the enum's declaration order (see [`Mode::Hell`]).
-    pub const ALL: [Mode; 56] = [
+    pub const ALL: [Mode; 57] = [
         Mode::Lsb,
         Mode::Usb,
         Mode::Cw,
@@ -450,6 +469,7 @@ impl Mode {
         Mode::Nfm,
         Mode::Wfm,
         Mode::Drm,
+        Mode::HdRadio,
         Mode::Adsb,
         Mode::Vdl2,
         Mode::Ais,
@@ -972,6 +992,7 @@ impl Mode {
                 | Mode::Vdl2
                 | Mode::Isb
                 | Mode::Ais
+                | Mode::HdRadio
                 // A decoder for a beacon network's signal, not a beacon
                 // implementation — see `Mode::Pi4`'s own doc comment.
                 | Mode::Pi4
@@ -984,6 +1005,18 @@ impl Mode {
                 | Mode::Fst4
                 | Mode::Q65
         )
+    }
+
+    /// True for the modes that put themselves on the air when keyed — what the
+    /// band/mode menu marks with its red edge bar.
+    ///
+    /// Narrower than `!is_rx_only()`: WFM, SPEC, DRM and HFDL are not refused a
+    /// PTT (a key-up there sends a bare carrier, which has its uses for tuning
+    /// an amplifier), but none of them has a modulator, so nothing of the mode
+    /// itself goes out. CW counts: its keyer transmits it without a modulator.
+    /// Pinned against the real transmit path by a test in `sdroxide-dsp`.
+    pub fn transmits(self) -> bool {
+        !self.is_rx_only() && !matches!(self, Mode::Wfm | Mode::Spec | Mode::Drm | Mode::Hfdl)
     }
 
     /// True for Hellschreiber. Forks the digi panel to the scrolling raster UI:
@@ -1058,6 +1091,7 @@ impl Mode {
             Mode::Wspr => "WSPR",
             Mode::Pi4 => "PI4",
             Mode::Drm => "DRM",
+            Mode::HdRadio => "HD RADIO",
             Mode::Adsb => "ADS-B",
             Mode::Vdl2 => "VDL2",
             Mode::Isb => "ISB",
@@ -1151,6 +1185,12 @@ impl Mode {
             squelch_db: Some(crate::SQUELCH_OPEN_DB),
             noise_reduction: Some(NrLevel::Off),
             auto_notch: Some(false),
+            // MRC on, at its least: MRC+NR without the pattern memory. The
+            // SAM row's one switch is MRC+NR (HDZ 2026-11-29, "ohne historie
+            // auf die kleinste einheit").
+            sam_sideband: Some(crate::SamSideband::MrcNr),
+            sam_mrc_tau_s: Some(crate::SAM_MRC_DEFAULT_TAU_S),
+            sam_mem_boost: Some(crate::SAM_MEM_DEFAULT_BOOST),
             wfm_stereo: Some(true),
             fm_decrackle: Some(true),
             fm_deemph: Some(true),
@@ -1183,6 +1223,7 @@ impl Mode {
             // it is and the decoder reads that — only what the
             // panadapter shades and what the S-meter measures.
             Mode::Drm => (-5000.0, 5000.0),
+            Mode::HdRadio => (-200_000.0, 200_000.0),
             Mode::Nfm => (-8000.0, 8000.0),
             Mode::Wfm => (-96_000.0, 96_000.0),
             // Not a receive filter — nothing narrows this stream, and the
@@ -1464,6 +1505,7 @@ impl Mode {
             | Mode::Vdl2
             | Mode::Ais
             | Mode::Hfdl => C::Fm,
+            | Mode::HdRadio => C::Fm,
             // Everything a rig would be put into DATA (or DIGI) for, on either
             // sideband — including RIFP and VHF packet, which the rig carries
             // as FM data rather than SSB but still through its data input.
@@ -1572,7 +1614,7 @@ impl Mode {
     /// away to a dead band in the waterfall and the spectrum. The same argument
     /// covers the receive-only image lanes: their content is tone, not voice.
     pub fn auto_notch_applies(self) -> bool {
-        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm) {
+        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio) {
             return false;
         }
         if self.is_image() || self.is_wefax() || self.is_hell() || self.is_rf_paint() {
@@ -1600,6 +1642,7 @@ impl Mode {
             // same reason: the number does not narrow anything, it only says
             // what is being read.
             Mode::Ais => 60_000.0,
+            Mode::HdRadio => 250_000.0,
             _ => 24_000.0,
         }
     }
@@ -1761,6 +1804,7 @@ impl Mode {
             | Mode::Time
             | Mode::PacketHf
             | Mode::Rade
+            | Mode::HdRadio
             | Mode::Msk144
             | Mode::Jt65
             | Mode::Jt9
@@ -1836,6 +1880,11 @@ pub enum NrEngine {
     Nr2,
     /// The hand-written MCRA + log-MMSE spectral NR this program started with.
     Spectral,
+    /// Voice: Inworld Voice Isolator v1, realtime model (Apache-2.0,
+    /// https://github.com/inworld-ai/voice-isolator ,
+    /// https://huggingface.co/inworld/voice-isolator ), re-implemented in Rust
+    /// on Burn in `sdroxide-voili`. Needs a GPU; the weights are fetched once.
+    Voice,
     /// NR2 with a broadcast profile: gentler over-estimate, higher floor and a
     /// slow mask release, for AM music and speech on shortwave broadcasts.
     Broadcast,
@@ -1843,9 +1892,10 @@ pub enum NrEngine {
 
 impl NrEngine {
     /// Engine-row order in the NR picker: neural first, classical last.
-    pub const ALL: [NrEngine; 6] = [
+    pub const ALL: [NrEngine; 7] = [
         NrEngine::Rnn,
         NrEngine::DeepFilter,
+        NrEngine::Voice,
         NrEngine::SpecBleach,
         NrEngine::Nr2,
         NrEngine::Broadcast,
@@ -1862,6 +1912,7 @@ impl NrEngine {
             NrEngine::SpecBleach => "SPEC",
             NrEngine::Nr2 => "NR2",
             NrEngine::Spectral => "NR",
+            NrEngine::Voice => "VOICE",
             NrEngine::Broadcast => "BCST",
         }
     }
@@ -1874,6 +1925,11 @@ impl NrEngine {
             NrEngine::SpecBleach => "Spectral bleach — adaptive spectral, masked",
             NrEngine::Nr2 => "NR2 — WDSP's Ephraim-Malah, as PowerSDR and Thetis run it",
             NrEngine::Spectral => "Spectral NR — MCRA + log-MMSE",
+            NrEngine::Voice => {
+                "Voice — Inworld Voice Isolator v1, realtime model; keeps the voice, drops the rest; needs a GPU; \
+                 model: github.com/inworld-ai/voice-isolator, huggingface.co/inworld/voice-isolator \
+                 (Apache-2.0)"
+            }
             NrEngine::Broadcast => {
                 "Broadcast — NR2 tuned for AM music and speech, gentle with a slow release"
             }
@@ -1900,6 +1956,9 @@ impl NrEngine {
             (Nr2, Low) => NrLevel::Nr2Low,
             (Nr2, Med) => NrLevel::Nr2Med,
             (Nr2, High) => NrLevel::Nr2High,
+            (Voice, Low) => NrLevel::VoiceLow,
+            (Voice, Med) => NrLevel::VoiceMed,
+            (Voice, High) => NrLevel::VoiceHigh,
             (Broadcast, Low) => NrLevel::BcLow,
             (Broadcast, Med) => NrLevel::BcMed,
             (Broadcast, High) => NrLevel::BcHigh,
@@ -1972,6 +2031,11 @@ pub enum NrLevel {
     Nr2Low,
     Nr2Med,
     Nr2High,
+    // Voice (Inworld Voice Isolator, `sdroxide-voili`) — appended in v231,
+    // discriminants 16..18.
+    VoiceLow,
+    VoiceMed,
+    VoiceHigh,
     // Broadcast profile (`Nr2` with the music release) — appended in v186,
     // discriminants 16..18.
     BcLow,
@@ -1981,7 +2045,7 @@ pub enum NrLevel {
 
 impl NrLevel {
     /// Every setting, in the order the picker lists them.
-    pub const ALL: [NrLevel; 19] = [
+    pub const ALL: [NrLevel; 22] = [
         NrLevel::Off,
         NrLevel::RnnLow,
         NrLevel::RnnMed,
@@ -1989,6 +2053,9 @@ impl NrLevel {
         NrLevel::DfLow,
         NrLevel::DfMed,
         NrLevel::DfHigh,
+        NrLevel::VoiceLow,
+        NrLevel::VoiceMed,
+        NrLevel::VoiceHigh,
         NrLevel::SpecLow,
         NrLevel::SpecMed,
         NrLevel::SpecHigh,
@@ -2024,6 +2091,9 @@ impl NrLevel {
             NrLevel::DfLow => "DFNR Low",
             NrLevel::DfMed => "DFNR Med",
             NrLevel::DfHigh => "DFNR High",
+            NrLevel::VoiceLow => "VOICE Low",
+            NrLevel::VoiceMed => "VOICE Med",
+            NrLevel::VoiceHigh => "VOICE High",
             NrLevel::BcLow => "BCST Low",
             NrLevel::BcMed => "BCST Med",
             NrLevel::BcHigh => "BCST High",
@@ -2043,6 +2113,7 @@ impl NrLevel {
             NrLevel::SpecLow | NrLevel::SpecMed | NrLevel::SpecHigh => NrEngine::SpecBleach,
             NrLevel::DfLow | NrLevel::DfMed | NrLevel::DfHigh => NrEngine::DeepFilter,
             NrLevel::Nr2Low | NrLevel::Nr2Med | NrLevel::Nr2High => NrEngine::Nr2,
+            NrLevel::VoiceLow | NrLevel::VoiceMed | NrLevel::VoiceHigh => NrEngine::Voice,
             NrLevel::BcLow | NrLevel::BcMed | NrLevel::BcHigh => NrEngine::Broadcast,
         })
     }
@@ -2056,26 +2127,32 @@ impl NrLevel {
             | NrLevel::SpecLow
             | NrLevel::DfLow
             | NrLevel::Nr2Low
+            | NrLevel::VoiceLow => NrStrength::Low,
             | NrLevel::BcLow => NrStrength::Low,
             NrLevel::Medium
             | NrLevel::RnnMed
             | NrLevel::SpecMed
             | NrLevel::DfMed
             | NrLevel::Nr2Med
+            | NrLevel::VoiceMed => NrStrength::Med,
             | NrLevel::BcMed => NrStrength::Med,
             NrLevel::High
             | NrLevel::RnnHigh
             | NrLevel::SpecHigh
             | NrLevel::DfHigh
             | NrLevel::Nr2High
+            | NrLevel::VoiceHigh => NrStrength::High,
             | NrLevel::BcHigh => NrStrength::High,
         })
     }
 
-    /// The same strength on a different engine. From `Off`, starts at Med — the
-    /// level worth trying first on every one of them.
+    /// The same strength on a different engine. From `Off`, starts at Low —
+    /// the least an engine does; the UI passes a remembered level instead
+    /// when it has one.
+    // Why: HDZ 2026-11-29: "ohne historie auf die kleinste einheit
+    //      zurückfallen" (was Med).
     pub fn with_engine(self, e: NrEngine) -> NrLevel {
-        e.at(self.strength().unwrap_or(NrStrength::Med))
+        e.at(self.strength().unwrap_or(NrStrength::Low))
     }
 
     /// The same engine at a different strength. From `Off`, picks RNNoise: the
@@ -2172,6 +2249,22 @@ impl NrLevel {
         }
     }
 
+    /// Voice's share of the original in its output, by strength: 20 % at Low,
+    /// 5 % at Med, none at High. The original carries what the voice model
+    /// takes for noise and all above the 6 kHz band it is run over; at High
+    /// there is only the voice.
+    // Why: HDZ 2026-11-29: "das quick modell mit 6 khz breite und 95 %
+    //      mischung", then "nur eine stufe höher gehen: voll = 100, mid = 95 %,
+    //      low = 80 %".
+    pub fn voice_original(self) -> f32 {
+        match self {
+            NrLevel::VoiceLow => 0.20,
+            NrLevel::VoiceMed => 0.05,
+            NrLevel::VoiceHigh => 0.0,
+            _ => 1.0,
+        }
+    }
+
     /// DeepFilterNet's attenuation limit, in dB — the most it may take out of
     /// any band. A limit rather than a wet/dry blend because it is the knob the
     /// network itself exposes: a capped mask still tracks the speech, where a
@@ -2200,6 +2293,14 @@ impl NrLevel {
             NrLevel::DfLow => 1.0,
             NrLevel::DfMed => 1.05,
             NrLevel::DfHigh => 1.15,
+            // Trained, like DeepFilterNet, to keep the voice where it was. Low
+            // sounded quiet beside Med and High by ear, so it gets 5 dB.
+            // Why: HDZ 2026-11-29: "im lowest level noch als kleinen fix bei
+            //      80 % einen restpegel um 5 db höher, nur da, in den höchsten
+            //      stufen ist es laut genug".
+            NrLevel::VoiceLow => 1.778,
+            NrLevel::VoiceMed => 1.05,
+            NrLevel::VoiceHigh => 1.1,
             NrLevel::Nr2Low => 1.2,
             NrLevel::Nr2Med => 1.5,
             NrLevel::Nr2High => 1.9,
@@ -2413,6 +2514,7 @@ mod tests {
             (Mode::Isb, 36),
             (Mode::Ais, 37),
             (Mode::AtChat, 38),
+            (Mode::HdRadio, 39),
             (Mode::Acars, 39),
             (Mode::Hfdl, 40),
             (Mode::Pi4, 41),
@@ -2597,6 +2699,9 @@ mod tests {
         assert_eq!(NrLevel::Nr2Low as u8, 13);
         assert_eq!(NrLevel::Nr2Med as u8, 14);
         assert_eq!(NrLevel::Nr2High as u8, 15);
+        assert_eq!(NrLevel::VoiceLow as u8, 16);
+        assert_eq!(NrLevel::VoiceMed as u8, 17);
+        assert_eq!(NrLevel::VoiceHigh as u8, 18);
     }
 
     #[test]
@@ -2653,7 +2758,7 @@ mod tests {
     #[test]
     fn nr_from_off_picks_sensible_defaults() {
         assert_eq!(NrLevel::Off.with_strength(NrStrength::High), NrLevel::RnnHigh);
-        assert_eq!(NrLevel::Off.with_engine(NrEngine::DeepFilter), NrLevel::DfMed);
+        assert_eq!(NrLevel::Off.with_engine(NrEngine::DeepFilter), NrLevel::DfLow);
         assert_eq!(NrLevel::SpecHigh.with_engine(NrEngine::Rnn), NrLevel::RnnHigh);
     }
 

@@ -29,6 +29,7 @@ ui-theme-dracula = Dracula
 ui-theme-catppuccin-mocha = Catppuccin mocha
 ui-theme-catppuccin-latte = Catppuccin latte
 ui-theme-modern-minimalist = Modern minimalistisch
+ui-theme-simplesdr = SimpleSDR
 
 chrome-style-angled = Hoekig
 chrome-style-rectangular = Rechthoekig
@@ -85,6 +86,9 @@ settings-ui-tuning-snap = Eerste druk springt naar de stap
 settings-ui-smoothing = Uitvloeiing van de waterval
 settings-ui-smoothing-interpolate = Interpoleren
     .hint = Mengt elke schermpixel met de bins en rijen eromheen, zodat een signaal er doorlopend uitziet waar het beeld breder is dan de transformatie. Zet het uit voor een rechthoekige waterval — één blok per bin, één per rij — wat nodig is om de vorm van een signaal van het beeld af te lezen: een geïnterpoleerd signaal is niet te onderscheiden van een werkelijk breder signaal. Een grotere FFT (de FFT-chip) is de andere helft daarvan.
+settings-ui-waterfall-time-labels = Watervaltijden
+settings-ui-waterfall-time-labels-show = UTC-labels langs de linkerkant
+    .hint = Zet de UTC-tijd naast de tijdlijnen van de waterval. Uit houdt de vage lijnen, die de ronde tijden blijven markeren, en laat de labels weg.
 settings-ui-clock = Klok
 settings-ui-clock-show = UTC + lokaal op de panadapter
     .hint = Een klok rechtsboven op de panadapter, in UTC en in je eigen tijd.
@@ -324,7 +328,7 @@ settings-added-radio-s-s-meter =
 settings-t-0-db = 0 dB
 settings-antenna-somewhere-else-no-locator = De antenne staat ergens anders en er is geen locator ingesteld, dus wat deze radio hoort, wordt niet gemeld aan PSK Reporter, WSPRnet of FreeDV Reporter. Typ hierboven de locator van de ontvanger om vanaf daar te melden.
 settings-ranges-are-mhz-low-high = Bereiken staan in MHz, laag-hoog, gescheiden door komma's: 144-146, 430-440 — dat is 144000000-146000000 Hz en 430000000-440000000 Hz. Het zijn dialfrequenties: een converteroffset verschuift ze niet. De converteroffset hierboven is het veld in hertz. Laat een bereik leeg om te gebruiken wat het apparaat over zichzelf meldt; een apparaat dat niets meldt, wordt op zijn woord geloofd.
-settings-careful-rtl-sdr-blog-v4 = Pas op met een RTL-SDR: de Blog V4 zet zelf onder 28,8 MHz al op, dus een negatieve offset die de hardware daarheen brengt, verschuift twee keer.
+settings-careful-rtl-sdr-blog-v4 = Pas op met een RTL-SDR: de Blog V4/V4L zet zelf onder 28,8 MHz al op, dus een negatieve offset die de hardware daarheen brengt, verschuift twee keer.
 settings-transmit-audio = Zendaudio
 settings-use = in gebruik
 settings-every-stage-off = elke trap uit
@@ -563,12 +567,17 @@ settings-controls-panadapter-mouse = Muis op het panadapter
 settings-controls-wheel = Wiel
 settings-controls-wheel-shift = Wiel + Shift
 settings-controls-tune-step = Afstemstap
+settings-controls-points-per-step = Vloeiend scrollen per stap
+settings-controls-points-per-step-hover = Hoeveel vloeiend scrollen één stap is, in punten: een trackpad, een vrijlopend duimwiel, een wiel dat een klik in stukjes meldt. Kleiner is sneller. Een wiel dat hele klikken meldt, doet één stap per klik, wat hier ook staat.
 settings-controls-zoom-rate = Zoomsnelheid
 settings-controls-click-tune-rounding = Afronding bij afstemmen met klikken
+settings-controls-click-tune-rounding-cw = Afronding bij afstemmen met klikken (CW)
 settings-controls-invert-wheel-direction = Richting van het wiel omkeren
 settings-controls-left-drag-tunes-well-pans = Links slepen stemt af én verschuift
 settings-controls-off-makes-left-drag-pan = Uit maakt links slepen een verschuiving van het beeld, net als rechts slepen.
 settings-controls-scroll-digit-frequency-readout-tune = Scroll een cijfer op de frequentieaflezing om het af te stemmen
+settings-controls-side-wheel-fine = Zijwiel stemt af in tienden van de stap
+settings-controls-side-wheel-fine-hover = Zijwaarts scrollen boven de panadapter — een duimwiel, een kantelwiel, twee vingers dwars over een trackpad — stemt telkens een tiende van de afstemstap af, wat het wiel zelf ook doet.
 settings-controls-both-wheel-actions-are-tune = Beide wielacties zijn Afstemmen — er is dan geen manier meer om te zoomen.
 settings-controls-restore-mouse-defaults = Standaardwaarden van de muis herstellen
 settings-controls-mouse-buttons = Muisknoppen
@@ -735,6 +744,13 @@ settings-picup-sstv-dir = SSTV-map
 settings-picup-weather-fax = Weerfax
 settings-picup-wefax-dir = WEFAX-map
 settings-picup-empty-login-directory = Leeg is de loginmap.
+settings-folders-heading = Mappen voor ontvangen beelden
+settings-folders-explain = Waar dit station bewaart wat het ontvangt. Het pad staat op de computer waar de radio aan hangt; een extern scherm kan het intypen maar er niet doorheen bladeren. Reeds opgeslagen beelden blijven zichtbaar.
+settings-folders-sstv = SSTV-map
+settings-folders-wefax = WEFAX-map
+settings-folders-not-absolute = ⚠ Geen absoluut pad — genegeerd, de standaardmap wordt gebruikt.
+settings-folders-empty-default = Leeg gebruikt de standaardmap. Kan een map niet worden aangemaakt (een losgekoppelde schijf), dan geldt de standaardmap tot het wel kan.
+settings-folders-apply = TOEPASSEN
 settings-picup-file-names = Bestandsnamen
 settings-picup-format = Indeling
 settings-picup-add-extension = extensie toevoegen
@@ -818,8 +834,6 @@ settings-relay-line = Lijn
 settings-relay-transmitting = Zenden is
 settings-relay-high-line = een hoge lijn
 settings-relay-most-opto-isolated-interfaces-pull = De meeste opto-geïsoleerde interfaces trekken de lijn omlaag wanneer de radio zendt, dus dit staat meestal uit
-settings-relay-belongs-radio = Hoort bij radio
-settings-relay-which-radio-tab-sensed-transceiver = Op welk radiotabblad de waargenomen transceiver zit. Op een station met één radio is dit 1 en hangt er niets van af.
 settings-relay-needs-serial-port-handshake-lines = Vereist een seriële poort — de handshake-lijnen zitten daarop.
 settings-relay-wiring-only-fail-safe-survives = Alleen de bedrading is een veiligheid die dit programma overleeft.
 settings-relay-choose-tx-closes-so-de = Kies “Zenden sluit” zodat het *niet-bekrachtigde* contact de toestand is die je wilt wanneer de kaart losgekoppeld is, de computer uit staat of sdroxide niet draait. Zo bedraad dat niet-bekrachtigd betekent: geaard, laat een dode relais de SDR doof — vervelend, maar veilig. Andersom bedraad, geeft een dode relais plus één zending een dode front-end. Met een echte versterker erachter kies je de eerste.
@@ -1036,6 +1050,7 @@ settings-profiles-delete = “{ $name }” verwijderen
 
 settings-relay-not-usable = Nog niet bruikbaar: { $why }
 settings-relay-receiving = ontvangen
+settings-relay-owned-by-this-radio = toegewezen aan deze radio
 settings-relay-rx-tx-words = { $rx } / TX { $tx }
 
 ## Settings window, Servers: messages with values
@@ -1399,7 +1414,7 @@ settings-radio-applies-immediately-no-reconnect-tuner = Werkt meteen — zonder 
 settings-radio-crystal-error-parts-per-million = Kristalfout in delen per miljoen. Draai met RUST_LOG=sdroxide_rtlsdr=debug en het logboek drukt na ongeveer 20 seconden de gemeten klookfout af — dat is het getal om in te voeren. Werkt meteen.
 settings-radio-hf-reception = HF-ontvangst
 settings-radio-tuner-itself-starts-24-mhz =
-    De tuner zelf begint bij 24 MHz. Een RTL-SDR Blog V4 zet daaronder in de hardware zelf op; andere dongles bereiken HF alleen door de ADC rechtstreeks te bemonsteren, via de HF-poort van de V3. Automatisch geeft alles onder 24 MHz aan de ADC en alles erboven aan de tuner.
+    De tuner zelf begint bij 24 MHz. Een RTL-SDR Blog V4/V4L zet daaronder in de hardware zelf op; andere dongles bereiken HF alleen door de ADC rechtstreeks te bemonsteren, via de HF-poort van de V3. Automatisch geeft alles onder 24 MHz aan de ADC en alles erboven aan de tuner.
 
     Directe bemonstering dekt elke HF-band, 17 m en 15 m inbegrepen — ze komen in de tweede Nyquist-zone van de ADC binnen, rechtop. Niets filtert de ingang van de ADC, dus wat er op 28,8 MHz min de dial zit, komt er ook mee: 10,7 MHz onder 17 m, 7,726 MHz onder 15 m.
 
@@ -1866,8 +1881,6 @@ settings-radio-both-tuners-running-api-fixes = Met beide tuners in bedrijf zet d
 settings-radio-rates-below-2-msps-run = Snelheden onder 2 Msps draaien de ADC op 2 Msps en decimeren in de service. Werkt bij Toepassen.
 settings-radio-reduced-adc-resolution = {"  "}(verlaagde ADC-resolutie)
 topbar-sdrplay-if-hint = Eén tuner op lage MF (1,620 MHz) in plaats van nul-MF: geen DC-piek, LO-lek of spiegel in het midden. Standaard aan tot 2 Msps; een bredere snelheid draait op nul-MF, een klik daar gaat naar 2 Msps op lage MF. Omschakelen opent de radio opnieuw.
-topbar-sdrplay-if-low-hint = Lage MF (1,620 MHz): geen DC-piek, LO-lek of spiegel in het midden. Klik: nul-MF, voor meer dan 2 Msps.
-topbar-sdrplay-if-zero-hint = Nul-MF: DC-piek, LO-lek en spiegel in het midden lijken signalen. Verlaag de bandbreedte naar 2 Msps om lage MF zonder deze artefacten te gebruiken: klik.
 topbar-sdrplay-if-dual = Een RSPduo met beide tuners draait al op lage MF
 settings-radio-if-bandwidth = IF-bandbreedte
 settings-radio-low-if = Lage MF
@@ -1882,6 +1895,8 @@ settings-radio-lets-if-gain-reduction-go = Laat de IF-gainreductie onder 20 dB g
 settings-radio-allow-if-gain-reduction-below = IF-gainreductie onder 20 dB toestaan
 settings-radio-front-end-attenuation-steps-0 = Front-endverzwakking in stappen: 0 is maximale gain, elke stap omhoog schakelt meer verzwakking in. Sommige banden hebben minder stappen — de driver begrenst en houdt je keuze vast voor wanneer je weer terugstemt, en de schaal hier eindigt bij wat de band waarop de radio staat aankan. Een hogere keuze op een andere band blijft bewaard en wordt er naast getoond. Werkt meteen.
 settings-radio-t-0-max-gain = 0 = maximale gain
+settings-radio-sdrplay-auto-lna = Automatische LNA
+settings-radio-sdrplay-auto-lna-hover = Laat de ontvanger zelf zijn LNA-stand kiezen. Hij schakelt demping bij zolang de omzetter overstuurd is of de MF-AGC aan zijn grens zit, en haalt die weer weg zodra het kan. De LNA-stand hierboven wordt de hoogste versterking die hij mag gebruiken. Hetzelfde als een klik op het label LNA in het hoofdvenster. Werkt direct.
 settings-radio-reference-error-parts-per-million-2 = Referentiefout in delen per miljoen, toegepast door het apparaat zelf. Werkt meteen.
 settings-radio-radio-s-tuner = De tuner van deze radio
 settings-radio-tuner = Tuner
@@ -1948,6 +1963,10 @@ settings-radio-socket = Zijn aansluiting
 settings-radio-same-first = Hetzelfde als de eerste
 settings-radio-gain-2 = Zijn gain
 settings-radio-set-low-coupled-sample-your = Zet dit LAAG. Het gekoppelde monster van je eigen zender is een sterk signaal, en een terugkoppelketen die in compressie gedreven wordt, meet de curve van de versterker verkeerd — het leert de correctie zijn eigen vervorming. Begin onderaan en gebruik de verzwakker van de koppeler.
+settings-radio-pluto-rx2 = Tweede ontvangstketen (RX2)
+settings-radio-pluto-rx2-intro = Op een 2R2T-bord (Pluto+, PlutoSky R2 met 2R2T-firmware) kan deze radio RX2 voor zichzelf houden: als tweede antenne, of als monster van je eigen zender voor PureSignal. RX2 deelt oscillator en klok met RX1, hoort dus hetzelfde stuk op hetzelfde moment, en draait met vaste versterking en de AGC uit. Zolang het hier gebruikt wordt, is het niet vrij voor een tweede radiotabblad. Een ander gebruik gaat in bij Toepassen.
+settings-radio-pluto-rx2-gain = RX2-versterking
+settings-radio-pluto-ps-needs-full-duplex = PureSignal heeft Volledig duplex aan en de PTT-pinnen uit nodig: de koppelaar is alleen te horen zolang de ontvangst tijdens het zenden doorloopt.
 settings-radio-set-so-both-aerials-show = Zet zo dat beide antennes ongeveer dezelfde ruisvloer tonen. Dit is de afstelling waar het hele ding op rust: combineren weegt de twee takken naar hun ruis, en een tweede keten die in compressie gedreven wordt, geeft het filter een vervormde kopie van de storing — die je niet van een niet-vervormde kan aftrekken.
 settings-radio-table-steps-2 = Tabelstappen
 settings-radio-how-finely-correction-follows-amplifier = Hoe fijn de correctie de curve van de versterker volgt. Meer stappen volgen een scherpere knik, maar elk moet geleerd worden uit de samples die erin vielen — en de top van een histogram van spraakamplitude is dun. Tweeëndertig is genoeg voor de gladde curve die een HF-versterker werkelijk heeft. De waarde wijzigen start de correctie opnieuw.
@@ -2018,14 +2037,16 @@ topbar-radio = RADIO
 topbar-tune-voice-keyer-drive-mic = Afstemmen, de spraakkeyer, en de niveaus van aansturing en microfoon
 topbar-transmit = ZENDEN
 topbar-tune = {" "}TUNE{" "}
+topbar-two-tone = {" "}2T{" "}
+topbar-two-tone-hover = Twee-toontest: zendt 700 Hz en 1900 Hz samen uit op het afstemniveau, tot opnieuw geklikt wordt. De omhullende gaat van niets tot vol, dus de splatter van een versterker is duidelijk te zien op een tweede ontvanger, en PureSignal leert er het snelst van — een vaste draaggolf leert het maar één punt. Gebruik een kunstantenne.
 topbar-panadapter-two-layers-their-speeds = Het panadapter — de twee lagen, hun snelheden en detail, peak hold — plus contrast van de waterval, FFT-grootte en de skimmers
 topbar-display = WEERGAVE
 topbar-logbook-spots-awards-memories-scanner = Logboek, spots, prijzen, geheugens, de scanner, instellingen en de handleiding
 topbar-system = SYSTEEM
 topbar-linked = Gekoppeld
 topbar-not-linked = Niet gekoppeld
-topbar-bar-trace = staaf / spoor
-topbar-needle-bar-trace = naald / staaf / spoor
+topbar-bar-trace = staaf / LED's / spoor
+topbar-needle-bar-trace = naald / staaf / LED's / spoor
 topbar-swap-vfos = VFO's wisselen
 topbar-copy-b = A naar B kopiëren
 topbar-clip = Klembord: links vullen / rechts legen
@@ -2067,6 +2088,9 @@ topbar-counted-steps-not-decibels-what =
 
     Geteld in stappen, niet in decibel: wat één stap waard is, is de eigen zaak van de ontvanger, en op een SDRplay hangt het ook van de band af. Rechts is nog steeds meer gain.
 topbar-gain = Gain
+topbar-sdrplay-auto-lna-hint =
+    Klik op LNA voor automatisch: de ontvanger kiest zelf de LNA-stand
+    Verlicht = aan; de regelaar bepaalt dan de hoogste versterking die hij mag gebruiken
 topbar-plutosdr-s-own-agc-setting =
     {""}
 
@@ -2162,10 +2186,6 @@ topbar-radio-s-own-power-switch =
     Om AAN iets te laten bereiken, moet het besturingseinde van de radio wakker blijven terwijl hij uit staat: Network Control over het LAN, of een CI-V-poort die nog op het lichtnet zit bij een toestel dat aan de voorkant uitgezet is.
 topbar-switch-radio = De radio inschakelen
 topbar-switch-radio-off-audio-meters = De radio uitschakelen. De audio en de meters stoppen ermee.
-topbar-what-second-aerial-click-swap =
-    Waar de tweede antenne voor is — klik om te wisselen.
-
-    ANNULEREN trekt die van de eerste af, met de gain, fase en vertraging die een lokale ruisbron op beide gelijk laten lopen: de DSP-vorm van een ruisonderdrukkende phaser. COMBINEREN telt de twee op in de fase die versterkt, gewogen naar hoe goed elk hoort — diversiteitsontvangst, die vervagingen opvult.
 topbar-hold = VASTHOUDEN
 topbar-stop-filter-moving-reach-moment = Laat het filter stoppen met bewegen. Grijp hiernaar het moment dat een nul verschijnt: een filter dat blijft aanpassen, richt zich opnieuw op wat het luidst wordt, en op een rustige band is dat het station waarnaar je luistert.
 topbar-restart = OPNIEUW
@@ -2263,9 +2283,6 @@ topbar-memory-channels = Geheugenkanalen
 topbar-scanner-stopped-signal = Scanner — gestopt op een signaal
 topbar-scanner-running = Scanner — draait
 topbar-scan-memory-channels-frequency-range = Geheugenkanalen of een frequentiebereik scannen
-topbar-hfdl-ground-network-decode-log = HFDL-grondnetwerk — het decodeerlogboek en de vliegtuigkaart, onder de waterval. Zet de decoder aan met LUISTEREN in het paneel.
-topbar-hfdl-ground-network-decoding-now = HFDL-grondnetwerk — decodeert nu. Open het paneel.
-topbar-hfdl-ground-network-aircraft-shortwave = HFDL-grondnetwerk — de kortegolf-datalink voor vliegtuigen, één luisterkanaal tegelijk
 topbar-grid-tracker-worked-maidenhead-squares = Locatievak-tracker — gewerkte Maidenhead-vakken op een kaart, met wat er gehoord wordt
 topbar-amplifier-set-up-hardrock-under = Versterker — stel een Hardrock in onder Instellingen → Versterker
 topbar-settings-device-gains-antennas-audio = Instellingen — gains van apparaten, antennes, audioapparaten
@@ -2277,7 +2294,20 @@ topbar-recent = RECENT
 topbar-recent-empty =
     Vult na 3 s op een plek
 topbar-mode = MODUS
-topbar-digital = DIGITAAL
+topbar-recent-more = { $n } MEER
+topbar-recent-less = MINDER
+topbar-mode-tab-voice = Spraak
+topbar-mode-tab-broadcast = Omroep
+topbar-mode-tab-keyboard = Toetsenbord
+topbar-mode-tab-weak = Zwakke signalen
+topbar-mode-tab-utility = Diensten
+topbar-mode-legend-tx = zendt
+topbar-mode-legend-rx = alleen ontvangst
+topbar-digi-image = Beeld
+topbar-digi-data = Data
+topbar-digi-aviation = Luchtvaart
+topbar-digi-sea = Zee
+topbar-digi-probes = Sondes
 
 ## Top bar: the System box's window chips.
 
@@ -2291,7 +2321,6 @@ topbar-chip-public-sdr = PUBLIEKE SDR
 topbar-chip-mail = MAIL
 topbar-chip-mem = GEH
 topbar-chip-scan = SCAN
-topbar-chip-hfdl = HFDL
 topbar-chip-grid = GRID
 topbar-chip-amp = VERSTERKER
 topbar-chip-settings = ⚙ INSTELLINGEN
@@ -4074,7 +4103,6 @@ scanner-move-don-t-stop-channel = Doorgaan, en op dit kanaal niet opnieuw stoppe
 adsb-starting-ads-b-decoder = de ADS-B-decoder starten…
 adsb-ads-b = ADS-B
 adsb-t-1090-mhz-mode-s = 1090 MHz Mode S
-adsb-tune-receiver-1090-000-mhz = Stem de ontvanger af op 1090,000 MHz, de wereldwijde ADS-B-downlink. Er is maar één kanaal.
 adsb-setup = INSTELLING
 adsb-timeouts-trail-length-how-far = Time-outs, lengte van het spoor en hoe ver de snelheidsvectoren reiken
 adsb-aircraft = VLIEGTUIGEN
@@ -4091,7 +4119,7 @@ adsb-last-frame-accepted-aircraft = Het laatste frame dat van dit vliegtuig is a
 adsb-ads-b-setup = ADS-B-instelling
 adsb-drop-map-after = Van de kaart halen na
 adsb-without-position-report = zonder positiemelding
-adsb-past-aircraft-comes-off-map = Daarna gaat het vliegtuig van de kaart en wordt de rij grijs. Hij wordt niet vervaagd: een dof vierkantje op een verouderde positie is nog steeds een bewering over waar een vliegtuig is, in dezelfde inkt als de ware.
+adsb-past-aircraft-comes-off-map = Daarna gaat het vliegtuig van de kaart en wordt de rij grijs. Hij wordt niet vervaagd: een dof symbool op een verouderde positie is nog steeds een bewering over waar een vliegtuig is, in dezelfde inkt als de ware.
 adsb-drop-list-after = Van de lijst halen na
 adsb-nothing-heard-all = waarvan helemaal niets gehoord is
 adsb-trail-length = Lengte van het spoor
@@ -4506,6 +4534,8 @@ hfdl-listen = LUISTEREN
 hfdl-switches-engine-s-hfdl-downconverter = Zet de HFDL-downconverter en -decoder van de engine aan of uit. Decoderen kost een baan van 24 kHz en een werkthread, of het venster open is of niet.
 hfdl-channel-assigned-frequency-listen-anything = Het kanaal (de toegewezen frequentie) waarop geluisterd wordt. Alles in de band werkt — HFDL-stations zenden op 2,8 tot 22 MHz — tegen een vaste baan van 24 kHz gecentreerd hier.
 hfdl-save-hfdl-decode-log-file = Het HFDL-decodeerlogboek naar een bestand opslaan
+hfdl-riverhead-northern-atlantic-north-america = Riverhead (noordelijke Atlantische Oceaan / Noord-Amerika) — de standaard, en het kanaal waarop de decoder gevalideerd is.
+hfdl-hfdl-assigned-frequency = Een toegewezen HFDL-frequentie.
 hfdl-one-your-saved-channels-click = Een van je opgeslagen kanalen — klik om af te stemmen, rechtsklik om te verwijderen.
 hfdl-hfdl-selected-but-decoding-off = HFDL is gekozen maar decoderen staat uit — druk hierboven op LUISTEREN
 hfdl-decodes = DECODERINGEN
@@ -4518,6 +4548,7 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
+rade-freedv-v1-digital-voice = FreeDV V1 digitale stem
 rade-tx = ● TX
 rade-mute-analog = ANALOOG DEMPEN
 rade-mute-demodulated-audio-so-only = Het gedemoduleerde geluid dempen, zodat alleen gedecodeerde spraak te horen is. Het ruwe signaal wordt anders doorgelaten zodra de modem niets heeft om af te spelen — dat gesis is hoe je een zending vindt voordat die synchroniseert, dus laat dit uit tijdens het afstemmen.
@@ -4640,6 +4671,7 @@ awards-dxcc-entities = DXCC-entiteiten
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Audio in de doorlaatband van de decoder.
+acars-blocks-framed-blocks-whose-check = Blokken die in een frame zijn gezet, en blokken waarvan de controlereeks mislukte.
 acars-starting-acars-receiver = de ACARS-ontvanger starten…
 acars-channel = KANAAL
 acars-tune-dial-here = Stem de dial hier af.
@@ -4732,6 +4764,8 @@ speech-browser-client-cannot-speak-yet = de browserclient kan nog niet spreken
 ## freqdisplay (src/widgets/freq_display.rs)
 
 freqdisplay-double-click-type-frequency = Dubbelklik om een frequentie te typen
+freqdisplay-right-click-sets-step = Rechtsklik om in stappen van dit cijfer af te stemmen
+freqdisplay-shift-right-click-zeros = Shift + rechtsklik of middelklik om dit cijfer en alles rechts ervan op nul te zetten
 freqdisplay-tap-type-frequency = Tik om een frequentie te typen
 
 ## solarstate (src/solar3d/state.rs)
@@ -4936,8 +4970,6 @@ hfdl-save-current-channel-khz-one = Het huidige kanaal ({ $cur_khz } kHz) opslaa
 hfdl-aircraft = { $aircraft } vliegtuigen
 hfdl-bursts = { $bursts } bursts
 hfdl-decodes-2 = { $decodes } decoderingen
-hfdl-crc = CRC { $ok } goed · { $bad } fout
-hfdl-crc-tip = CRC mislukt: { $hdr } framekoppen (hele burst verloren; inclusief ruis die voor een burst werd aangezien) en { $msg } berichten in goede bursts.
 hfdl-fixed = { $fec } hersteld
 
 ## ism: messages with values (src/app/ism.rs)
@@ -4998,11 +5030,11 @@ net-channel-import-channel-s-read = Kanaalimport: { $n } kanaal/kanalen gelezen{
 
 ## acars: messages with values (src/app/panels/acars.rs)
 
+acars-frames-bad = { $frames } frames · { $bad } fout
 acars-mode = modus { $mode }
 
 ## adsb: messages with values (src/app/panels/adsb.rs)
 
-adsb-aircraft-3 = { $aircraft } vliegtuigen
 adsb-frames = { $frames } frames
 adsb-preambles = { $preambles } preambules
 adsb-bad-crc = { $bad_crc } foute CRC
@@ -5650,9 +5682,6 @@ nr-level-nr2-high = NR2 hoog
 nr-level-df-low = DFNR laag
 nr-level-df-med = DFNR midden
 nr-level-df-high = DFNR hoog
-nr-level-bc-low = BCST Low
-nr-level-bc-med = BCST Med
-nr-level-bc-high = BCST High
 nr-strength-low = Laag
 nr-strength-med = Gem
 nr-strength-high = Hoog
@@ -6033,9 +6062,121 @@ textmodem-psk-coded-hint =
            *[other] draaggolven
         }, { $code }, { $bw } Hz breed
 
-topbar-sk-filter-after-nr-hint = SK achter RNN/DFNR — en dus achter de AGC: wat het filter wegneemt blijft weg (zie de boost ernaast); uit: vóór de AGC, die het niveau herstelt
-topbar-sk-filter-boost-hint = Versterking na het SK-filter, 0–18 dB (5 dB), zacht begrensd onder volle schaal: achter NR herstelt niets het niveau dat het filter wegneemt
-topbar-sk-filter-boost-before-nr = Vóór NR herstelt de AGC het niveau; de boost werkt alleen achter NR
-hfdl-map = KAART
-hfdl-map-tip = Toon de vliegtuigkaart. Uit geeft het decodeerlogboek de hele breedte; de HFDL-laag van de 3D-globe toont de vliegtuigen ook.
-solar-hfdl-aircraft = HFDL-vliegtuigen uit het HFDL-paneel en het pad naar het grondstation voor het toestel op de kaart
+
+## hfdl: ground stations (src/app/hfdl.rs)
+
+hfdl-stations = STATIONS
+hfdl-no-station-heard-yet = Nog geen grondstation gehoord. De squitter van een station herhaalt zich elke ~32 s op de kanalen die het gebruikt; de lijst vult zich ook uit de systeemtabel van het netwerk zodra die is ontvangen.
+hfdl-station-heard = { $age } geleden gehoord op { $mhz } MHz
+hfdl-station-squitters = { $n } squitters
+hfdl-station-not-heard = nog niet gehoord
+hfdl-station-channel-hint = Stem af op { $mhz } MHz. Groen: het station werkt nu op dit kanaal.
+hfdl-station-channels-unknown = Kanalen onbekend totdat het netwerk zijn systeemtabel uitzendt.
+hfdl-chip-stations = Gebruikt door { $stations }
+hfdl-chip-working = { $station } werkt op dit kanaal — { $age } geleden gehoord
+
+## hfdl: ACARS messages (src/app/hfdl.rs)
+
+hfdl-messages = BERICHTEN
+hfdl-no-acars-yet = Nog geen ACARS-bericht. Luchtvaartberichten reizen in de datalink tussen de squitters, veel minder vaak dan op VHF; de gehoorde worden hier bewaard nadat het decodeerlogboek ze heeft laten verdwijnen.
+hfdl-save-hfdl-acars-messages-csv = De ACARS-berichten opslaan in een CSV-bestand
+hfdl-acars-downlink = Vliegtuig naar grond
+hfdl-acars-uplink = Grond naar vliegtuig
+hfdl-acars-crc-bad = CRC
+hfdl-acars-crc-bad-hint = De eigen controlereeks van het bericht klopte niet, dus een deel van de tekst kan fout zijn. Het datalinkframe waarin het zat, heeft zijn eigen controle wel doorstaan.
+hfdl-acars-more = meer…
+hfdl-acars-more-hint = Een deel van een langer bericht — er volgen nog blokken.
+
+## hfdl: aircraft list (src/app/hfdl.rs)
+
+hfdl-aircraft-list = VLIEGTUIGEN
+hfdl-no-aircraft-heard-yet = Nog geen vliegtuig gehoord. Een vliegtuig verschijnt hier vanaf zijn eerste downlink — een logon, een positierapport, een ACARS-bericht —, of het ooit een positie voor de kaart stuurt of niet.
+hfdl-aircraft-position = op { $lat }, { $lon } · { $age } geleden
+hfdl-aircraft-from-you = { $km } km, { $bearing }° van jou
+hfdl-aircraft-logged-off = afgemeld
+hfdl-aircraft-no-position-hint = Nog geen positie gemeld, dus er is op de kaart nog niets om te laten knipperen
+hfdl-aircraft-filter-hint = Toon alleen de decoderingen van dit vliegtuig: zet het filter en opent DECODERINGEN
+hfdl-col-reg = REG
+hfdl-col-flight = VLUCHT
+hfdl-col-heard = GEHOORD
+hfdl-col-station = STATION
+hfdl-col-mhz = MHz
+hfdl-col-snr = dB
+hfdl-col-msgs = BERK.
+hfdl-col-dist = KM
+hfdl-col-last = LAATSTE BER.
+hfdl-aircraft-sort-hint = Sorteer op deze kolom; klik nogmaals om om te keren
+hfdl-aircraft-blink-hint = Laat dit vliegtuig op de kaart knipperen
+
+## hfdl: several channels at once (src/app/hfdl.rs)
+
+hfdl-chip-multi-hint = Klik om alleen dit kanaal te beluisteren; Ctrl-klik (⌘-klik op een Mac) om het naast de andere te decoderen.
+hfdl-left-out-hint = Gevraagd maar niet gedecodeerd: te ver van de andere kanalen om hun baan te delen (hooguit 200 kHz), of buiten het venster van de ontvanger.
+hfdl-nearby = + NABIJ
+hfdl-nearby-hint = Decodeer ook elk kanaal dat dichtbij genoeg ligt om één baan te delen met het huidige — binnen 200 kHz van elkaar en binnen het venster van de ontvanger, hooguit acht.
+hfdl-nearby-none-hint = Geen ander kanaal kan de baan delen: geen ligt dichtbij genoeg, alle acht plaatsen zijn bezet, of het venster van de ontvanger is te smal.
+hfdl-single-hint = Terug naar het ene kanaal waarop de draaiknop staat
+hfdl-lane-label = KANALEN
+
+## hfdl: auto-follow (src/app/hfdl.rs)
+
+hfdl-auto = AUTO
+hfdl-auto-hint = Zoek zelf een open band: blijf erop zolang er grondstations op gehoord worden, en wanneer er al ongeveer anderhalve minuut geen meer is gehoord, ga naar de volgende band — de hogere overdag en de lagere 's nachts, op basis van je gridvakje, en een band waarop een station zelf zegt te werken eerst — waarbij je al die kanalen van die band tegelijk neemt. Handmatig een kanaal kiezen zet dit uit.
+hfdl-follow-starting = AUTO · wacht op de decoder…
+hfdl-follow-parked = AUTO · { $mhz } MHz is open — { $station } gehoord { $age } geleden
+hfdl-follow-listening = AUTO · luistert op { $mhz } MHz; de volgende band over { $secs } s als er niets wordt gehoord
+
+## hfdlmap: ground stations (src/hfdl_map.rs)
+
+hfdlmap-gs-heard = { $age } geleden gehoord
+hfdlmap-gs-not-heard = recent niet gehoord — bekend uit de systeemtabel
+
+## hfdl: channels by band (src/app/hfdl.rs)
+
+hfdl-band-label = MHz
+hfdl-band-hint = Toon de kanalen van { $mhz } MHz. Groen: een station werkt nu op een ervan; onderstreept: een ervan wordt gedecodeerd.
+
+## hfdl: calculated course and speed (src/app/hfdl.rs)
+
+hfdl-col-calc-trk = BEREK. KOERS
+hfdl-col-calc-kt = BEREK. KT
+hfdl-col-calc-hint = Berekend uit de laatste twee positierapporten van het vliegtuig — koers over de grond en gemiddelde grondsnelheid daartussen. Niet door het vliegtuig gemeld: HFDL-positierapporten bevatten geen van beide.
+
+## hfdl: feeds (src/app/hfdl.rs)
+
+hfdl-feeds = FEEDS
+hfdl-feeds-hint = Stuur wat gedecodeerd wordt ergens anders heen dan naar dit paneel — naar Airframes, of naar je eigen programma's. Alles staat uit tot je het aanzet.
+hfdl-station-id = Station-ID
+hfdl-station-id-hint = Wordt op elk verzonden frame gezet. Airframes schrijft je feed toe aan dit ID en vraagt om de vorm XX-YYYY-HFDL: je initialen, een luchthavencode of locator, en de modus. Letters, cijfers, - en _, tot 32.
+hfdl-station-id-bad = Alleen letters, cijfers, - en _, tot 32 tekens.
+hfdl-feed-airframes = Feed naar Airframes (feed.airframes.io)
+hfdl-feed-airframes-hint = Stuur elk gedecodeerd frame — squitters, posities, ACARS-berichten — met je station-ID naar de HFDL-ingang van Airframes (TCP, poort 5556), in dumphfdl's JSON, het formaat dat die leest. Je feed verschijnt dan op airframes.io onder dat ID. Er wordt niets verzonden zolang dit uit staat.
+hfdl-feed-needs-id = Niet verzonden: geef eerst een station-ID op.
+hfdl-feed-sent = { $n } frames verzonden
+hfdl-feed-json = Stuur dezelfde JSON naar (UDP host:port, door komma's gescheiden)
+hfdl-feed-json-hint = Eigen programma's die dumphfdl's JSON lezen — acarshub (waarvan de HFDL-ingang meestal UDP-poort 5556 is), een logger, een script. Eén datagram per frame naar elk, zoals dumphfdl's decoded:json-UDP-uitvoer ze verstuurt. Geen station-ID nodig. Wordt toegepast zodra je het veld verlaat.
+hfdl-feed-json-bad = Geen host:port: { $targets }
+hfdl-feed-sbs = BaseStation-poort (SBS)
+hfdl-feed-sbs-hint = Serveer vliegtuigposities als BaseStation-regels op deze TCP-poort, voor Virtual Radar Server, PlanePlotter en dergelijke — dezelfde regels als dumphfdl's basestation-uitvoer schrijft. 0 is uit. 30003 is de gebruikelijke BaseStation-poort; kies een andere als een ADS-B-decoder op deze computer die poort al gebruikt. Wordt toegepast zodra je het veld verlaat.
+hfdl-feed-sbs-lan = Andere computers laten verbinden
+hfdl-feed-sbs-lan-hint = Uit: alleen programma's op deze computer kunnen verbinden. Aan: elke computer die deze via het netwerk kan bereiken, kan verbinden.
+hfdl-feed-sbs-status = { $clients ->
+        [one] { $clients } client verbonden
+       *[other] { $clients } clients verbonden
+    } · { $n } posities verzonden
+
+backend-perseus = Microtelecom Perseus (USB)
+
+settings-radio-no-perseus-found-press = Geen Perseus-ontvanger gevonden — zoek opnieuw
+
+settings-radio-settled-at-open = vast bij openen: de ontvanger herprogrammeert zijn FPGA voor deze snelheid, dus wijzigen heropent de radio
+
+settings-radio-preselector = Voorfilter
+
+settings-radio-preselector-hover = Het voorfilter van de ontvanger. Alleen bruikbaar boven 1,5 MHz; daaronder schakelt de radio het uit, waar het in circuit het signaal zou wegnemen in plaats van de band.
+
+settings-radio-perseus-below-1-5-mhz = Alleen ontvangst. Onder 1,5 MHz wordt het voorfilter automatisch uitgeschakeld: daar neemt het in circuit het signaal weg in plaats van de omroepband.
+
+settings-radio-dither-hover = Hardware-dithering in de ADC: een beetje ruis erbij zodat de laagste bits lineair blijven. Uit voor een stille band, aan voor een schonere meting.
+
+settings-radio-preamp-hover = De voorversterker van de ADC — de tweede versterkertrap van de ontvanger, ongeveer 10 dB. Uit tenzij een stille band hem nodig heeft: hij tilt de ruisvloer mee met het signaal.

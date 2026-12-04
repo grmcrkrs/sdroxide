@@ -53,7 +53,8 @@ One binary, three ways to run it:
   HydraSDR RFOne (native support, experimental!),
   ELAD FDM-DUO / FDM-S1 / FDM-S2 (native support, experimental!),
   LimeSDR family + LimeRFE front end (via LimeSuite, experimental!),
-  RigExpert Fobos SDR (native, via libfobos)
+  RigExpert Fobos SDR (native, via libfobos), Microtelecom Perseus (via
+  libperseus-sdr)
 - **Panadapter** — GPU (wgpu) waterfall + spectrum line, wheel-zoom around the
   cursor, drag-to-pan, per-digit frequency readout, selectable colormaps,
   peak-hold, and **auto-contrast** ("FIT", on by default) that keeps the display
@@ -560,7 +561,7 @@ starting sdroxide before the rig is fine:
   pure-Rust driver. **No SoapySDR and no libusb needed**, so it works in every
   build including the standard `.msi` and `.dmg`. Covers the R820T, R820T2 and
   R828D tuners, which is effectively every dongle still sold. HF works through
-  an RTL-SDR Blog V4's built-in upconverter, or on other sticks by direct
+  an RTL-SDR Blog V4's or V4L's built-in upconverter, or on other sticks by direct
   sampling the ADC's Q branch (the V3's HF port). Bias tee and ppm correction
   are on the Radio tab; see "RTL-SDR permissions" under Building.
   
@@ -945,6 +946,15 @@ starting sdroxide before the rig is fine:
   steers around both, at the cost of a practical ceiling around 10 MHz for the
   widest HF views.
 
+- **Microtelecom Perseus (USB)** — a Perseus HF receiver, driven through
+  Microtelecom's own **libperseus-sdr** (LGPL-2.1-or-later), which is found at
+  runtime rather than linked, like libfobos above. Receive only. Sample rate
+  and receiver are settled at open; the attenuator, the preselector (switched
+  out automatically below 1.5 MHz), ADC dithering and the preamp move while it
+  plays. Install `packaging/linux/60-sdroxide-perseus.rules` on Linux. Ported
+  from the Brown fork, where it was verified against a real receiver. See the
+  [manual](docs/USER_MANUAL.md#6222-microtelecom-perseus-usb).
+
 - **PlutoSDR (network)** — an ADALM-Pluto, driven directly over the **IIOD**
   protocol its on-board daemon serves. **No SoapySDR and no libiio**, so it
   works in every build including the standard `.msi` and `.dmg`. Wideband IQ
@@ -1104,6 +1114,25 @@ Space, and a held PTT is released on key-up, on window focus loss, on a text
 field taking the keyboard, when the controller is unplugged, and after a
 configurable timeout.
 
+The **ELAD / WoodBoxRadio TMate 2** USB controller is supported directly, with
+no ELAD software or DLL: enable it under **Controls → ELAD TMate 2** and it is
+found by itself when plugged in. The main dial tunes, E1 and E2 drive volume and
+filter width, and the dial pushes and F1–F6 are bindable to any action. Windows
+and Linux; on Linux install `packaging/linux/60-sdroxide-tmate2.rules` so it can
+be opened without root. The LCD shows the frequency, mode and S-meter (output
+power while transmitting) and the A/B, RX/TX, NB, NR, AN, RIT and XIT legends.
+With a Hardrock amplifier connected the power is the amplifier's output;
+without one it is the radio's own, and a radio that reports no power leaves the
+bargraph empty while transmitting. The small display can show REFL or SWR
+instead, and there are bindable actions for the dial step and a tuning lock (with
+the LOCK LED). See the user manual, §6.4.4.
+
+Switching VFOs from the TM2 (the main-dial push, by default) tunes to whatever
+the other VFO last held, exactly as the on-screen A/B button does. After a
+transverter session that may be a VHF/UHF frequency the radio cannot receive
+on its own, and it is then pulled back into range with a warning. Press A→B
+once to give VFO B the current frequency.
+
 Bindings are stored with the *user interface*, not the engine, so a knob plugged
 into your laptop works against a remote radio over `--connect` too.
 
@@ -1262,7 +1291,8 @@ module(s) for your radio (e.g. `soapysdr`, `soapysdr-module-hackrf`,
 `soapysdr-module-lms7` on Arch/Debian-style distros). Everything else — including
 the RTL-SDR backend — needs no SDR system library at all, so
 `cargo build --release --no-default-features` gives a working binary with no
-SoapySDR installed.
+SoapySDR installed. (A Microtelecom Perseus needs Microtelecom's own
+`libperseus-sdr` at run time, never to build.)
 
 #### "Compatibility with CMake < 3.5 has been removed" on CMake 4
 
@@ -1637,6 +1667,12 @@ loosens permissions on any such device on the machine. sdroxide's own device lis
 additionally filters on the product string (`USBRelay…`), so it does not offer
 you somebody's keyboard as an antenna relay — but udev cannot make that
 distinction.
+
+Discovery also includes Noyito USB HID relay modules (`5131:2007`) alongside
+the standard `16c0:05df` boards. Noyito discovery does not require a `USBRelay`
+product string; switching and read-back still need to be verified on the module.
+Linux permissions must apply to `/dev/hidraw*`, not just `/dev/bus/usb/*`.
+After replugging or rebooting, reselect the relay if its saved HID path changed.
 
 **Serial relay boards** (LCUS, KMtronic, Numato) and **RTS/DTR lines** need
 nothing from this file: they are serial ports, so add yourself to `dialout` as

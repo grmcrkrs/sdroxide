@@ -30,6 +30,18 @@ fn scale_h() -> f32 {
 /// Tuning rounds to this step on click-tune, unless the operator has changed
 /// [`WheelSettings::click_tune_step_hz`].
 const CLICK_TUNE_STEP: f64 = 10.0;
+
+/// The dial a plain click sets, for a click on `clicked_hz` with the cursor
+/// `off_hz` from the dial.
+fn click_tuned_dial(mode: Mode, wheel: &WheelSettings, clicked_hz: f64, off_hz: f64) -> f64 {
+    let (step, fallback) = if mode == Mode::Cw {
+        (wheel.cw_click_tune_step_hz, 1.0)
+    } else {
+        (wheel.click_tune_step_hz, CLICK_TUNE_STEP)
+    };
+    let step = if step > 0.0 { step } else { fallback };
+    ((clicked_hz - off_hz) / step).round() * step
+}
 /// Whether this drag is asking to move one filter edge on its own.
 ///
 /// AM, FM and their relatives hold the two edges together, because in those
@@ -506,6 +518,9 @@ pub struct WfTuning {
     /// Whether the waterfall is interpolated between bins and rows — see
     /// [`sdroxide_types::UiSettings::waterfall_smooth`].
     pub smooth: bool,
+    /// Whether the UTC time labels are drawn down the left of the waterfall —
+    /// see [`sdroxide_types::UiSettings::waterfall_time_labels`].
+    pub time_labels: bool,
     /// The SMOOTH chip: rows averaged lightly over their neighbours in
     /// time and frequency before they are drawn — see
     /// [`crate::view::ViewState::waterfall_average`].
@@ -1093,9 +1108,13 @@ fn draw_ism_box(p: &egui::Painter, b: &IsmBox, label: &IsmLabel, hovered: bool) 
     p.galley(pos2(b.rect.left() + ISM_PAD_X, b.rect.top() + ISM_PAD_Y), b.galley.clone(), border);
 }
 
-/// Kind tint, brightened on hover.
+/// How much of a TCI spot's text its hover label shows: one line that fits
+/// a narrow waterfall. The SPOTS list carries the rest.
+const TCI_TIP_CHARS: usize = 60;
+
+/// The spot's colour (its own, or its kind's tint), brightened on hover.
 fn net_spot_color(spot: &Spot, hovered: bool) -> Color32 {
-    let (r, g, b) = crate::theme::spot_color(spot.kind);
+    let (r, g, b) = crate::theme::spot_rgb(spot);
     if hovered { Color32::from_rgb(r, g, b) } else { Color32::from_rgba_unmultiplied(r, g, b, 225) }
 }
 
@@ -1204,13 +1223,33 @@ fn draw_net_box(p: &egui::Painter, b: &NetBox, spot: &Spot, hovered: bool, alpha
 /// moves onto the spot, and a radio that tunes with its dial comes along
 /// exactly as it does for the readout (see the command's docs for why it no
 /// longer stays put).
-fn tune_to_net_spot(spot: &Spot, state: &RadioState, cmds: &mut Vec<Command>) {
+///
+/// Already in the spot's mode, the mode is not sent again: the engine sets a
+/// mode's default filter whenever a mode is set, and that threw away the
+/// operator's own width (#916, as #821 was for skimmer spots). CW lands on the
+/// operator's own pitch when there is one, as a skimmer spot does.
+fn tune_to_net_spot(
+    spot: &Spot,
+    state: &RadioState,
+    cursor_hz: Option<f32>,
+    cmds: &mut Vec<Command>,
+) {
+    let set_mode = |m: Mode, cmds: &mut Vec<Command>| {
+        if state.rx[0].mode != m {
+            cmds.push(Command::SetMode { rx: RxId::Main, mode: m });
+        }
+    };
     match spot.radio_mode() {
         Some(Mode::Cw) => {
-            let (lo, hi) = Mode::Cw.default_filter();
-            let pitch = ((lo + hi) * 0.5) as f64;
+            let pitch = cursor_hz
+                .filter(|_| state.rx[0].mode == Mode::Cw)
+                .map(f64::from)
+                .unwrap_or_else(|| {
+                    let (lo, hi) = Mode::Cw.default_filter();
+                    ((lo + hi) * 0.5) as f64
+                });
             cmds.push(Command::TuneInSpan { vfo: state.active_vfo, hz: spot.freq_hz - pitch });
-            cmds.push(Command::SetMode { rx: RxId::Main, mode: Mode::Cw });
+            set_mode(Mode::Cw, cmds);
         }
         Some(m) if m.holds_standard_tones() => {
             let af = m.standard_tone_offset_hz().unwrap_or_default();
@@ -1218,12 +1257,12 @@ fn tune_to_net_spot(spot: &Spot, state: &RadioState, cmds: &mut Vec<Command>) {
                 vfo: state.active_vfo,
                 hz: spot.freq_hz - f64::from(af),
             });
-            cmds.push(Command::SetMode { rx: RxId::Main, mode: m });
+            set_mode(m, cmds);
             cmds.push(Command::SetDigiAudioFreq(af));
         }
         Some(m) => {
             cmds.push(Command::TuneInSpan { vfo: state.active_vfo, hz: spot.freq_hz });
-            cmds.push(Command::SetMode { rx: RxId::Main, mode: m });
+            set_mode(m, cmds);
         }
         None => cmds.push(Command::TuneInSpan { vfo: state.active_vfo, hz: spot.freq_hz }),
     }
@@ -2100,15 +2139,36 @@ pub fn show_ext(
             // Zooming rides the smoothed points, which is what makes it ramp;
             // tuning counts whole notches instead, so it needs a bank kept
             // across frames. See `wheel_detents`.
-            let detents = if act == WheelAction::Tune {
+            let fine_wheel = wheel.side_wheel_fine && !shift;
+            let (detents, fine) = if act == WheelAction::Tune || fine_wheel {
                 let acc_id = ui.id().with("wheel-acc");
-                let mut acc = ui.data(|d| d.get_temp::<f32>(acc_id)).unwrap_or(0.0);
-                let n = super::wheel_detents(ui, shift, &mut acc);
-                ui.data_mut(|d| d.insert_temp(acc_id, acc));
-                if wheel.invert { -n } else { n }
+                let mut bank =
+                    ui.data(|d| d.get_temp::<super::WheelBank>(acc_id)).unwrap_or_default();
+                let n = super::wheel_steps(ui, shift, &mut bank);
+                ui.data_mut(|d| d.insert_temp(acc_id, bank));
+                let sign = if wheel.invert { -1.0 } else { 1.0 };
+                (
+                    if act == WheelAction::Tune { sign * n.main } else { 0.0 },
+                    if fine_wheel { sign * n.side } else { 0.0 },
+                )
             } else {
-                0.0
+                (0.0, 0.0)
             };
+            // The side wheel is the fine dial: a tenth of the step, on a grid
+            // ten times as fine, whatever the main wheel is doing. Nothing
+            // else on the panadapter reads sideways scrolling, so it costs no
+            // gesture anyone had.
+            let fine_step = wheel.tune_step_hz / 10.0;
+            if fine != 0.0 && fine_step > 0.0 && !view.tune_locked {
+                fling = None;
+                let hz = crate::input::step_on_grid(state.active_freq_hz(), fine as f64, fine_step)
+                    .max(0.0);
+                match state.active_vfo {
+                    Vfo::A => state.vfo_a_hz = hz, // optimistic echo
+                    Vfo::B => state.vfo_b_hz = hz,
+                }
+                cmds.push(Command::SetVfo { vfo: state.active_vfo, hz });
+            }
             if scroll.abs() > 0.1 || detents != 0.0 {
                 // Zooming or wheel-tuning is a fresh command to the dial; a coast
                 // still running would fight it.
@@ -2120,7 +2180,7 @@ pub fn show_ext(
                         let factor = 0.998f64.powf(scroll as f64 * 2.0 * rate);
                         zoom_about(view, pos.x, &rect, factor, dev_span);
                     }
-                    WheelAction::Tune if detents != 0.0 => {
+                    WheelAction::Tune if detents != 0.0 && !view.tune_locked => {
                         // Onto the step grid, not one step from wherever the
                         // dial was left: dragging the panadapter tunes
                         // continuously, and the fraction of a step it leaves
@@ -2217,12 +2277,16 @@ pub fn show_ext(
                     // Network spot: tune + set mode, and hand the spot back so the
                     // app can pre-fill a log entry (and optionally look it up).
                     let spot = &net_spots[nb.idx];
-                    tune_to_net_spot(spot, state, cmds);
+                    tune_to_net_spot(spot, state, cursor_hz, cmds);
                     *clicked_spot = Some(spot.clone());
                 } else if let Some(sb) = spot_boxes.iter().find(|b| b.rect.contains(pos)) {
                     let spot = &skimmer[sb.idx];
                     let spot_hz = spot.freq_hz;
-                    if click_sets_offset {
+                    if state.rx[0].mode == Mode::Adsb {
+                        // An aircraft's label on its carrier trace: a label and
+                        // nothing else. Tuning onto it would move the decoder's
+                        // window off 1090 MHz and lose every other aircraft.
+                    } else if click_sets_offset {
                         // FT8 station box. Moving our transmit onto the station
                         // is what Auto TX FRQ exists to avoid — they transmit in
                         // the period opposite ours, so their frequency says
@@ -2296,8 +2360,10 @@ pub fn show_ext(
                     // on the dial. The dial in CW is a sidetone-pitch below what
                     // you hear, so tuning a signal to the dial is the one place
                     // it is guaranteed not to be audible.
+                    // RTTY and NAVTEX do the same with their tone pair.
                     let off = cursor_hz.map(f64::from).unwrap_or(0.0);
-                    let hz = ((view.x_to_freq(pos.x, &rect) - off) / step).round() * step;
+                    let clicked = view.x_to_freq(pos.x, &rect);
+                    let hz = click_tuned_dial(state.rx[0].mode, &wheel, clicked, off);
                     cmds.push(Command::TuneInSpan { vfo: state.active_vfo, hz });
                 }
             }
@@ -2534,13 +2600,14 @@ pub fn show_ext(
                 &painter,
                 &spec_rect,
                 view,
+                (f.db_floor, f.db_ceil),
                 surface,
                 view.spectrum_3d_solid,
                 wf.palette,
             );
         } else {
             surface.clear();
-            draw_grid(&painter, view, &spec_rect);
+            draw_grid(&painter, view, (f.db_floor, f.db_ceil), &spec_rect);
             if view.peak_hold {
                 peaks.update(f);
                 let key = trace_key(f, peaks.generation, view, &spec_rect, wf.row_scale);
@@ -3015,6 +3082,7 @@ pub fn show_ext(
 
     // Network spot boxes (bottom-anchored lanes) — DX cluster / POTA / SOTA /
     // PSK. A vertical tick over the signal, a leader up/down to the box.
+    let mut net_tip: Option<(Pos2, String, Color32)> = None;
     for b in &net_boxes {
         let spot = &net_spots[b.idx];
         let a = net_alpha.get(b.idx).copied().unwrap_or(1.0).clamp(0.0, 1.0);
@@ -3040,6 +3108,19 @@ pub fn show_ext(
         );
         painter.circle_filled(pos2(b.sig_x, cy), 1.8, fade(border, a));
         draw_net_box(&painter, b, spot, hovered, a);
+        // A TCI spot's text — a logger's "new DXCC", a bridge's cluster
+        // comment — has no room in the box, and the box is all a TCI spot has
+        // on the waterfall; so the pointer on it shows the text beside it.
+        if hovered && spot.kind == sdroxide_types::SpotKind::Tci && !spot.comment.is_empty() {
+            let line_h = 11.0 * crate::theme::panadapter_font_scale() + 6.0;
+            let y = if view.waterfall_flip { b.rect.bottom() + 2.0 } else { b.rect.top() - line_h };
+            let text: String = spot.comment.chars().take(TCI_TIP_CHARS).collect();
+            net_tip = Some((pos2(b.rect.left(), y), text, border));
+        }
+    }
+    // After every box, so no later box is painted over it.
+    if let Some((at, text, col)) = net_tip {
+        label_box(&painter, at, &text, col, rect);
     }
 
     // ISM device labels. No fade: a device that has stopped transmitting is
@@ -3114,13 +3195,15 @@ pub fn show_ext(
                 } else {
                     format!("{:02}:{:02}", tod / 3600, (tod % 3600) / 60)
                 };
-                label_box(
-                    &painter,
-                    pos2(wf_rect.left() + 2.0, y + 1.0),
-                    &text,
-                    crate::theme::scope_gray(215),
-                    wf_rect,
-                );
+                if wf.time_labels {
+                    label_box(
+                        &painter,
+                        pos2(wf_rect.left() + 2.0, y + 1.0),
+                        &text,
+                        crate::theme::scope_gray(215),
+                        wf_rect,
+                    );
+                }
             }
             t += step;
         }
@@ -3174,7 +3257,7 @@ pub fn show_ext(
                 painter.vline(p.x, spec_rect.y_range(), Stroke::new(1.0, line));
             }
             painter.vline(p.x, wf_rect.y_range(), Stroke::new(1.0, line));
-            let text = click_tune_label(view, state, &rect, p.x, cursor);
+            let text = click_tune_label(view, state, &rect, p.x, cursor, &wheel);
             label_box(&painter, pos2(p.x + 8.0, p.y - 9.0), &text, Color32::WHITE, rect);
             // With the S/N guide on, its value under the pointer, from the
             // guide's memory, in a second box under the frequency.
@@ -3497,13 +3580,15 @@ pub(crate) fn label_box(p: &egui::Painter, top_left: Pos2, text: &str, fg: Color
 }
 
 /// The value a left-click at screen `x` would set: the audio TX offset in a
-/// digital mode, else the (10 Hz-rounded) dial frequency it would tune to.
+/// digital mode, else the frequency that would end up under the cursor —
+/// rounded to 10 Hz, or in CW as the click will really tune.
 fn click_tune_label(
     view: &ViewState,
     state: &RadioState,
     rect: &Rect,
     x: f32,
     cursor: Option<AudioCursor>,
+    wheel: &WheelSettings,
 ) -> String {
     let hz = view.x_to_freq(x, rect);
     if cursor.is_some_and(|c| c.click_sets_offset) {
@@ -3512,7 +3597,13 @@ fn click_tune_label(
     } else {
         // The label is the frequency of the *signal*, which in CW is a pitch
         // above the dial the click will actually set.
-        let tuned = (hz / CLICK_TUNE_STEP).round() * CLICK_TUNE_STEP;
+        let mode = state.rx[0].mode;
+        let tuned = if mode == Mode::Cw {
+            let off = cursor.map_or(0.0, |c| f64::from(c.hz));
+            click_tuned_dial(mode, wheel, hz, off) + off
+        } else {
+            (hz / CLICK_TUNE_STEP).round() * CLICK_TUNE_STEP
+        };
         format!("{e6:.5} MHz", e6 = tuned / 1e6)
     }
 }
@@ -3560,14 +3651,19 @@ fn compute_trace(
     points
 }
 
-fn draw_grid(painter: &egui::Painter, view: &ViewState, rect: &Rect) {
+/// `levels` are the ones the frame on screen was drawn over, not the ones the
+/// view asked for: the engine moves them with the resolution to keep the noise
+/// at one brightness (see `SpectrumAnalyzer::set_noise_ref_hz`), and the axis
+/// moves with them so that it reads a carrier's true dBFS.
+fn draw_grid(painter: &egui::Painter, view: &ViewState, levels: (f32, f32), rect: &Rect) {
     let grid = Stroke::new(0.5, crate::theme::scope_gray(42));
     // dB lines every 20 dB of the display range.
-    let range = view.db_ceil - view.db_floor;
+    let (floor, ceil) = levels;
+    let range = ceil - floor;
     if range > 1.0 {
-        let mut db = (view.db_floor / 20.0).ceil() * 20.0;
-        while db < view.db_ceil {
-            let frac = (db - view.db_floor) / range;
+        let mut db = (floor / 20.0).ceil() * 20.0;
+        while db < ceil {
+            let frac = (db - floor) / range;
             let y = rect.bottom() - frac * rect.height();
             painter.hline(rect.x_range(), y, grid);
             painter.text(
@@ -3822,6 +3918,50 @@ mod axis_tests {
 
 #[cfg(test)]
 mod tests {
+
+    fn cw_spot() -> Spot {
+        Spot {
+            id: 1,
+            kind: sdroxide_types::SpotKind::DxCluster,
+            freq_hz: 14_025_000.0,
+            call: "DL1ABC".into(),
+            spotter: String::new(),
+            mode: "CW".into(),
+            comment: String::new(),
+            reference: None,
+            grid: None,
+            loc: None,
+            when_utc: 0,
+            snr_db: None,
+            color: None,
+        }
+    }
+
+    /// Clicking a cluster spot while already in CW keeps the operator's
+    /// filter and pitch: re-sending the mode would reset the width (#916).
+    #[test]
+    fn a_cluster_spot_in_the_same_mode_keeps_the_filter() {
+        let mut state = RadioState::default();
+        state.rx[0].mode = Mode::Cw;
+        let mut cmds = Vec::new();
+        tune_to_net_spot(&cw_spot(), &state, Some(700.0), &mut cmds);
+        assert!(!cmds.iter().any(|c| matches!(c, Command::SetMode { .. })), "{cmds:?}");
+        assert!(
+            cmds.iter().any(
+                |c| matches!(c, Command::TuneInSpan { hz, .. } if (*hz - 14_024_300.0).abs() < 0.5)
+            ),
+            "{cmds:?}"
+        );
+
+        // From another mode it still switches to CW.
+        state.rx[0].mode = Mode::Usb;
+        let mut cmds = Vec::new();
+        tune_to_net_spot(&cw_spot(), &state, None, &mut cmds);
+        assert!(
+            cmds.iter().any(|c| matches!(c, Command::SetMode { mode: Mode::Cw, .. })),
+            "{cmds:?}"
+        );
+    }
 
     /// WELCH's trace smoothing leaves an even spectrum as it is and takes
     /// most of the zigzag out of a speckled one.
@@ -4743,5 +4883,22 @@ mod tests {
             label_box(&p, pos2(50.0, 120.0), "S/N 4.2 dB", Color32::WHITE, bounds);
         }
         ctx.end_pass().drop_without_applying_deltas();
+    }
+}
+
+#[cfg(test)]
+mod click_tune_step_tests {
+    use super::*;
+
+    #[test]
+    fn cw_has_its_own_rounding() {
+        let mut wheel = WheelSettings::default();
+        assert_eq!(click_tuned_dial(Mode::Cw, &wheel, 7_030_123.4, 700.0), 7_029_423.0);
+        assert_eq!(click_tuned_dial(Mode::Usb, &wheel, 14_200_123.4, 0.0), 14_200_120.0);
+
+        wheel.cw_click_tune_step_hz = 10.0;
+        wheel.click_tune_step_hz = 500.0;
+        assert_eq!(click_tuned_dial(Mode::Cw, &wheel, 7_030_123.4, 700.0), 7_029_420.0);
+        assert_eq!(click_tuned_dial(Mode::Usb, &wheel, 14_200_123.4, 0.0), 14_200_000.0);
     }
 }

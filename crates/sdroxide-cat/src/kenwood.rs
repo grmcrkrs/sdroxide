@@ -345,6 +345,7 @@ fn mode_digit(m: Mode) -> (char, bool) {
     match m {
         Mode::Lsb => ('1', false),
         Mode::Cw => ('3', false),
+        Mode::Nfm | Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais | Mode::HdRadio => ('4', false),
         // No rig has an ADS-B mode and none ever will: the dial is at
         // 1090 MHz. Grouped with FM so nothing downstream has to special-case
         // a mode a radio can neither be put into nor report back.

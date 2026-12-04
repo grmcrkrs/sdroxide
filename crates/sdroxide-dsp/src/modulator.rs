@@ -121,6 +121,7 @@ pub fn make_modulator(mode: Mode, rate: f64, passband: (f32, f32)) -> Option<Box
         | Mode::Wfm
         | Mode::Spec
         | Mode::Drm
+        | Mode::HdRadio
         | Mode::Adsb
         | Mode::Vdl2
         | Mode::Ais
@@ -322,6 +323,23 @@ impl Modulator for CpfskMod {
             // Raised-cosine amplitude over the linear envelope ramp.
             let a = 0.9 * (0.5 - 0.5 * (std::f32::consts::PI * self.env.clamp(0.0, 1.0)).cos());
             out.push(Complex32::new(a * self.phase.cos() as f32, a * self.phase.sin() as f32));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The band/mode menu's TX marker ([`Mode::transmits`]) says what this
+    /// file does: a mode transmits when it has a modulator and the engine does
+    /// not refuse it a PTT, or is CW, which its keyer sends without one.
+    #[test]
+    fn mode_transmits_agrees_with_the_modulator() {
+        for m in Mode::ALL {
+            let modulates = make_modulator(m, 48_000.0, (300.0, 2700.0)).is_some();
+            let expected = m == Mode::Cw || (!m.is_rx_only() && modulates);
+            assert_eq!(m.transmits(), expected, "{m:?}");
         }
     }
 }

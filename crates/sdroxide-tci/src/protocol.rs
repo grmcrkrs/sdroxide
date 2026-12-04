@@ -226,6 +226,12 @@ pub fn split_enable(rx: u32, on: bool) -> String {
 pub fn tune(rx: u32, on: bool) -> String {
     format!("tune:{rx},{on};")
 }
+/// The receive filter's edges in Hz from the carrier, signed: LSB sits below
+/// zero (`rx_filter_band:0,-2900,-100;`), which is also how the engine holds a
+/// passband, so the two pass straight through.
+pub fn rx_filter_band(rx: u32, lo_hz: f64, hi_hz: f64) -> String {
+    format!("rx_filter_band:{rx},{},{};", lo_hz.round() as i64, hi_hz.round() as i64)
+}
 
 // --- Server → client only: the status burst sent on connect, plus telemetry.
 // A client that never receives these (or receives them malformed) typically
@@ -313,7 +319,7 @@ pub fn mode_to_tci(mode: Mode) -> &'static str {
         Mode::Nfm | Mode::Rifp | Mode::Packet | Mode::Aprs | Mode::SstvFm | Mode::RttyFm => "nfm",
         // ExpertSDR has no ADS-B mode either; wide FM is the nearest thing a
         // client can be told without inventing a name it would reject.
-        Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais => "wfm",
+        Mode::Wfm | Mode::Adsb | Mode::Vdl2 | Mode::Ais | Mode::HdRadio => "wfm",
         Mode::Digu
         | Mode::Ft8
         | Mode::Js8

@@ -19,6 +19,7 @@ mod lime_source;
 mod local_controller;
 mod null_source;
 mod panadapter_source;
+mod perseus_source;
 mod pluto_source;
 mod rtlsdr_source;
 mod rx888_source;
@@ -256,9 +257,17 @@ impl Cli {
 fn main() -> anyhow::Result<()> {
     // Mirror the log into `config_dir/sdroxide.log` as well as the console. A
     // Windows GUI build has no console, so without this every diagnostic the
-    // engine writes — a refused key-down among them — is lost on exactly the
-    // machines where bench access is hardest.
+    // engine writes is lost on exactly the machines where bench access is
+    // hardest. Colour only where it is drawn as colour: a console started
+    // minimised on Windows is the legacy conhost, which prints the escape
+    // codes as text unless they are switched on, and the log file wants none
+    // (#914).
     use tracing_subscriber::fmt::writer::MakeWriterExt as _;
+    #[cfg(windows)]
+    let ansi = std::io::IsTerminal::is_terminal(&std::io::stdout())
+        && nu_ansi_term::enable_ansi_support().is_ok();
+    #[cfg(not(windows))]
+    let ansi = std::io::IsTerminal::is_terminal(&std::io::stdout());
     let filter =
         tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
     let log_file = sdroxide_config::config_dir()
@@ -268,10 +277,14 @@ fn main() -> anyhow::Result<()> {
         .map(std::sync::Arc::new);
     match log_file {
         Some(f) => tracing_subscriber::fmt()
+            .with_ansi(ansi)
             .with_env_filter(filter)
             .with_writer(std::io::stderr.and(f))
             .init(),
-        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+        None => tracing_subscriber::fmt()
+            .with_ansi(ansi)
+            .with_env_filter(filter)
+            .init(),
     }
 
     let mut cli = Cli::parse();
@@ -420,12 +433,19 @@ fn boot_radios(cli: &mut Cli, settings: &Settings) -> anyhow::Result<Vec<RadioBo
         if let Some(&owner) = owners.get(&slot.id) {
             let mut c = secondary_cli(cli);
             let initial_mode = c.apply_session(store.load_session());
-            tracing::info!("radio {} is radio {}'s panadapter receiver", slot.id + 1, owner + 1);
+            tracing::info!(
+                "radio {} is the panadapter receiver of {}",
+                slot.id + 1,
+                radio_label(owner)
+            );
             radios.push(RadioBoot {
                 id: slot.id,
                 name: slot.name.clone(),
                 enabled: slot.enabled,
-                source: Box::new(null_source::NullSource::attached(c.center_hz(), owner)),
+                source: Box::new(null_source::NullSource::attached(
+                    c.center_hz(),
+                    &radio_label(owner),
+                )),
                 // Says which radio has it, so the shell can keep this one off
                 // the tab strip and name the borrower.
                 caps: DeviceCaps { lent_to: Some(owner), ..synthetic_caps("Panadapter receiver") },
@@ -585,7 +605,7 @@ fn reopen_factory_for(
         match lent_answer(panadapter_owners().get(&id).copied(), &mut was_lent) {
             Some(Ok(owner)) => {
                 return Ok((
-                    Box::new(null_source::NullSource::attached(c.center_hz(), owner))
+                    Box::new(null_source::NullSource::attached(c.center_hz(), &radio_label(owner)))
                         as Box<dyn IqSource>,
                     DeviceCaps { lent_to: Some(owner), ..synthetic_caps("Panadapter receiver") },
                 ));
@@ -630,7 +650,7 @@ fn lent_answer(owner: Option<u32>, was_lent: &mut bool) -> Option<Result<u32, St
         return None;
     };
     if std::mem::replace(was_lent, true) {
-        Some(Err(format!("this radio is radio {}'s panadapter receiver", owner + 1)))
+        Some(Err(format!("this radio is the panadapter receiver of {}", radio_label(owner))))
     } else {
         Some(Ok(owner))
     }
@@ -1306,6 +1326,7 @@ fn converter_plan(radio: &RadioConfig) -> sdroxide_radio::ConverterPlan {
             tx_offset_hz: tx_offset,
             // A ceiling of 1.0 is no ceiling; anything less is one.
             tx_drive: (x.tx_drive < 1.0).then(|| x.tx_drive.clamp(0.0, 1.0)),
+            rf_out: x.elad_rf_out,
         });
         tracing::info!(
             "transverter {}: {:.3}–{:.3} MHz on the dial, hardware {:.6} MHz {}; transmit {}",
@@ -1340,6 +1361,7 @@ fn converter_plan(radio: &RadioConfig) -> sdroxide_radio::ConverterPlan {
             rx_offset_hz: offset,
             tx_offset_hz: tx_offset,
             tx_drive: None,
+            rf_out: false,
         });
     }
     sdroxide_radio::ConverterPlan::from_steps(steps)
@@ -1411,6 +1433,21 @@ fn open_paired_source(
 /// Read once at boot from every scope's `radio.json`. Such a radio does not
 /// open its own device — the radio that borrowed it does — so it comes up on
 /// the stand-in source instead, with a tab that says as much.
+/// A radio as the operator knows it, for messages: the name they gave it, or
+/// "radio N" by its place in the tab order when it has none. The roster id is
+/// never shown on its own: ids are not positions, and a station whose ids run
+/// 0, 5, 6, 7 read "radio 7" for the sixth radio (#913).
+fn radio_label(id: u32) -> String {
+    let roster = sdroxide_config::load_radios();
+    if let Some(slot) = roster.radios.iter().find(|s| s.id == id) {
+        if !slot.name.trim().is_empty() {
+            return format!("\"{}\"", slot.name.trim());
+        }
+    }
+    let place = roster.radios.iter().position(|s| s.id == id).map_or(id, |p| p as u32);
+    format!("radio {}", place + 1)
+}
+
 fn panadapter_owners() -> std::collections::HashMap<u32, u32> {
     let roster = sdroxide_config::load_radios();
     let mut owners = std::collections::HashMap::new();
@@ -1532,6 +1569,7 @@ fn open_configured_source(
         Backend::Elad => open_elad_source(radio, cli.center_hz()),
         Backend::Lime => open_lime_source(radio, cli.center_hz(), cli.rate),
         Backend::Fobos => open_fobos_source(radio, cli.center_hz()),
+        Backend::Perseus => open_perseus_source(radio, cli.center_hz()),
         Backend::Soapy => open_soapy_source(cli, settings, radio),
         Backend::Auto => {
             #[cfg(feature = "soapy")]
@@ -1814,29 +1852,8 @@ fn open_rx888_source(
 /// clock the two do not meet, and the gap is published rather than papered over
 /// — see `sdroxide_rx888::band::freq_ranges`.
 fn rx888_caps(src: &rx888_source::Rx888Source) -> DeviceCaps {
-    use sdroxide_types::{Direction, GainElement, Rx888Config};
     let rate = src.sample_rate_hz();
-    let mut gains = vec![
-        // The AD8370's vernier is linear in voltage, so the dB step
-        // varies; a request is snapped to the nearest code and reported
-        // back, which makes a fine slider honest enough.
-        GainElement::db(Rx888Config::VGA_ELEMENT, Direction::Rx, -6.0, 34.0, 0.5),
-        GainElement::db(Rx888Config::ATT_ELEMENT, Direction::Rx, -31.5, 0.0, 0.5),
-    ];
-    // Only offer the tuner's gain on a receiver that has one, so the control
-    // does not appear on a board where it would do nothing.
-    if src.vhf_capable() {
-        gains.push(
-            // 29 discrete steps, snapped and reported back like the two above.
-            GainElement::db(
-                Rx888Config::TUNER_GAIN_ELEMENT,
-                Direction::Rx,
-                0.0,
-                Rx888Config::TUNER_GAIN_MAX_DB,
-                0.1,
-            ),
-        );
-    }
+    let gains = src.rx_gain_elements();
     DeviceCaps {
         driver: "rx888".into(),
         label: src.describe(),
@@ -1942,6 +1959,7 @@ fn elad_caps(src: &elad_source::EladSource) -> DeviceCaps {
     DeviceCaps {
         driver: "elad".into(),
         label: src.describe(),
+        rx_antenna_is_xvtr: true,
         rx_channels: 1,
         tx_channels: usize::from(tx),
         // Only when the operator has asked to hear their own signal: the DDC
@@ -2083,6 +2101,36 @@ fn hydrasdr_caps(src: &hydrasdr_source::HydraSdrSource) -> DeviceCaps {
             (HydraSdrConfig::GAIN_STEPS - 1) as f64,
             1.0,
         )],
+        ..DeviceCaps::default()
+    }
+}
+
+/// Build the Perseus source from radio.json. The receiver is picked by the
+/// ordinal its own enumeration gives it, because it reports no serial number
+/// until it is opened (see `sdroxide_types::PerseusDevice`).
+fn open_perseus_source(
+    radio: &RadioConfig,
+    center_hz: f64,
+) -> anyhow::Result<(Box<dyn IqSource>, DeviceCaps)> {
+    let src = perseus_source::PerseusSource::open(&radio.perseus, center_hz)
+        .context("opening Perseus SDR")?;
+    let caps = perseus_caps(&src);
+    Ok((Box::new(src), caps))
+}
+
+fn perseus_caps(src: &perseus_source::PerseusSource) -> DeviceCaps {
+    use sdroxide_types::{Direction, GainElement, PerseusConfig};
+    DeviceCaps {
+        driver: "perseus".into(),
+        label: src.describe(),
+        rx_channels: 1,
+        tx_channels: 0,
+        audio_mode: false,
+        // The library's own DDC range: DC to half the 80 MHz ADC clock. The
+        // antenna input is an HF one, so the useful part is the low end of it.
+        freq_ranges_rx: vec![(0.0, 40_000_000.0)],
+        sample_rates: src.rates(),
+        gains: vec![GainElement::db(PerseusConfig::ATT_ELEMENT, Direction::Rx, 0.0, 30.0, 10.0)],
         ..DeviceCaps::default()
     }
 }
@@ -2481,6 +2529,9 @@ fn pluto_caps(src: &pluto_source::PlutoSource, rx: u8) -> DeviceCaps {
         // sibling radio's retune moves this radio's centre too (and vice
         // versa). Stated only when a sibling is possible.
         shared_lo_rx: src.rx_chains() > 1,
+        // RX2 borrowed as a second aerial: what puts the filter's controls on
+        // the main window's DIV strip (issue #525).
+        diversity: src.diversity_running(),
         ..DeviceCaps::default()
     }
 }
@@ -2781,7 +2832,7 @@ fn open_tci_source(
         radio.tci.stream_delay_ms,
     )
     .context("connecting to TCI server")?;
-    let caps = tci_caps(&radio.tci.address, src.sample_rate_hz(), radio.tci.rx);
+    let caps = tci_caps(&radio.tci.address, src.sample_rate_hz(), radio.tci.rx, src.audio_only());
     Ok((Box::new(src), caps))
 }
 
@@ -2789,6 +2840,11 @@ fn open_tci_source(
 /// audio (`tx_audio`) which the rig modulates. The rig enforces its own limits.
 /// A secondary receiver (`rx > 0`) has no transmitter: TCI rigs have one, and
 /// it belongs to the receiver-0 radio.
+///
+/// `audio_only` is a server that streams no IQ (OpenX6X00 on a Xiegu X6100):
+/// its receivers carry demodulated audio at `rate`, so it is a demod-audio rig
+/// (`audio_mode`) like a CAT radio with a sound card. Transmit is unchanged —
+/// it was always audio the rig modulates.
 ///
 /// The transmit envelope covers 2 m as well as HF and 6 m. Every Expert
 /// Electronics rig that speaks TCI and has a 2 m section — the SunSDR2 PRO and
@@ -2798,18 +2854,20 @@ fn open_tci_source(
 /// and 3 get their whole allocation; the amateur-band gate that runs straight
 /// after this one is region-aware and holds a Region 1 station to 146 MHz,
 /// and the rig declines anything it cannot do regardless.
-fn tci_caps(address: &str, iq_rate: f64, rx: u32) -> DeviceCaps {
+fn tci_caps(address: &str, rate: f64, rx: u32, audio_only: bool) -> DeviceCaps {
+    let stream =
+        if audio_only { "audio".to_string() } else { format!("{:.0} kHz IQ", rate / 1000.0) };
     let (label, tx_channels, tx_audio) = if rx == 0 {
-        (format!("TCI {address} ({:.0} kHz IQ)", iq_rate / 1000.0), 1, true)
+        (format!("TCI {address} ({stream})"), 1, true)
     } else {
-        (format!("TCI RX{} {address} ({:.0} kHz IQ)", rx + 1, iq_rate / 1000.0), 0, false)
+        (format!("TCI RX{} {address} ({stream})", rx + 1), 0, false)
     };
     DeviceCaps {
         driver: "tci".into(),
         label,
         rx_channels: 1,
         tx_channels,
-        audio_mode: false,
+        audio_mode: audio_only,
         tx_audio,
         freq_ranges_rx: vec![(0.0, 160_000_000.0)],
         freq_ranges_tx: if tx_channels > 0 {
@@ -2817,7 +2875,12 @@ fn tci_caps(address: &str, iq_rate: f64, rx: u32) -> DeviceCaps {
         } else {
             Vec::new()
         },
-        sample_rates: sdroxide_types::TciConfig::IQ_RATES.to_vec(),
+        // The audio rate is the server's, not a choice the IQ-rate list offers.
+        sample_rates: if audio_only {
+            vec![rate]
+        } else {
+            sdroxide_types::TciConfig::IQ_RATES.to_vec()
+        },
         // No RX gains: the SunSDR2DX ATT/Preamp is not reachable over TCI
         // (verified against ExpertSDR3 — no command spelling drives it, and
         // toggling it in the GUI emits nothing on the wire). TCI gain control
@@ -2953,6 +3016,7 @@ fn cat_caps(radio: &RadioConfig) -> DeviceCaps {
     DeviceCaps {
         driver: "cat".into(),
         label: format!("{} (CAT)", radio.cat.family.label()),
+        rx_antenna_is_xvtr: radio.cat.family == sdroxide_types::CatFamily::Elad,
         rx_channels: 1,
         tx_channels: 1,
         audio_mode: demod,
@@ -3055,6 +3119,7 @@ mod tests {
             rx_offset_hz: -116_000_000.0,
             tx_offset_hz: Some(-116_000_000.0),
             tx_drive: Some(0.02),
+            rf_out: false,
         }]);
         let converted = plan_caps(caps, &plan, &[], &[]);
         assert!(converted.may_tx_hz(146_820_000.0 - 600_000.0));
@@ -3079,7 +3144,7 @@ mod tests {
     /// every TCI rig has, and 2 m is what the VHF ones add.
     #[test]
     fn a_tci_rig_may_transmit_on_two_metres() {
-        let caps = tci_caps("127.0.0.1:40001", 312_000.0, 0);
+        let caps = tci_caps("127.0.0.1:40001", 312_000.0, 0, false);
         assert!(caps.may_tx_hz(14_200_000.0), "HF");
         assert!(caps.may_tx_hz(50_150_000.0), "6 m");
         assert!(caps.may_tx_hz(144_300_000.0), "2 m, Region 1");
@@ -3090,7 +3155,18 @@ mod tests {
         assert!(!caps.may_tx_hz(435_000_000.0), "70 cm — no TCI rig reaches it");
 
         // A second receiver still has no transmitter of its own.
-        assert!(tci_caps("127.0.0.1:40001", 312_000.0, 1).freq_ranges_tx.is_empty());
+        assert!(tci_caps("127.0.0.1:40001", 312_000.0, 1, false).freq_ranges_tx.is_empty());
+    }
+
+    /// A TCI server with no IQ (OpenX6X00 on an X6100) is a demod-audio rig
+    /// that still transmits the audio we send it.
+    #[test]
+    fn an_audio_only_tci_rig_is_a_demod_audio_transceiver() {
+        let caps = tci_caps("192.168.1.2:50001", 48_000.0, 0, true);
+        assert!(caps.audio_mode && caps.tx_audio);
+        assert_eq!(caps.sample_rates, vec![48_000.0]);
+        assert!(caps.label.contains("(audio)"), "{}", caps.label);
+        assert!(!tci_caps("192.168.1.2:50001", 192_000.0, 0, false).audio_mode);
     }
 
     /// A CAT rig is whatever the operator plugged in, and the envelope here is

@@ -253,6 +253,9 @@ impl eframe::App for SdroxideApp {
         // before anything draws, so a change in Settings → UI reaches the
         // needle and the waterfall on the same frame it reaches the scheduler.
         crate::repaint::set_frame_period_ms(1000 / u64::from(self.ui_settings.fps().max(1)));
+        // How much smooth scrolling is one step, for every control the wheel
+        // steps — the panadapter, the readout's digits, the ribbon sliders.
+        crate::widgets::set_wheel_points_per_step(&ctx, self.input.cfg.wheel.points_per_step);
         // Which radio the ids minted below belong to. Split view draws several
         // apps per frame; each declares itself before it draws anything.
         crate::layout::set_radio_salt(&ctx, self.radio_id);
@@ -269,7 +272,7 @@ impl eframe::App for SdroxideApp {
         // Whether the band selector can dock beside the waterfall, from the
         // same column: the top bar's chip reads it before the column is drawn.
         self.band_dock_room = super::top_bar::band_dock_room(tier, ui.max_rect().width());
-        self.track_sw_broadcast();
+        // MERGE-TODO(task7): self.track_sw_broadcast();
         // …and the two questions the tier does not answer, published the same
         // way and for the same reason — the operator's override lives in
         // settings the context cannot see. `Small screen` asked for on a tall
@@ -452,7 +455,13 @@ impl eframe::App for SdroxideApp {
         // A persistent radio-audio warning (input unavailable / mono-for-IQ)
         // rides above the panadapter with a dismiss button, so a silent RX
         // failure is explained rather than reading as "waiting for spectrum".
-        if let Some(notice) = self.radio_notice.clone() {
+        // A radio switched off on purpose can be left without its banner — the
+        // rings on its tab already say it is off (`UiSettings::quiet_off_radios`).
+        let shown = self
+            .radio_notice
+            .as_deref()
+            .and_then(|n| sdroxide_types::notice_to_show(n, self.ui_settings.quiet_off_radios));
+        if let Some(notice) = shown {
             let (wash, rule, mark, ink) = notice_banner_colors();
             egui::Frame::new()
                 .fill(wash)
@@ -1061,6 +1070,7 @@ impl eframe::App for SdroxideApp {
         self.drm_window(&ctx, &mut cmds);
         self.voice_window(&ctx, &mut cmds);
         self.tx_audio_window(&ctx, &mut cmds);
+        self.tx_window(&ctx, &mut cmds);
         self.settings_window(&ctx, &mut cmds);
         self.digi_settings_window(&ctx, &mut cmds);
         self.logbook_window(&ctx, &mut cmds);
@@ -1102,7 +1112,7 @@ impl eframe::App for SdroxideApp {
             // The geometry the window should open at, from this screen's
             // settings. Only consulted when the window is (re)built.
             self.solar.set_window_seed(self.ui_settings.solar3d_window);
-            let hfdl = if self.solar.open { self.hfdl_globe() } else { Default::default() };
+            let hfdl = Default::default(); // MERGE-TODO(task7): hfdl_globe
             let lock_change = self.solar.viewport(
                 &ctx,
                 &grid,
@@ -1149,6 +1159,10 @@ impl eframe::App for SdroxideApp {
                 self.desired_at = now;
             }
             if self.sent_cfg.is_none() || now - self.desired_at >= CFG_DEBOUNCE_S {
+                let levels = |c: &SpectrumConfig| (c.db_floor, c.db_ceil);
+                if self.sent_cfg.as_ref().map(levels) != Some(levels(&ideal)) {
+                    self.levels_sent_at = now;
+                }
                 self.sent_cfg = Some(ideal);
                 cmds.push(Command::SetSpectrumCfg(ideal));
             }
@@ -1427,8 +1441,13 @@ impl SdroxideApp {
         };
         // FT8 station callsign boxes. Only the slotted modes have them — SSTV /
         // RF Paint share the digi path but must not inherit FT8's overlay.
-        let (skimmer, alpha) =
-            if mode.is_slotted() { self.ft8_overlay() } else { (Vec::new(), Vec::new()) };
+        let (skimmer, alpha) = if mode.is_slotted() {
+            self.ft8_overlay()
+        } else if mode == Mode::Adsb {
+            self.adsb_overlay()
+        } else {
+            (Vec::new(), Vec::new())
+        };
         PanadapterInputs {
             // A click sets the tone offset in the modes that park on an agreed
             // dial and pick a signal inside the sub-band. Not in RTTY: its tone
@@ -1701,6 +1720,7 @@ impl SdroxideApp {
                 RadioEvent::State(s) => {
                     let prev_vfo = self.state.active_freq_hz();
                     let prev_rate = self.state.sample_rate;
+                    let prev_decimation = self.state.decimation;
                     let prev_mode = self.state.rx[0].mode;
                     let prev_band = self.state.band;
                     self.state = s;
@@ -1724,7 +1744,7 @@ impl SdroxideApp {
                     {
                         self.clear_digi_band_rx();
                     }
-                    self.recenter_if_tuned_away(prev_vfo, prev_rate);
+                    self.recenter_if_tuned_away(prev_vfo, prev_rate, prev_decimation, now);
                     // The announcer diffs *this* — the engine's own snapshot —
                     // rather than `self.state` per frame, because the UI
                     // mutates that optimistically before the engine confirms
@@ -1821,7 +1841,10 @@ impl SdroxideApp {
                 RadioEvent::WavelogBatch(b) => self.on_wavelog_batch(*b),
                 RadioEvent::Notice(n) => {
                     if self.focused {
-                        self.speech.announcer.on_notice(n.as_deref(), now);
+                        let spoken = n.as_deref().and_then(|t| {
+                            sdroxide_types::notice_to_show(t, self.ui_settings.quiet_off_radios)
+                        });
+                        self.speech.announcer.on_notice(spoken.as_deref(), now);
                     }
                     self.radio_notice = n;
                 }
@@ -2017,7 +2040,46 @@ impl SdroxideApp {
                 RadioEvent::Recordings(listing) => self.playback.accept(listing),
                 RadioEvent::WxsatStatus(st) => self.wxsat.accept(st),
                 RadioEvent::SondeStatus(st) => self.sonde.accept(st),
-                RadioEvent::AdsbStatus(st) => self.adsb_status = Some(st),
+                RadioEvent::AdsbStatus(st) => {
+                    // Counted as the table arrives, not as the panel draws, so
+                    // the diagram keeps filling while another pane is up.
+                    let home = self.adsb_home();
+                    self.adsb_coverage.note(home, &st.aircraft, crate::time::now_unix());
+                    // The feed's host is asked for its figures only while
+                    // the graphs are on screen; sampling runs regardless.
+                    let feed_host = (self.view.adsb_show_log && self.view.adsb_log_graphs)
+                        .then(|| self.beast_edit.in_target())
+                        .flatten()
+                        .and_then(|a| crate::adsb_graphs::host_of(&a));
+                    self.adsb_graphs.note(&st, home, feed_host, crate::time::now_unix());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let instrument = self.adsb_instrument();
+                        self.adsb_range.note(
+                            &instrument,
+                            home,
+                            &st.aircraft,
+                            crate::time::now_unix(),
+                        );
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    self.adsb_tracks.note(&st.aircraft, crate::time::now_unix());
+                    let routes = &mut self.adsb_routes;
+                    self.adsb_log.note(
+                        home,
+                        &st.aircraft,
+                        |a| crate::adsb_log::Known {
+                            kind: routes.aircraft(a.icao).map(|x| x.type_code).unwrap_or_default(),
+                            route: routes
+                                .route(&a.callsign)
+                                .map(|r| crate::adsb_route::short(&r))
+                                .unwrap_or_default(),
+                            country: routes.country(a.icao).map(|c| c.0).unwrap_or_default(),
+                        },
+                        crate::time::now_unix(),
+                    );
+                    self.adsb_status = Some(st);
+                }
                 RadioEvent::Vdl2Status(st) => self.vdl2_status = Some(st),
                 RadioEvent::AisStatus(st) => self.ais_status = Some(st),
                 RadioEvent::Qo100Status(st) => self.qo100_status = Some(st),
@@ -2072,6 +2134,7 @@ impl SdroxideApp {
                     self.spots_gen += 1;
                     self.adopted_spots_gen = None;
                 }
+                RadioEvent::TciSpots(s) => self.tci_spots = s,
                 RadioEvent::NetStatus(s) => {
                     self.net_status = s;
                     self.spots_gen += 1;
@@ -2092,6 +2155,16 @@ impl SdroxideApp {
                         error,
                         client_connected,
                         client_error,
+                    });
+                }
+                RadioEvent::BeastStatus { running, addr, clients, error } => {
+                    self.beast_status = Some(TciServerStatus {
+                        running,
+                        addr,
+                        clients,
+                        error,
+                        client_connected: false,
+                        client_error: None,
                     });
                 }
                 RadioEvent::RigctldStatus { running, addr, clients, error } => {
@@ -2134,10 +2207,16 @@ impl SdroxideApp {
                         self.rigctld_edit = c.rigctld.clone();
                         self.rigctld_seeded = true;
                     }
+                    if !self.beast_seeded {
+                        self.beast_edit = c.beast.clone();
+                        self.beast_seeded = true;
+                    }
                     if !self.tci_srv_seeded {
                         self.tci_srv_edit = c.tci_server.clone();
                         self.tci_srv_seeded = true;
                     }
+                    // The applied truth, every time — see `tci_srv_cfg`.
+                    self.tci_srv_cfg = Some(c.tci_server.clone());
                     if !self.wsjtx_seeded {
                         self.wsjtx_edit = c.wsjtx.clone();
                         self.wsjtx_seeded = true;
@@ -2145,6 +2224,10 @@ impl SdroxideApp {
                     if !self.picup_seeded {
                         self.picup_edit = c.picture_upload.clone();
                         self.picup_seeded = true;
+                    }
+                    if !self.folders_seeded {
+                        self.folders_edit = c.picture_folders.clone();
+                        self.folders_seeded = true;
                     }
                     if !self.sat_cfg_seeded {
                         self.sat_cfg_edit = c.sat.clone();
@@ -2335,6 +2418,7 @@ impl SdroxideApp {
     /// ↑/↓ ±1 kHz, PgUp/PgDn ±10 kHz, M mute, N noise blanker, F fit span.
     fn control_inputs(&mut self, ctx: &egui::Context, now: f64, cmds: &mut Vec<Command>) {
         let mut speech_acts: Vec<sdroxide_types::Action> = Vec::new();
+        let floor_shift = self.floor_shift_db(now);
         // Destructured rather than borrowed field-by-field: the runtime needs
         // `state` and the window flags mutably at the same time, and they are
         // disjoint parts of `self`.
@@ -2377,11 +2461,21 @@ impl SdroxideApp {
             rig_squelch,
             agc_without_off,
             zoom_out,
+            floor_shift,
         };
         input.poll_pointer_and_keys(ctx, state, &mut sink, cmds);
         #[cfg(not(target_arch = "wasm32"))]
         input.poll_midi(ctx, state, &mut sink, cmds);
+        #[cfg(not(target_arch = "wasm32"))]
+        input.poll_tmate2(ctx, state, &mut sink, cmds);
         drop(sink);
+        #[cfg(not(target_arch = "wasm32"))]
+        input.tmate2_display(
+            state,
+            self.meters.as_ref(),
+            self.amp_status.readings.as_ref(),
+            view.tune_locked,
+        );
         for act in speech_acts {
             self.apply_speech_action(act, now);
         }
@@ -2398,6 +2492,7 @@ impl SdroxideApp {
         cmds: &mut Vec<Command>,
     ) {
         let mut speech_acts: Vec<sdroxide_types::Action> = Vec::new();
+        let floor_shift = self.floor_shift_db(now);
         let SdroxideApp {
             state,
             view,
@@ -2433,6 +2528,7 @@ impl SdroxideApp {
             rig_squelch,
             agc_without_off,
             zoom_out,
+            floor_shift,
         };
         crate::input::apply_action(
             act,
@@ -2468,7 +2564,10 @@ impl SdroxideApp {
                     self.speech.announcer.say_sample(now);
                 }
             }
-            // `apply_action` only ever collects the four above.
+            Tmate2TxReadoutCycle => self.input.tmate2_next_readout(),
+            Tmate2StepCycle => self.input.tmate2_next_step(true),
+            Tmate2StepCycleDown => self.input.tmate2_next_step(false),
+            // `apply_action` only ever collects the seven above.
             _ => {}
         }
     }
@@ -2476,6 +2575,7 @@ impl SdroxideApp {
     /// De-assert every held control. Closing the window while a footswitch or
     /// a bound key is down must not leave the transmitter keyed.
     pub(in crate::app) fn release_held_controls(&mut self, cmds: &mut Vec<Command>) {
+        let floor_shift = self.floor_shift.get();
         let SdroxideApp {
             input,
             state,
@@ -2514,6 +2614,7 @@ impl SdroxideApp {
             agc_without_off,
             // Releasing held keys never pans or zooms, so the passband will do.
             zoom_out: (state.center_hz, state.sample_rate),
+            floor_shift,
         };
         input.release_all(state, &mut sink, cmds);
     }

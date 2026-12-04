@@ -523,6 +523,31 @@ pub fn save_sw_broadcast_last(last: &[(String, f64)]) -> Result<(), ConfigError>
     save_json("sw_broadcast_last.json", &last)
 }
 
+/// The HFDL system table (`hfdl_stations.json`): every ground station's
+/// position and channels, as the network last broadcast them. The stations send
+/// the table only now and then, and without it a squitter's channel bitmap
+/// cannot be read as frequencies, so the engine keeps the last one received and
+/// starts the next run from it. Entries carry only the table's own fields; what
+/// was heard is per run.
+pub fn load_hfdl_stations() -> Vec<sdroxide_types::HfdlStation> {
+    load_json_list("hfdl_stations.json")
+}
+
+pub fn save_hfdl_stations(stations: &[sdroxide_types::HfdlStation]) -> Result<(), ConfigError> {
+    save_json("hfdl_stations.json", &stations)
+}
+
+/// Where decoded HFDL is fed besides the panel (`hfdl_outputs.json`): the
+/// station id and which feeds are on. Per machine, like the other lanes'
+/// settings.
+pub fn load_hfdl_outputs() -> sdroxide_types::HfdlOutputs {
+    load_json("hfdl_outputs.json")
+}
+
+pub fn save_hfdl_outputs(o: &sdroxide_types::HfdlOutputs) -> Result<(), ConfigError> {
+    save_json("hfdl_outputs.json", o)
+}
+
 /// The operator's own receive filter presets (`filter_presets.json`), each
 /// standing in for one of a mode's built-in chips. A missing file is none.
 pub fn load_filter_presets() -> Vec<sdroxide_types::CustomFilterPreset> {
@@ -639,6 +664,21 @@ pub use publicsdr::public_sdr_directory;
 
 pub mod transfer;
 
+/// Where downloaded models are kept (Voili's 233 MB, for one): the platform's
+/// cache directory, so the configuration stays small enough to back up.
+/// Under `SDROXIDE_CONFIG_DIR` they go in its `models` folder instead, keeping
+/// a test or a second installation self-contained.
+pub fn model_dir() -> Result<PathBuf, ConfigError> {
+    if let Some(dir) = std::env::var_os("SDROXIDE_CONFIG_DIR")
+        && !dir.is_empty()
+    {
+        return Ok(PathBuf::from(dir).join("models"));
+    }
+    directories::ProjectDirs::from("org", "sdroxide", "sdroxide")
+        .map(|d| d.cache_dir().join("models"))
+        .ok_or(ConfigError::NoConfigDir)
+}
+
 pub fn config_dir() -> Result<PathBuf, ConfigError> {
     // The override exists for the integration tests, which must not write the
     // operator's real configuration, and works as a profile switch for anyone
@@ -665,7 +705,7 @@ pub fn config_dir() -> Result<PathBuf, ConfigError> {
 ///
 /// Only the files that describe *a radio* are scoped: `radio.json`,
 /// `session.json`, `scanner.json`, `modeprofiles.json`, `tciserver.json`, `rigctld.json`,
-/// `wsjtx.json`, `wspr.json`. Everything the operator shares across radios — memories,
+/// `wsjtx.json`, `wspr.json`, `relay.json`. Everything the operator shares across radios — memories,
 /// band stacks, the logbook, `config.toml` — stays on the root free functions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Store {
@@ -897,8 +937,25 @@ impl Store {
         self.save("scanner.json", cfg)
     }
 
+    /// This scope's `tciserver.json`, or — when there is none to read — what
+    /// [`sdroxide_types::TciServerConfig::for_radio`] gives this radio's place
+    /// in the roster.
+    ///
+    /// Not the type's own default: that is the station radio's (on, port
+    /// 50001), and a further radio without a file — a scope made by hand, or
+    /// one whose file was quarantined — came up on the station's port too, and
+    /// one of the two failed to bind.
     pub fn load_tci_server_config(&self) -> sdroxide_types::TciServerConfig {
-        self.load("tciserver.json")
+        self.load_if_present("tciserver.json")
+            .unwrap_or_else(|| sdroxide_types::TciServerConfig::for_radio(self.roster_index()))
+    }
+
+    /// Where this scope's radio stands in the roster (`radios.json`), the
+    /// station radio being 0. A radio the roster does not list counts by its
+    /// id, which no listed radio shares.
+    fn roster_index(&self) -> usize {
+        let id = self.radio_id();
+        load_radios().radios.iter().position(|r| r.id == id).unwrap_or(id as usize)
     }
 
     pub fn save_tci_server_config(
@@ -917,6 +974,20 @@ impl Store {
         cfg: &sdroxide_types::RigctldConfig,
     ) -> Result<(), ConfigError> {
         self.save("rigctld.json", cfg)
+    }
+
+    /// This radio's external transmit/receive switch — the relay module that
+    /// grounds its SDR's antenna and switches its band filters. Per radio: each
+    /// module belongs to exactly one radio and follows only that radio's dials
+    /// and key-downs. Radio 0's is the legacy root `relay.json`, so a station
+    /// configured before switches were per radio keeps its module on its first
+    /// radio.
+    pub fn load_relay_config(&self) -> sdroxide_types::RelayConfig {
+        self.load("relay.json")
+    }
+
+    pub fn save_relay_config(&self, cfg: &sdroxide_types::RelayConfig) -> Result<(), ConfigError> {
+        self.save("relay.json", cfg)
     }
 
     pub fn load_wsjtx_config(&self) -> sdroxide_types::WsjtxConfig {
@@ -1144,7 +1215,9 @@ impl RadiosFile {
 /// The scope is seeded with a default `radio.json` and — deliberately — a
 /// `tciserver.json` with the server disabled: [`TciServerConfig`]'s default is
 /// *enabled* on a fixed port, which is right for the station's first radio and
-/// a guaranteed bind collision for every additional one.
+/// a guaranteed bind collision for every additional one. The seeded port is
+/// the radio's own ([`sdroxide_types::TciServerConfig::default_port`] of its
+/// place in the roster), so switching the server on needs no port found.
 pub fn create_radio(name: &str) -> Result<RadioSlot, ConfigError> {
     let mut roster = load_radios();
     let id = roster.next_id;
@@ -1160,7 +1233,8 @@ pub fn create_radio(name: &str) -> Result<RadioSlot, ConfigError> {
         ..Default::default()
     };
     store.save_radio_config(&cfg)?;
-    let tci = sdroxide_types::TciServerConfig { enabled: false, ..Default::default() };
+    // Never index 0, which is the station's (on) — this radio goes after it.
+    let tci = sdroxide_types::TciServerConfig::for_radio(roster.radios.len().max(1));
     store.save_tci_server_config(&tci)?;
     roster.radios.push(slot.clone());
     roster.next_id = id + 1;
@@ -1219,13 +1293,43 @@ pub fn rename_radio(id: u32, name: &str) -> Result<(), ConfigError> {
     save_radios(&roster)
 }
 
-/// Directory for a mode's received pictures (`~/.config/sdroxide/<kind>_rx`),
-/// created on demand.
-///
-/// One store per mode rather than one for everything: an SSTV picture and a
-/// weather chart are browsed for entirely different reasons, and a
-/// fifteen-minute chart arriving every half hour would bury a session's SSTV.
-pub fn image_rx_dir(kind: &str) -> Result<PathBuf, ConfigError> {
+/// Where the received-picture stores are kept (`picture_folders.json`). One
+/// folder per store; empty is the default for it.
+pub fn load_picture_folders() -> sdroxide_types::PictureFolders {
+    load_json("picture_folders.json")
+}
+
+pub fn save_picture_folders(cfg: &sdroxide_types::PictureFolders) -> Result<(), ConfigError> {
+    save_json("picture_folders.json", cfg)
+}
+
+/// A store's configured folder, created. `None` when none is set or it cannot
+/// be created — an external drive that is not plugged in, a path that needs
+/// permissions this program does not have. The caller then uses the default,
+/// which loses no picture; the warning says why they are not where they were
+/// pointed.
+fn configured_picture_dir(kind: sdroxide_types::ImageKind) -> Option<PathBuf> {
+    let folders = load_picture_folders();
+    if folders.is_ignored(kind) {
+        warn!("{} picture folder is not an absolute path; using the default", kind.key());
+    }
+    let dir = folders.for_kind(kind)?;
+    match fs::create_dir_all(&dir) {
+        Ok(()) => Some(dir),
+        Err(e) => {
+            warn!(
+                "{} picture folder {} is unusable ({e}); using the default",
+                kind.key(),
+                dir.display()
+            );
+            None
+        }
+    }
+}
+
+/// The built-in location of a mode's received pictures
+/// (`~/.config/sdroxide/<kind>_rx`), created on demand.
+fn default_image_rx_dir(kind: &str) -> Result<PathBuf, ConfigError> {
     // The caller's `kind` is a literal today, but it ends up in a path.
     let safe: String = kind.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
     let dir = config_dir()?.join(format!("{}_rx", if safe.is_empty() { "image" } else { &safe }));
@@ -1233,8 +1337,24 @@ pub fn image_rx_dir(kind: &str) -> Result<PathBuf, ConfigError> {
     Ok(dir)
 }
 
-/// Directory for received weather-fax charts, created on demand: the user's
-/// pictures directory (`<Pictures>/sdroxide/wefax`), or the config directory
+/// Directory for a mode's received pictures — the folder the operator chose in
+/// Settings, else `~/.config/sdroxide/<kind>_rx` — created on demand.
+///
+/// One store per mode rather than one for everything: an SSTV picture and a
+/// weather chart are browsed for entirely different reasons, and a
+/// fifteen-minute chart arriving every half hour would bury a session's SSTV.
+pub fn image_rx_dir(kind: &str) -> Result<PathBuf, ConfigError> {
+    if kind == sdroxide_types::ImageKind::Sstv.key()
+        && let Some(dir) = configured_picture_dir(sdroxide_types::ImageKind::Sstv)
+    {
+        return Ok(dir);
+    }
+    default_image_rx_dir(kind)
+}
+
+/// Directory for received weather-fax charts, created on demand: the folder
+/// the operator chose in Settings, else the user's pictures directory
+/// (`<Pictures>/sdroxide/wefax`), or the config directory
 /// (`~/.config/sdroxide/wefax_rx`) when the platform exposes no pictures folder.
 ///
 /// Charts go where pictures go, unlike every other store here, because that is
@@ -1243,14 +1363,53 @@ pub fn image_rx_dir(kind: &str) -> Result<PathBuf, ConfigError> {
 /// outside this program, in a file manager, and none of which anyone will do
 /// from a hidden directory under `~/.config`.
 pub fn wefax_rx_dir() -> Result<PathBuf, ConfigError> {
-    let dir = match directories::UserDirs::new()
-        .and_then(|u| u.picture_dir().map(std::path::Path::to_path_buf))
-    {
-        Some(pictures) => pictures.join("sdroxide").join("wefax"),
-        None => config_dir()?.join("wefax_rx"),
-    };
+    if let Some(dir) = configured_picture_dir(sdroxide_types::ImageKind::Wefax) {
+        return Ok(dir);
+    }
+    let dir = wefax_default_rx_dir_path()?;
     fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// The built-in folder for a mode's received pictures, ignoring the one the
+/// operator chose: where a picture goes when the chosen folder exists but
+/// cannot be written to. Created on demand.
+pub fn default_picture_dir(kind: &str) -> Result<PathBuf, ConfigError> {
+    if kind == sdroxide_types::ImageKind::Wefax.key() {
+        let dir = wefax_default_rx_dir_path()?;
+        fs::create_dir_all(&dir)?;
+        return Ok(dir);
+    }
+    default_image_rx_dir(kind)
+}
+
+fn wefax_default_rx_dir_path() -> Result<PathBuf, ConfigError> {
+    Ok(
+        match directories::UserDirs::new()
+            .and_then(|u| u.picture_dir().map(std::path::Path::to_path_buf))
+        {
+            Some(pictures) => pictures.join("sdroxide").join("wefax"),
+            None => config_dir()?.join("wefax_rx"),
+        },
+    )
+}
+
+/// The built-in folder of a store, when the operator has pointed it somewhere
+/// else and the built-in one already holds pictures.
+///
+/// Read-only and never created, like [`wefax_legacy_rx_dir`]: the gallery lists
+/// it beside the chosen folder so pictures received before the move do not
+/// appear to have been lost.
+pub fn picture_default_rx_dir(kind: sdroxide_types::ImageKind) -> Option<PathBuf> {
+    let default = match kind {
+        sdroxide_types::ImageKind::Sstv => config_dir().ok()?.join("sstv_rx"),
+        sdroxide_types::ImageKind::Wefax => wefax_default_rx_dir_path().ok()?,
+    };
+    let current = match kind {
+        sdroxide_types::ImageKind::Sstv => image_rx_dir("sstv").ok()?,
+        sdroxide_types::ImageKind::Wefax => wefax_rx_dir().ok()?,
+    };
+    (default != current && default.is_dir()).then_some(default)
 }
 
 /// Where charts were kept before they moved to the pictures directory.
@@ -1530,7 +1689,28 @@ pub struct Session {
     /// session written before this existed.
     #[serde(default)]
     pub band_gains: BandGains,
+    /// The transmit drive (0.0..=1.0) last set on each band, so a transverter
+    /// band can run at a few percent and an HF band at full (issue #444).
+    /// A band never touched keeps whatever drive is already set.
+    #[serde(default)]
+    pub band_drive: BandLevels,
+    /// The TUNE drive last set on each band — see [`Session::band_drive`].
+    #[serde(default)]
+    pub band_tune_drive: BandLevels,
+    /// Whether the Hermes-Lite 2's onboard PA was last on or off on each band,
+    /// restored as the dial crosses into it — a transverter band drives RF1
+    /// with the PA off, an HF band uses it (issue #444). Only bands the
+    /// operator has changed the setting on appear; a band never touched keeps
+    /// whatever the PA is already set to.
+    #[serde(default)]
+    pub band_pa: BandPa,
 }
+
+/// A 0.0..=1.0 level per band — see [`Session::band_drive`].
+pub type BandLevels = std::collections::HashMap<sdroxide_types::Band, f32>;
+
+/// The Hermes-Lite 2 PA switch per band — see [`Session::band_pa`].
+pub type BandPa = std::collections::HashMap<sdroxide_types::Band, bool>;
 
 /// Which antenna socket was last chosen on each band — see
 /// [`Session::band_antenna`]. `(RX, TX)`; either may be `None` where that
@@ -1589,6 +1769,9 @@ impl Default for Session {
             // said what belongs where.
             vfo_antennas: None,
             band_gains: BandGains::new(),
+            band_drive: BandLevels::new(),
+            band_tune_drive: BandLevels::new(),
+            band_pa: BandPa::new(),
         }
     }
 }
@@ -1652,7 +1835,8 @@ pub fn save_session(session: &Session) -> Result<(), ConfigError> {
     Store::station().save_session(session)
 }
 
-/// Band-stack registers: up to 3 remembered (freq, mode, filter) per band.
+/// Band-stack registers: up to 3 remembered (freq, mode, filter) per band in
+/// the plain modes, plus the last one in each mode with its own panel.
 pub type BandStacks =
     std::collections::HashMap<sdroxide_types::Band, Vec<sdroxide_types::BandStackEntry>>;
 
@@ -1936,7 +2120,20 @@ pub fn save_digi_config(cfg: &sdroxide_types::DigiConfig) -> Result<(), ConfigEr
 /// separate from the live `RadioState.skimmer`: a narrowband (audio-mode)
 /// source forces the skimmers off, and that must not overwrite what the
 /// operator picked for a wideband one.
+///
+/// With no file yet (a first run) the CW decoder follows the machine: timing on
+/// four cores or fewer, neural above. A file that exists is read as it is, so
+/// an operator's choice, or a file that predates the field, is never moved
+/// (from sdroxide-brown: a Raspberry Pi 5 sat at 250–310 % of a CPU on a CW
+/// segment with the neural decoder).
 pub fn load_skimmer_config() -> sdroxide_types::SkimmerSettings {
+    let first_run = config_dir()
+        .map(|dir| matches!(read_config_text(&dir, "skimmer.json"), FileText::Missing))
+        .unwrap_or(false);
+    if first_run {
+        let cores = std::thread::available_parallelism().map_or(usize::MAX, |n| n.get());
+        return sdroxide_types::SkimmerSettings::for_cores(cores);
+    }
     load_json("skimmer.json")
 }
 
@@ -1970,6 +2167,17 @@ pub fn load_adsb_config() -> sdroxide_types::AdsbSettings {
 
 pub fn save_adsb_config(cfg: &sdroxide_types::AdsbSettings) -> Result<(), ConfigError> {
     save_json("adsb.json", cfg)
+}
+
+/// Mode-S Beast in and out (`beast.json`). One file for the station, like
+/// `adsb.json`: the output port is the machine's, and only the primary engine
+/// binds it.
+pub fn load_beast_config() -> sdroxide_types::BeastConfig {
+    load_json::<sdroxide_types::BeastConfig>("beast.json")
+}
+
+pub fn save_beast_config(cfg: &sdroxide_types::BeastConfig) -> Result<(), ConfigError> {
+    save_json("beast.json", cfg)
 }
 
 /// VDL Mode 2 decoder preferences.
@@ -2171,19 +2379,6 @@ pub fn save_picture_upload_config(
     cfg: &sdroxide_types::PictureUploadConfig,
 ) -> Result<(), ConfigError> {
     save_json("picupload.json", cfg)
-}
-
-/// The external transmit/receive switch — the relay board or contact closure
-/// that grounds the SDR's antenna while the station transmits. Owned by the
-/// engine, like the rotator above, and for the same reason: it is a fact about
-/// the machine the antenna is attached to, not about the screen in front of the
-/// operator.
-pub fn load_relay_config() -> sdroxide_types::RelayConfig {
-    load_json("relay.json")
-}
-
-pub fn save_relay_config(cfg: &sdroxide_types::RelayConfig) -> Result<(), ConfigError> {
-    save_json("relay.json", cfg)
 }
 
 /// The Hardrock amplifier. Owned by the engine for the T/R switch's reason: the
@@ -2837,6 +3032,9 @@ mod tests {
                 ("M40".to_string(), vec![("LNA".to_string(), 10.0)]),
                 ("GEN_VHF".to_string(), vec![("LNA".to_string(), 40.0)]),
             ]),
+            band_drive: BandLevels::from([(sdroxide_types::Band::M40, 0.5)]),
+            band_tune_drive: BandLevels::from([(sdroxide_types::Band::M40, 0.25)]),
+            band_pa: BandPa::from([(sdroxide_types::Band::M40, true)]),
         };
         let back: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(back, s);
@@ -3521,6 +3719,19 @@ mod tests {
             "a new radio's TCI server must come up disabled"
         );
         assert!(sdroxide_types::TciServerConfig::default().enabled, "or this seeding is moot");
+        assert_eq!(
+            Store::radio(slot.id).load_tci_server_config().port,
+            50002,
+            "the second radio's TCI server is seeded one port above the station's"
+        );
+        // A further radio with no file at all: off, on the port its place in
+        // the roster gives it, not on the station's.
+        fs::remove_file(root.join("radio-1/tciserver.json")).unwrap();
+        let bare = Store::radio(slot.id).load_tci_server_config();
+        assert!(!bare.enabled, "only the station's server is on without a file");
+        assert_eq!(bare.port, 50002);
+        // The station radio without a file keeps the plain default.
+        assert_eq!(Store::radio(0).load_tci_server_config(), Default::default());
 
         // The on/off switch. A radio is on until somebody says otherwise, the
         // answer survives a reload, and switching it off is nothing but that
@@ -3746,6 +3957,25 @@ mod tests {
         assert!(root.join("hfdl_channels.json").exists());
         assert_eq!(load_hfdl_channels(), vec![5_451, 8_843, 11_184]);
 
+        // The HFDL system table round-trips too.
+        assert!(load_hfdl_stations().is_empty(), "no file, no saved table");
+        let mut gs = sdroxide_types::HfdlStation::new(4, Some("Riverhead, New York"));
+        gs.freqs =
+            vec![sdroxide_types::HfdlStationFreq { freq_hz: 21_931_000, slot: 2, active: false }];
+        save_hfdl_stations(std::slice::from_ref(&gs)).unwrap();
+        assert!(root.join("hfdl_stations.json").exists());
+        assert_eq!(load_hfdl_stations(), vec![gs]);
+
+        // The HFDL feeds too; nothing on by default.
+        assert_eq!(load_hfdl_outputs(), sdroxide_types::HfdlOutputs::default());
+        let feeds = sdroxide_types::HfdlOutputs {
+            station_id: "XX-TEST-HFDL".into(),
+            airframes: true,
+            ..Default::default()
+        };
+        save_hfdl_outputs(&feeds).unwrap();
+        assert_eq!(load_hfdl_outputs(), feeds);
+
         // Custom filter presets round-trip the same way.
         assert!(load_filter_presets().is_empty(), "no file, no custom presets");
         let preset = sdroxide_types::CustomFilterPreset {
@@ -3758,6 +3988,44 @@ mod tests {
         save_filter_presets(std::slice::from_ref(&preset)).unwrap();
         assert!(root.join("filter_presets.json").exists());
         assert_eq!(load_filter_presets(), vec![preset]);
+
+        // Received pictures: the default until a folder is chosen, then the
+        // chosen one, with the built-in one still readable. (Charts are only
+        // exercised with a folder set — with none, the store is the real
+        // Pictures directory.)
+        assert_eq!(image_rx_dir("sstv").unwrap(), root.join("sstv_rx"));
+        let ext = root.join("external-drive").join("sstv");
+        let wx = root.join("external-drive").join("charts");
+        save_picture_folders(&sdroxide_types::PictureFolders {
+            sstv: format!("  {}  ", ext.display()),
+            wefax: wx.display().to_string(),
+        })
+        .unwrap();
+        assert_eq!(image_rx_dir("sstv").unwrap(), ext, "a pasted path is trimmed");
+        assert!(ext.is_dir(), "the folder is created on demand");
+        assert_eq!(wefax_rx_dir().unwrap(), wx);
+        assert_eq!(
+            picture_default_rx_dir(sdroxide_types::ImageKind::Sstv),
+            Some(root.join("sstv_rx")),
+            "what was received before the move stays listed"
+        );
+        // A folder that cannot be made (here: under a regular file, as an
+        // unplugged drive's mount point would be) costs no picture.
+        let blocker = root.join("blocker");
+        fs::write(&blocker, b"x").unwrap();
+        save_picture_folders(&sdroxide_types::PictureFolders {
+            sstv: blocker.join("sub").display().to_string(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(image_rx_dir("sstv").unwrap(), root.join("sstv_rx"));
+        // A relative path is not somewhere anyone chose.
+        save_picture_folders(&sdroxide_types::PictureFolders {
+            sstv: "pictures".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(image_rx_dir("sstv").unwrap(), root.join("sstv_rx"));
 
         unsafe { std::env::remove_var("SDROXIDE_CONFIG_DIR") };
     }

@@ -2,116 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// One of the SK filter's three presets in the NR menu: everything the SK row
-/// sets except whether the filter is on.
-// Why: HDZ 2026-11-10: "mach drei Presets, das wäre einer, weitere zwei folgen".
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct SkPreset {
-    pub tau_s: f32,
-    pub open_s: f32,
-    pub close_s: f32,
-    pub width: u8,
-    pub after_nr: bool,
-}
-
-impl SkPreset {
-    /// The filter's starting values (recipe A).
-    pub const A: SkPreset = SkPreset {
-        tau_s: sdroxide_types::SK_FILTER_DEFAULT_TAU_S,
-        open_s: sdroxide_types::SK_FILTER_DEFAULT_OPEN_S,
-        close_s: sdroxide_types::SK_FILTER_DEFAULT_CLOSE_S,
-        width: sdroxide_types::SK_FILTER_DEFAULT_WIDTH,
-        after_nr: false,
-    };
-    /// HDZ's first: "mit dem NR und SAM klingt diese Variante top" — NR2 Med
-    /// ahead of it, in SAM.
-    pub const B: SkPreset =
-        SkPreset { tau_s: 0.20, open_s: 0.056, close_s: 0.10, width: 6, after_nr: true };
-    /// HDZ's second, behind DFNR Low.
-    pub const C: SkPreset =
-        SkPreset { tau_s: 0.05, open_s: 0.100, close_s: 0.25, width: 6, after_nr: true };
-    /// HDZ's third, behind the spectral NR at Low, in SSB.
-    pub const D: SkPreset =
-        SkPreset { tau_s: 0.50, open_s: 0.010, close_s: 0.18, width: 5, after_nr: true };
-    /// HDZ's fourth, for SSB behind RNN at Low.
-    pub const E: SkPreset =
-        SkPreset { tau_s: 0.10, open_s: 0.050, close_s: 0.25, width: 5, after_nr: true };
-
-    pub fn of(rx: &sdroxide_types::RxState) -> Self {
-        SkPreset {
-            tau_s: rx.sk_filter_tau_s,
-            open_s: rx.sk_filter_open_s,
-            close_s: rx.sk_filter_close_s,
-            width: rx.sk_filter_width,
-            after_nr: rx.sk_filter_after_nr,
-        }
-    }
-
-    pub fn apply(&self, rx: &mut sdroxide_types::RxState) {
-        rx.sk_filter_tau_s = self.tau_s;
-        rx.sk_filter_open_s = self.open_s;
-        rx.sk_filter_close_s = self.close_s;
-        rx.sk_filter_width = self.width;
-        rx.sk_filter_after_nr = self.after_nr;
-    }
-}
-
-/// How many presets the SK row offers.
-pub const SK_PRESETS: usize = 4;
-
-/// A list rather than an array, so a view saved with fewer slots still loads;
-/// [`ViewState::sk_preset`] fills what is missing from these.
-fn sk_presets_default() -> Vec<SkPreset> {
-    vec![SkPreset::B, SkPreset::C, SkPreset::D, SkPreset::E]
-}
-
-impl ViewState {
-    /// Preset `slot`, from the saved list or, past its end, the defaults.
-    pub fn sk_preset(&self, slot: usize) -> SkPreset {
-        self.sk_presets
-            .get(slot)
-            .copied()
-            .unwrap_or_else(|| sk_presets_default().get(slot).copied().unwrap_or(SkPreset::A))
-    }
-
-    /// Store `p` in `slot`, filling any gap before it from the defaults.
-    pub fn set_sk_preset(&mut self, slot: usize, p: SkPreset) {
-        while self.sk_presets.len() < SK_PRESETS.max(slot + 1) {
-            let n = self.sk_presets.len();
-            self.sk_presets.push(self.sk_preset(n));
-        }
-        self.sk_presets[slot] = p;
-    }
-}
-
-#[cfg(test)]
-mod sk_preset_tests {
-    use super::SkPreset;
-
-    /// Proves: a preset carries all five settings of the SK row both ways,
-    /// and slot 1 starts as HDZ's recipe.
-    #[test]
-    fn a_preset_round_trips_the_sk_row() {
-        let mut rx = sdroxide_types::RxState::with_mode(sdroxide_types::Mode::Sam);
-        SkPreset::B.apply(&mut rx);
-        assert_eq!(SkPreset::of(&rx), SkPreset::B);
-        assert!(rx.sk_filter_after_nr && rx.sk_filter_width == 6);
-        SkPreset::A.apply(&mut rx);
-        assert_eq!(SkPreset::of(&rx), SkPreset::A);
-        assert_eq!(super::sk_presets_default()[0], SkPreset::B);
-        assert_eq!(super::sk_presets_default()[1], SkPreset::C);
-        assert_eq!(super::sk_presets_default()[2], SkPreset::D);
-        assert_eq!(super::sk_presets_default()[3], SkPreset::E);
-        // A view saved with fewer slots is filled from the defaults.
-        let mut v = super::ViewState { sk_presets: vec![SkPreset::A], ..Default::default() };
-        assert_eq!(v.sk_preset(0), SkPreset::A);
-        assert_eq!(v.sk_preset(3), SkPreset::E);
-        v.set_sk_preset(3, SkPreset::B);
-        assert_eq!(v.sk_preset(3), SkPreset::B);
-        assert_eq!(v.sk_presets.len(), super::SK_PRESETS);
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewState {
@@ -200,14 +90,21 @@ pub struct ViewState {
     pub fft_size: u32,
     /// Fraction of the panadapter height used by the spectrum line (rest = waterfall).
     pub spectrum_fraction: f32,
+    /// [`sdroxide_types::Action::TuneLock`]: bound tuning controls leave
+    /// the frequency alone. Not saved: a lock left on across a restart would
+    /// look like a dead dial.
+    #[serde(skip)]
+    pub tune_locked: bool,
     /// Draw a decaying peak-hold trace over the spectrum.
     pub peak_hold: bool,
-    /// The SK filter's presets (see [`SkPreset`]): slots 1–3 start as HDZ's
-    /// recipes (behind NR2 Med in SAM, DFNR Low, the spectral NR Low in SSB),
-    /// 4 as his SSB one behind RNN Low; a right-click stores the row in any
-    /// of them, and the reset beside them goes back to the starting values.
-    #[serde(default = "sk_presets_default")]
-    pub sk_presets: Vec<SkPreset>,
+    /// The last NR engine and strength that ran, so switching NR back on
+    /// (the chip, or an engine or strength from Off) returns to it. `None`
+    /// until one has run: then the least, RNNoise at Low.
+    // Why: HDZ 2026-11-29: "die default einstellungen der NR filter sollten
+    //      sich gemerkt werden und ohne historie auf die kleinste einheit
+    //      zurückfallen".
+    #[serde(default)]
+    pub nr_last: Option<sdroxide_types::NrLevel>,
     /// Draw the S/N guide over the spectrum: everything seen since it was
     /// switched on, accumulated into one mean per frequency and drawn as its
     /// height over the noise floor ([`crate::mean_spectrum`]).
@@ -379,7 +276,7 @@ pub struct ViewState {
     /// Which spot kinds are shown in the SPOTS list, on the panadapter and on
     /// the world map — indexed by `SpotKind::index`, so the chip order in the
     /// SPOTS window and this array have to stay in lockstep.
-    #[serde(default = "spot_kinds_default")]
+    #[serde(default = "spot_kinds_default", deserialize_with = "spot_kinds")]
     pub spot_kinds_shown: [bool; SPOT_KINDS],
     /// The SPOTS window shows its spots on a world map instead of as a list.
     #[serde(default)]
@@ -415,6 +312,90 @@ pub struct ViewState {
     /// anything while a target is selected.
     #[serde(default = "adsb_card_default")]
     pub adsb_card_fraction: f32,
+    /// Cities on the ADS-B map, this map alone. On by default: they are what
+    /// a position is read against.
+    // Why: HDZ 2026-11-17: „bei der Karte dann die Chips, City an aus, Nacht an
+    //      aus und … die Range, bis wohin empfangen wurde“.
+    #[serde(default = "adsb_map_cities_default")]
+    pub adsb_map_cities: bool,
+    /// Bearing and distance from home under the pointer on the ADS-B map,
+    /// with the coverage cell there. A chip, as it is not always wanted.
+    // Why: HDZ 2026-11-17: „für den Mauscursor mach einen Chip, der ist ok,
+    //      aber nicht immer gewünscht“.
+    #[serde(default = "adsb_map_cities_default")]
+    pub adsb_map_pointer: bool,
+    /// Airports with their ICAO code on the ADS-B map (OurAirports, public
+    /// domain). On by default, beside the cities.
+    // Why: HDZ 2026-11-17: „die Airports könnten in die Karte eingeblendet
+    //      sein, das ist sinnvoll neben den Städten“.
+    #[serde(default = "adsb_map_cities_default")]
+    pub adsb_map_airports: bool,
+    /// Routes, airlines, registrations and the map's airports fetched from
+    /// the internet. Off until the operator switches it on, as nothing is
+    /// asked of a server unbidden (see `sonde_online`).
+    #[serde(default)]
+    pub adsb_online_lookups: bool,
+    /// The coverage diagram on the ADS-B map (see `adsb_coverage`).
+    #[serde(default = "adsb_map_cities_default")]
+    pub adsb_map_range: bool,
+    /// The window the coverage diagram sums: 0 = last hour, 1 = last 24 h,
+    /// 2 = last 7 days.
+    #[serde(default = "adsb_range_window_default")]
+    pub adsb_range_window: u8,
+    /// Receive gains saved for ADS-B, per device (`driver:label`): set by a
+    /// left click on the 1090.000 chip, saved from its right-click menu.
+    #[serde(default)]
+    pub adsb_gain_presets: std::collections::BTreeMap<String, Vec<(String, f64)>>,
+    /// The DWD precipitation radar on the ADS-B map. Off by default: it is
+    /// fetched from the network every five minutes while on.
+    #[serde(default)]
+    pub adsb_map_wx: bool,
+    /// Cloud (NOAA geostationary mosaic) on the ADS-B map. Off by default:
+    /// fetched from the network while on. (The thunderstorm layer beside it,
+    /// STORMS, is gone from this build — HDZ 2026-11-26: „den gewitter chip
+    /// auch gleich weg“.)
+    #[serde(default)]
+    pub adsb_map_clouds: bool,
+    /// Which radar WEATHER shows: 0 by home, 1 DWD, 2 US NEXRAD
+    /// (see `adsb_wx::Source::pick`).
+    #[serde(default)]
+    pub adsb_wx_source: u8,
+    /// The box in the map's bottom right corner: source, aircraft on the map,
+    /// UTC time, for screenshots. On by default; off under ADS-B SETUP.
+    #[serde(default = "adsb_map_stamp_default")]
+    pub adsb_map_stamp: bool,
+    /// Trails coloured by altitude, with the legend (chip ALT); off, the
+    /// trail is the engine's dots in one colour.
+    #[serde(default)]
+    pub adsb_map_alt: bool,
+    /// Trails coloured by signal level, with the legend (chip SIG); off with
+    /// ALT on, the two share the trail.
+    #[serde(default)]
+    pub adsb_map_sig: bool,
+    /// With ALT on, the aircraft symbols in the colour of their altitude;
+    /// off, white. Set under ADS-B SETUP.
+    #[serde(default = "adsb_alt_planes_default")]
+    pub adsb_alt_planes: bool,
+    /// The ADS-B list shows today's sightings instead of the live table.
+    #[serde(default)]
+    pub adsb_show_log: bool,
+    /// With the log shown, the right side shows its bar chart instead of the
+    /// map (chips MAP / PLOTS).
+    #[serde(default)]
+    pub adsb_log_plots: bool,
+    /// The chart's x axis, [`crate::adsb_plots::Axis`] as a number.
+    #[serde(default)]
+    pub adsb_plot_axis: u8,
+    /// With the log shown, the right side shows the station's graphs over
+    /// time (chip GRAPHS); wins over `adsb_log_plots`.
+    #[serde(default)]
+    pub adsb_log_graphs: bool,
+    /// The graphs' window, an index into [`crate::adsb_graphs::SPANS`].
+    #[serde(default = "adsb_graphs_span_default")]
+    pub adsb_graphs_span: u8,
+    /// The ADS-B map in a window of its own; the list then has the panel.
+    #[serde(default)]
+    pub adsb_map_out: bool,
     /// Fraction of the AIS panel's width given to the vessel list; the rest is
     /// the chart.
     #[serde(default = "ais_split_default")]
@@ -426,6 +407,16 @@ pub struct ViewState {
     /// the aircraft map. User-draggable.
     #[serde(default = "hfdl_split_default")]
     pub hfdl_split_fraction: f32,
+    /// Which list the HFDL window's left pane shows: 0 the decode log, 1 the
+    /// ground stations.
+    #[serde(default)]
+    pub hfdl_tab: u8,
+    /// The HFDL aircraft table's sort column (0 = last heard) and whether it
+    /// runs ascending. Descending on last-heard is the default: newest first.
+    #[serde(default)]
+    pub hfdl_aircraft_sort: u8,
+    #[serde(default)]
+    pub hfdl_aircraft_asc: bool,
     /// Whether the HFDL window shows its aircraft map. Off gives the decode
     /// log the whole width, for an operator watching the aircraft on the 3D
     /// globe instead.
@@ -842,7 +833,8 @@ impl Default for ViewState {
             fft_size: 4096,
             spectrum_fraction: 0.35,
             peak_hold: false,
-            sk_presets: sk_presets_default(),
+            tune_locked: false,
+            nr_last: None,
             snr_guide: false,
             sk_guide: false,
             sk_guide_top_db: sk_guide_top_default(),
@@ -875,9 +867,32 @@ impl Default for ViewState {
             js8_split_fraction: js8_split_default(),
             adsb_split_fraction: adsb_split_default(),
             adsb_card_fraction: adsb_card_default(),
+            adsb_map_cities: adsb_map_cities_default(),
+            adsb_map_range: adsb_map_cities_default(),
+            adsb_map_airports: adsb_map_cities_default(),
+            adsb_online_lookups: false,
+            adsb_show_log: false,
+            adsb_map_wx: false,
+            adsb_map_clouds: false,
+            adsb_wx_source: 0,
+            adsb_map_stamp: true,
+            adsb_map_alt: false,
+            adsb_map_sig: false,
+            adsb_alt_planes: true,
+            adsb_log_plots: false,
+            adsb_plot_axis: 0,
+            adsb_log_graphs: false,
+            adsb_graphs_span: adsb_graphs_span_default(),
+            adsb_gain_presets: Default::default(),
+            adsb_map_pointer: adsb_map_cities_default(),
+            adsb_range_window: adsb_range_window_default(),
+            adsb_map_out: false,
             ais_split_fraction: ais_split_default(),
             ais_card_fraction: ais_card_default(),
             hfdl_split_fraction: hfdl_split_default(),
+            hfdl_tab: 0,
+            hfdl_aircraft_sort: 0,
+            hfdl_aircraft_asc: false,
             hfdl_map_shown: hfdl_map_shown_default(),
             digi_map_fraction: 0.6,
             digi_map_window: false,
@@ -1063,6 +1078,20 @@ fn decode_labels_default() -> bool {
     true
 }
 
+/// Default for [`ViewState::adsb_map_stamp`]: on, the corner box is small.
+fn adsb_map_stamp_default() -> bool {
+    true
+}
+
+/// Default for [`ViewState::adsb_alt_planes`]: altitude colour, as asked first.
+fn adsb_alt_planes_default() -> bool {
+    true
+}
+
+fn adsb_graphs_span_default() -> u8 {
+    1
+}
+
 /// Default for [`ViewState::wide_waterfall`] — on, so a receiver that has a
 /// full-band lane shows it without anyone having to find the chip first.
 fn wide_waterfall_default() -> bool {
@@ -1154,6 +1183,40 @@ fn spot_kinds_default() -> [bool; SPOT_KINDS] {
     [true; SPOT_KINDS]
 }
 
+/// Read [`ViewState::spot_kinds_shown`] from a list of any length, so a view
+/// stored before a spot kind was added — or by a newer build with one more —
+/// still loads. A short list leaves the kinds it doesn't reach shown; a long
+/// one has its tail ignored. A fixed-size array would refuse the stored list
+/// outright, and with it the whole view would fall back to its defaults: zoom,
+/// levels and every panel divider lost over one new chip.
+fn spot_kinds<'de, D>(d: D) -> Result<[bool; SPOT_KINDS], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Kinds;
+    impl<'de> serde::de::Visitor<'de> for Kinds {
+        type Value = [bool; SPOT_KINDS];
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a list of spot-kind switches")
+        }
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            let mut out = spot_kinds_default();
+            let mut i = 0;
+            while let Some(on) = seq.next_element::<bool>()? {
+                if let Some(slot) = out.get_mut(i) {
+                    *slot = on;
+                }
+                i += 1;
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_tuple(SPOT_KINDS, Kinds)
+}
+
 fn spot_labels_default() -> bool {
     true
 }
@@ -1221,6 +1284,16 @@ fn prop_map_band_default() -> u8 {
 /// map — which is the pane that gains most from whatever is left.
 fn adsb_split_default() -> f32 {
     0.42
+}
+
+/// Default for [`ViewState::adsb_map_cities`] and [`ViewState::adsb_map_range`].
+fn adsb_map_cities_default() -> bool {
+    true
+}
+
+/// Default for [`ViewState::adsb_range_window`]: the last 24 hours.
+fn adsb_range_window_default() -> u8 {
+    1
 }
 
 /// Default for [`ViewState::adsb_card_fraction`].
@@ -1446,8 +1519,24 @@ mod tests {
         let mut v = ViewState { wide_waterfall: false, ..ViewState::default() };
         v.spot_kinds_shown[3] = false; // PSK off
         let back: ViewState = ron::from_str(&ron::to_string(&v).unwrap()).unwrap();
-        assert_eq!(back.spot_kinds_shown, [true, true, true, false, true, true]);
+        assert_eq!(back.spot_kinds_shown, [true, true, true, false, true, true, true]);
         assert!(!back.wide_waterfall);
+    }
+
+    /// A view stored before the TCI kind was added carries six chips. It must
+    /// load with the six as they were and TCI shown — not fall back to a
+    /// default view, which would throw away the operator's zoom and layout.
+    #[test]
+    fn a_view_with_fewer_spot_chips_still_loads() {
+        let stored = "(view_lo_hz:7000000.0,view_hi_hz:7200000.0,fft_size:8192,\
+                      spot_kinds_shown:(true,false,true,true,true,false))";
+        let v: ViewState = ron::from_str(stored).expect("a six-chip view must parse");
+        assert_eq!(v.fft_size, 8192, "the rest of the view survived");
+        assert_eq!(v.spot_kinds_shown, [true, false, true, true, true, false, true]);
+        // And one from a newer build with a chip more than this one knows.
+        let stored = "(fft_size:8192,spot_kinds_shown:(false,true,true,true,true,true,false,true))";
+        let v: ViewState = ron::from_str(stored).expect("an eight-chip view must parse");
+        assert_eq!(v.spot_kinds_shown, [false, true, true, true, true, true, false]);
     }
 
     /// The SPEC popup's two chips are independent switches, so all four

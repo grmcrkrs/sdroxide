@@ -7,7 +7,21 @@
 //! its own, so the shared egui pass never sees them and the module runs on both
 //! targets.
 
+mod adsb_clouds;
+mod adsb_coverage;
+mod adsb_graphs;
+mod adsb_log;
 mod adsb_map;
+/// The sighting log as a bar chart, the x axis picked from a list.
+mod adsb_plots;
+/// How far each setup hears aircraft, by day, in SQLite (ADS-B SETUP → Range log).
+#[cfg(not(target_arch = "wasm32"))]
+mod adsb_range;
+mod adsb_route;
+// The browser build has no disk to keep tracks on.
+#[cfg(not(target_arch = "wasm32"))]
+mod adsb_tracks;
+mod adsb_wx;
 mod aircraft_photo;
 mod ais_map;
 mod app;
@@ -252,14 +266,18 @@ pub fn install_renderer_panic_note() {
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
         let at = info.location().map(|l| l.to_string()).unwrap_or_default();
-        if is_renderer_panic(&at, &msg) {
+        // The Voice NR model runs on wgpu too, on its own thread, which
+        // catches its panics and falls back to RNNoise: not the renderer's.
+        let voili = std::thread::current().name().is_some_and(|n| n.starts_with("voili"));
+        if !voili && is_renderer_panic(&at, &msg) {
             // Best effort by necessity: the process is already going down, and
             // a marker that could not be written costs the fallback and
             // nothing else.
             let _ = std::fs::write(
                 &path,
                 format!(
-                    "sdroxide {} died in the graphics driver.\n\nat {at}\n{msg}\n\n                     Delete this file to use the default renderer again.\n",
+                    "sdroxide {} died in the graphics driver.\n\nat {at}\n{msg}\n\n\
+                     Delete this file to use the default renderer again.\n",
                     sdroxide_version::VERSION,
                 ),
             );
@@ -301,7 +319,9 @@ fn fallback_backends(configured: egui_wgpu::wgpu::Backends) -> Option<egui_wgpu:
         return None;
     }
     eprintln!(
-        "sdroxide: the last session ended inside the graphics driver, so this window renders \n         through OpenGL instead. Delete {} to go back to the default renderer, or set \n         WGPU_BACKEND to choose one yourself.",
+        "sdroxide: the last session ended inside the graphics driver, so this window renders \
+         through OpenGL instead. Delete {} to go back to the default renderer, or set \
+         WGPU_BACKEND to choose one yourself.",
         path.display()
     );
     Some(wgpu::Backends::GL)

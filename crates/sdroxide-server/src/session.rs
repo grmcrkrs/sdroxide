@@ -199,6 +199,7 @@ async fn run_session(
         radio,
         rds,
         ism_reports,
+        tci_spots,
         ism_status,
         adsb_status,
         vdl2_status,
@@ -226,6 +227,7 @@ async fn run_session(
             latest.radio.clone(),
             latest.rds.clone(),
             latest.ism_reports.clone(),
+            latest.tci_spots.clone(),
             latest.ism_status.clone(),
             latest.adsb_status.clone(),
             latest.vdl2_status.clone(),
@@ -283,6 +285,10 @@ async fn run_session(
     }
     if !ism_reports.is_empty() {
         let _ = socket.send(msg(&ServerMsg::IsmReports(ism_reports))).await;
+    }
+    // The labels TCI clients placed, for the same reason.
+    if !tci_spots.is_empty() {
+        let _ = socket.send(msg(&ServerMsg::TciSpots(tci_spots))).await;
     }
     // The aircraft table, for the same reason: what is overhead is a condition.
     if let Some(st) = adsb_status {

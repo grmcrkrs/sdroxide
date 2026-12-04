@@ -29,13 +29,15 @@ impl NullSource {
     /// pairing enough on its own: nothing has to remember to wake this radio
     /// up, and an attempt that loses the race to the borrower's release is
     /// simply tried again.
-    pub fn attached(center_hz: f64, owner: u32) -> Self {
+    ///
+    /// `owner` is the borrowing radio as its tab shows it (see `radio_label`
+    /// in main.rs), not a roster id: ids are not positions (#913).
+    pub fn attached(center_hz: f64, owner: &str) -> Self {
         NullSource {
             center: center_hz,
             status: format!(
-                "This radio is the panadapter for radio {} — its spectrum and audio are on that \
-                 radio's tab. Clear the Panadapter receiver box there to use it on its own again.",
-                owner + 1
+                "This radio is the panadapter for {owner} — its spectrum and audio are on that \
+                 radio's tab. Clear the Panadapter receiver box there to use it on its own again."
             ),
             retry: true,
         }
@@ -53,11 +55,7 @@ impl NullSource {
             // Where the switch is: the rings on the radio's tab while there are
             // tabs, and above the A/B selector only in a one-radio session,
             // which has none (`SdroxideApp::own_link_state`).
-            status: "This radio is switched off — its interface is not open. Switch it back on \
-                     with the rings on its tab, or in Settings → Radio. A session with one \
-                     radio has them above the A/B selector (in the VFO menu on a compact \
-                     layout)."
-                .into(),
+            status: sdroxide_types::RADIO_OFF_NOTICE.into(),
             retry: false,
         }
     }

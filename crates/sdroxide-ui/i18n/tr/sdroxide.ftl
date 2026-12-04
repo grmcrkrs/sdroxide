@@ -34,6 +34,7 @@ ui-theme-dracula = Dracula
 ui-theme-catppuccin-mocha = Catppuccin mocha
 ui-theme-catppuccin-latte = Catppuccin latte
 ui-theme-modern-minimalist = Modern minimalist
+ui-theme-simplesdr = SimpleSDR
 
 chrome-style-angled = Köşeli
 chrome-style-rectangular = Dikdörtgen
@@ -90,6 +91,9 @@ settings-ui-tuning-snap = İlk basışta adıma oturt
 settings-ui-smoothing = Şelale yumuşatma
 settings-ui-smoothing-interpolate = Ara değer hesapla
     .hint = Her ekran pikselini çevresindeki bin'ler ve satırlarla karıştırır; böylece ekran dönüşümden geniş olduğunda bir sinyal sürekli görünür. Dikdörtgen bir şelale için kapatın — bin başına bir blok, satır başına bir — çünkü bir sinyalin şeklini resimden okumak buna bağlıdır: ara değerli bir sinyal, gerçekten daha geniş olanından ayırt edilemez. Daha büyük bir FFT (FFT çipi) bunun diğer yarısıdır.
+settings-ui-waterfall-time-labels = Şelale saatleri
+settings-ui-waterfall-time-labels-show = Solda UTC etiketleri
+    .hint = Şelalenin zaman çizgilerinin yanına UTC saatini yazar. Kapalıyken soluk çizgiler kalır ve yuvarlak saatleri göstermeye devam eder, etiketler kaldırılır.
 settings-ui-clock = Saat
 settings-ui-clock-show = Panadaptörde UTC + yerel saat
     .hint = Panadaptörün sağ üst köşesinde, UTC ve kendi saatinizde bir duvar saati.
@@ -329,7 +333,7 @@ settings-added-radio-s-s-meter =
 settings-t-0-db = 0 dB
 settings-antenna-somewhere-else-no-locator = Anten başka bir yerde ve lokatör ayarlanmamış; bu yüzden bu radyonun duyduğu hiçbir şey PSK Reporter, WSPRnet ya da FreeDV Reporter'a bildirilmez. Oradan bildirmek için alıcının lokatörünü yukarıya yazın.
 settings-ranges-are-mhz-low-high = Aralıklar MHz cinsindendir, alt-üst, virgülle ayrılmış: 144-146, 430-440 — yani 144000000-146000000 Hz ve 430000000-440000000 Hz. Skala frekanslarıdır: bir dönüştürücü kayması bunları taşımaz. Yukarıdaki dönüştürücü kayması, hertz cinsinden alandır. Aygıtın kendisi hakkında bildirdiğini kullanmak için bir aralığı boş bırakın; hiçbir şey bildirmeyen bir aygıtın sözü alınır.
-settings-careful-rtl-sdr-blog-v4 = Bir RTL-SDR'de dikkatli olun: Blog V4, 28,8 MHz'in altında kendi başına yukarı dönüştürür; donanımı oraya düşüren negatif bir kayma iki kez kayar.
+settings-careful-rtl-sdr-blog-v4 = Bir RTL-SDR'de dikkatli olun: Blog V4/V4L, 28,8 MHz'in altında kendi başına yukarı dönüştürür; donanımı oraya düşüren negatif bir kayma iki kez kayar.
 settings-transmit-audio = Yayın sesi
 settings-use = kullanımda
 settings-every-stage-off = her kademe kapalı
@@ -568,12 +572,17 @@ settings-controls-panadapter-mouse = Panadaptör faresi
 settings-controls-wheel = Tekerlek
 settings-controls-wheel-shift = Tekerlek + Shift
 settings-controls-tune-step = Ayar adımı
+settings-controls-points-per-step = Adım başına yumuşak kaydırma
+settings-controls-points-per-step-hover = Ne kadar yumuşak kaydırmanın bir adım sayılacağı, punto olarak: dokunmatik yüzey, serbest dönen başparmak tekeri, bir çentiği parçalar hâlinde bildiren teker. Küçük değer daha hızlıdır. Tam çentik bildiren bir teker, bu değer ne olursa olsun çentik başına bir adım atar.
 settings-controls-zoom-rate = Yakınlaştırma hızı
 settings-controls-click-tune-rounding = Tıklayarak ayarda yuvarlama
+settings-controls-click-tune-rounding-cw = Tıklayarak ayarda yuvarlama (CW)
 settings-controls-invert-wheel-direction = Tekerlek yönünü ters çevir
 settings-controls-left-drag-tunes-well-pans = Sol sürükleme hem ayarlar hem kaydırır
 settings-controls-off-makes-left-drag-pan = Kapalıyken sol sürükleme, sağ sürükleme gibi yalnızca görünümü kaydırır.
 settings-controls-scroll-digit-frequency-readout-tune = Ayarlamak için frekans göstergesinde bir rakamı kaydırın
+settings-controls-side-wheel-fine = Yan teker adımın onda biriyle ayarlar
+settings-controls-side-wheel-fine-hover = Panadaptör üzerinde yana kaydırma — başparmak tekeri, yatırılabilir teker, dokunmatik yüzeyde iki parmakla yana kaydırma — tekerin kendi ayarı ne olursa olsun her seferinde ayar adımının onda biri kadar ayarlar.
 settings-controls-both-wheel-actions-are-tune = İki tekerlek eylemi de Ayar — geriye yakınlaştırmanın hiçbir yolu kalmıyor.
 settings-controls-restore-mouse-defaults = Fare varsayılanlarını geri yükle
 settings-controls-mouse-buttons = Fare düğmeleri
@@ -823,8 +832,6 @@ settings-relay-line = Hat
 settings-relay-transmitting = Yayında olmak
 settings-relay-high-line = yüksek hat
 settings-relay-most-opto-isolated-interfaces-pull = Çoğu optik izoleli arayüz, telsiz anahtarlandığında hattı aşağı çeker; bu yüzden genellikle kapalıdır
-settings-relay-belongs-radio = Bağlı olduğu radyo
-settings-relay-which-radio-tab-sensed-transceiver = Algılanan telsizin hangi radyo sekmesinde olduğu. Tek radyolu bir istasyonda bu 1'dir ve hiçbir şey buna bağlı değildir.
 settings-relay-needs-serial-port-handshake-lines = Bir seri bağlantı noktası gerektirir — el sıkışma hatları onun üzerindedir.
 settings-relay-wiring-only-fail-safe-survives = Bu programdan sağ kurtulan tek emniyet, kablolamadır.
 settings-relay-choose-tx-closes-so-de = “TX closes” seçin; böylece kart çekildiğinde, bilgisayar kapalıyken ya da sdroxide çalışmazken istediğiniz durum *enerjisiz* kontak olsun. Enerjisiz olmanın topraklı anlamına gelecek şekilde kablolandığında, ölü bir röle SDR'yi sağır bırakır — rahatsız edici ama güvenli. Diğer yönde kablolandığında ölü bir röle ve tek bir yayın, ölü bir ön uç demektir. Arkasında gerçek bir amplifikatör varsa ilkini alın.
@@ -1041,6 +1048,7 @@ settings-profiles-delete = “{ $name }” sil
 
 settings-relay-not-usable = Henüz kullanılamaz: { $why }
 settings-relay-receiving = alıyor
+settings-relay-owned-by-this-radio = bu telsize atandı
 settings-relay-rx-tx-words = { $rx } / TX { $tx }
 
 ## Ayarlar penceresi, Sunucular: değerli iletiler
@@ -1404,7 +1412,7 @@ settings-radio-applies-immediately-no-reconnect-tuner = Hemen uygulanır — yen
 settings-radio-crystal-error-parts-per-million = Milyonda kısım cinsinden kristal hatası. RUST_LOG=sdroxide_rtlsdr=debug ile çalıştırın; günlük, yaklaşık 20 saniye sonra ölçülen saat hatasını yazar — girilecek sayı budur. Hemen uygulanır.
 settings-radio-hf-reception = HF alımı
 settings-radio-tuner-itself-starts-24-mhz =
-    Tuner kendisi 24 MHz'de başlar. Bir RTL-SDR Blog V4 bunun altını donanımda yukarı dönüştürür; diğer dongle'lar HF'e yalnızca ADC'yi doğrudan örnekleyerek, V3'ün HF portu üzerinden ulaşır. Otomatik, 24 MHz'in altındaki her şeyi ADC'ye, üstündekini tuner'a verir.
+    Tuner kendisi 24 MHz'de başlar. Bir RTL-SDR Blog V4/V4L bunun altını donanımda yukarı dönüştürür; diğer dongle'lar HF'e yalnızca ADC'yi doğrudan örnekleyerek, V3'ün HF portu üzerinden ulaşır. Otomatik, 24 MHz'in altındaki her şeyi ADC'ye, üstündekini tuner'a verir.
 
     Doğrudan örnekleme, 17 m ve 15 m dahil her HF bandını kapsar — ADC'nin ikinci Nyquist bölgesinde, doğru yönde gelirler. Ancak ADC'nin girişini hiçbir şey filtrelemez; bu yüzden 28,8 MHz eksi skala neyse, onlarla birlikte gelir: 17 m'nin altında 10,7 MHz, 15 m'nin altında 7,726 MHz.
 
@@ -1872,8 +1880,6 @@ settings-radio-both-tuners-running-api-fixes = Her iki tuner çalışırken API,
 settings-radio-rates-below-2-msps-run = 2 Msps'nin altındaki hızlar ADC'yi 2 Msps'de çalıştırır ve servisteki seyreltmeyle elde edilir. Uygula ile etkinleşir.
 settings-radio-reduced-adc-resolution = {"  "}(azaltılmış ADC çözünürlüğü)
 topbar-sdrplay-if-hint = Tek tuner sıfır IF yerine düşük IF'de (1,620 MHz): merkezde DC tepesi, LO sızıntısı veya imge yok. 2 Msps'ye kadar varsayılan; daha geniş hız sıfır IF'de çalışır, oradaki tıklama düşük IF'de 2 Msps'ye geçer. Geçiş radyoyu yeniden açar.
-topbar-sdrplay-if-low-hint = Düşük IF (1,620 MHz): merkezde DC tepesi, LO sızıntısı veya imge yok. Tıkla: 2 Msps üstü hızlar için sıfır IF.
-topbar-sdrplay-if-zero-hint = Sıfır IF: merkezdeki DC tepesi, LO sızıntısı ve imge sinyal gibi görünür. Bu artefaktlardan kaçınmak için bant genişliğini 2 Msps'ye düşürüp düşük IF kullan: tıkla.
 topbar-sdrplay-if-dual = İki tuner'ı çalışan bir RSPduo zaten düşük IF'de
 settings-radio-if-bandwidth = IF bant genişliği
 settings-radio-low-if = Düşük IF
@@ -1888,6 +1894,8 @@ settings-radio-lets-if-gain-reduction-go = IF kazanç azaltmasının 20 dB'nin a
 settings-radio-allow-if-gain-reduction-below = IF kazanç azaltmasına 20 dB'nin altında izin ver
 settings-radio-front-end-attenuation-steps-0 = Adımlarla ön uç zayıflatması: 0 maksimum kazançtır, yukarı her adım daha fazla zayıflatma devreye alır. Bazı bantların daha az adımı vardır — sürücü sınırlar ve seçiminizi, geri ayar yaptığınızda kullanılmak üzere saklar; buradaki kaydırıcı, radyonun olduğu bandın alacağı yerde biter. Başka bir bantta yapılan daha yüksek bir seçim korunur ve yanında hâlâ gösterilir. Hemen uygulanır.
 settings-radio-t-0-max-gain = 0 = maksimum kazanç
+settings-radio-sdrplay-auto-lna = Otomatik LNA
+settings-radio-sdrplay-auto-lna-hover = Alıcının LNA kademesini kendisinin seçmesini sağlar. Çevirici aşırı yüklenmişken veya IF AGC sınırına dayanmışken zayıflatma ekler, mümkün olduğunda geri alır. Yukarıdaki LNA kademesi, kullanabileceği en yüksek kazanç olur. Ana penceredeki LNA etiketine tıklamakla aynıdır. Hemen uygulanır.
 settings-radio-reference-error-parts-per-million-2 = Milyonda kısım cinsinden referans hatası; aygıtın kendisi tarafından uygulanır. Hemen uygulanır.
 settings-radio-radio-s-tuner = Bu radyonun tuner'ı
 settings-radio-tuner = Tuner
@@ -1954,6 +1962,10 @@ settings-radio-socket = Soketi
 settings-radio-same-first = Birincisiyle aynı
 settings-radio-gain-2 = Kazancı
 settings-radio-set-low-coupled-sample-your = Bunu DÜŞÜK ayarlayın. Kendi vericinizin kuplajlı örneği güçlü bir sinyaldir ve sıkıştırmaya sürülen bir geri besleme zinciri amplifikatörün eğrisini yanlış ölçer — düzeltmeye kendi bozulmasını öğretir. Alttan başlayın ve kuplajın zayıflatıcısını kullanın.
+settings-radio-pluto-rx2 = İkinci alma zinciri (RX2)
+settings-radio-pluto-rx2-intro = 2R2T kartta (Pluto+, 2R2T yazılımlı PlutoSky R2) bu radyo RX2'yi kendine ayırabilir: ikinci anten olarak ya da PureSignal için kendi vericinizin örneği olarak. RX2, osilatörü ve saati RX1 ile paylaşır; aynı aralığı aynı anda duyar ve AGC kapalı, sabit kazançla çalışır. Burada kullanıldığı sürece ikinci bir radyo sekmesine açık değildir. Kullanım değişikliği Uygula ile geçerli olur.
+settings-radio-pluto-rx2-gain = RX2 kazancı
+settings-radio-pluto-ps-needs-full-duplex = PureSignal için Tam dupleks açık, PTT pinleri kapalı olmalı: kuplör yalnızca gönderim sırasında alma sürerken duyulur.
 settings-radio-set-so-both-aerials-show = İki anten de yaklaşık aynı gürültü tabanını göstersin diye ayarlayın. Her şey bunun üzerine kuruludur: birleştirme iki dalı gürültülerine göre ağırlıklandırır ve sıkıştırmaya sürülen ikinci bir zincir, filtreye girişimin bozulmuş bir kopyasını verir — bozulmamış birinden çıkarılamaz.
 settings-radio-table-steps-2 = Tablo adımları
 settings-radio-how-finely-correction-follows-amplifier = Düzeltmenin amplifikatörün eğrisini ne kadar ince izlediği. Daha fazla adım daha keskin bir dirseği izler, ama her biri içine düşen örneklerden öğrenilmelidir — ve bir konuşma genliği histogramının tepesi incedir. Otuz iki, bir HF amplifikatörünün gerçekte sahip olduğu düzgün eğri için yeterlidir. Değiştirmek düzeltmeyi yeniden başlatır.
@@ -2024,14 +2036,16 @@ topbar-radio = RADYO
 topbar-tune-voice-keyer-drive-mic = Ayar, sesli keyer ve sürüş ve mikrofon seviyeleri
 topbar-transmit = YAYIN
 topbar-tune = {" "}AYAR{" "}
+topbar-two-tone = {" "}2T{" "}
+topbar-two-tone-hover = İki ton testi: 700 Hz ve 1900 Hz'i Ayar seviyesinde birlikte, tekrar tıklanana kadar gönderir. Zarfı sıfırdan tama salındığı için bir yükselticinin taşmasını ikinci bir alıcıda açıkça gösterir ve PureSignal'in en hızlı öğrendiği sinyaldir — sabit bir taşıyıcı ona yalnızca bir nokta öğretir. Yapay yük kullanın.
 topbar-panadapter-two-layers-their-speeds = Panadaptör — iki katmanı, hızları ve ayrıntısı, tepe tutma — artı şelale kontrastı, FFT boyutu ve skimmer'lar
 topbar-display = EKRAN
 topbar-logbook-spots-awards-memories-scanner = Günlük, spotlar, ödüller, hafızalar, tarayıcı, ayarlar ve kılavuz
 topbar-system = SİSTEM
 topbar-linked = Bağlı
 topbar-not-linked = Bağlı değil
-topbar-bar-trace = çubuk / iz
-topbar-needle-bar-trace = iğne / çubuk / iz
+topbar-bar-trace = çubuk / LED / iz
+topbar-needle-bar-trace = iğne / çubuk / LED / iz
 topbar-swap-vfos = VFO'ları değiştir
 topbar-copy-b = A'yı B'ye kopyala
 topbar-clip = Pano: sol doldurur / sağ boşaltır
@@ -2073,6 +2087,9 @@ topbar-counted-steps-not-decibels-what =
 
     Adımla sayılır, desibelle değil: bir adımın ne değerinde olduğu alıcının kendi işidir ve SDRplay'de bant da buna dahildir. Doğrusu yine daha fazla kazançtır.
 topbar-gain = Kazanç
+topbar-sdrplay-auto-lna-hint =
+    Otomatik için LNA’ya tıklayın: alıcı LNA kademesini kendisi seçer
+    Yanıyor = açık; sürgü o zaman kullanılabilecek en yüksek kazancı belirler
 topbar-plutosdr-s-own-agc-setting =
     {""}
 
@@ -2168,10 +2185,6 @@ topbar-radio-s-own-power-switch =
     AÇIK komutunun bir şeye ulaşması için radyonun kontrol ucu kapalıyken uyanık kalmalıdır: LAN üzerinden Network Control, ya da ön panelden kapalı bir cihazda şebekeden beslenmeye devam eden bir CI-V portu.
 topbar-switch-radio = Radyoyu aç
 topbar-switch-radio-off-audio-meters = Radyoyu kapat. Ses ve metreler onunla birlikte durur.
-topbar-what-second-aerial-click-swap =
-    İkinci anten ne için — değiştirmek için tıklayın.
-
-    İPTAL, onu birinciden, yerel bir gürültü kaynağının her ikisinde de hizalandığı kazanç, faz ve gecikmeyle çıkarır: gürültü iptal eden bir fazlayıcının DSP biçimi. BİRLEŞTİR, ikisini her birinin ne kadar iyi duyduğuna göre ağırlıklandırıp güçlendiren fazda toplar — çeşitlilik alımı, sönümlemeleri doldurur.
 topbar-hold = TUT
 topbar-stop-filter-moving-reach-moment = Filtrenin hareket etmesini durdurun. Bir boşluk belirir belirmez buna uzanın: uyarlanmaya bırakılmış bir filtre, en yüksek olan şeye yeniden yönelir; sessiz bir bantta bu, dinlediğiniz istasyondur.
 topbar-restart = YENİDEN BAŞLAT
@@ -2269,9 +2282,6 @@ topbar-memory-channels = Hafıza kanalları
 topbar-scanner-stopped-signal = Tarayıcı — bir sinyalde durdu
 topbar-scanner-running = Tarayıcı — çalışıyor
 topbar-scan-memory-channels-frequency-range = Hafıza kanallarını ya da bir frekans aralığını tarayın
-topbar-hfdl-ground-network-decode-log = HFDL yer ağı — çözüm günlüğü ve uçak haritası, şelalenin altında. Çözücüyü panelin içindeki DİNLE ile açın.
-topbar-hfdl-ground-network-decoding-now = HFDL yer ağı — şimdi çözülüyor. Paneli açın.
-topbar-hfdl-ground-network-aircraft-shortwave = HFDL yer ağı — uçakların kısa dalga veri bağlantısı, her seferinde bir dinleme kanalı
 topbar-grid-tracker-worked-maidenhead-squares = Lokatör izleyici — haritada çalışılmış Maidenhead kareleri ve duyulanlar
 topbar-amplifier-set-up-hardrock-under = Amplifikatör — Ayarlar → Amplifikatör altında bir Hardrock kurun
 topbar-settings-device-gains-antennas-audio = Ayarlar — aygıt kazançları, antenler, ses aygıtları
@@ -2283,7 +2293,20 @@ topbar-recent = SON
 topbar-recent-empty =
     Bir yerde 3 sn sonra dolar
 topbar-mode = MOD
-topbar-digital = DİJİTAL
+topbar-recent-more = { $n } DAHA
+topbar-recent-less = DAHA AZ
+topbar-mode-tab-voice = Ses
+topbar-mode-tab-broadcast = Yayın
+topbar-mode-tab-keyboard = Klavye
+topbar-mode-tab-weak = Zayıf sinyal
+topbar-mode-tab-utility = Hizmetler
+topbar-mode-legend-tx = gönderir
+topbar-mode-legend-rx = yalnızca alım
+topbar-digi-image = Görüntü
+topbar-digi-data = Veri
+topbar-digi-aviation = Havacılık
+topbar-digi-sea = Deniz
+topbar-digi-probes = Sondalar
 
 ## Üst çubuk: Sistem kutusunun pencere çipleri.
 
@@ -2297,7 +2320,6 @@ topbar-chip-public-sdr = GENEL SDR
 topbar-chip-mail = POSTA
 topbar-chip-mem = HAFIZA
 topbar-chip-scan = TARA
-topbar-chip-hfdl = HFDL
 topbar-chip-grid = LOKATÖR
 topbar-chip-amp = AMP
 topbar-chip-settings = ⚙ AYARLAR
@@ -4080,7 +4102,6 @@ scanner-move-don-t-stop-channel = Devam edin ve bu kanalda bir daha durmayın
 adsb-starting-ads-b-decoder = ADS-B çözücüsü başlatılıyor…
 adsb-ads-b = ADS-B
 adsb-t-1090-mhz-mode-s = 1090 MHz Mode S
-adsb-tune-receiver-1090-000-mhz = Alıcıyı dünya çapındaki ADS-B aşağı bağlantısı olan 1090,000 MHz'e ayarlayın. Yalnızca bir kanal vardır.
 adsb-setup = KURULUM
 adsb-timeouts-trail-length-how-far = Zaman aşımları, iz uzunluğu ve hız vektörlerinin ne kadar ileriye uzandığı
 adsb-aircraft = UÇAKLAR
@@ -4097,7 +4118,7 @@ adsb-last-frame-accepted-aircraft = Bu uçaktan kabul edilen son çerçeve
 adsb-ads-b-setup = ADS-B Kurulumu
 adsb-drop-map-after = Haritadan şundan sonra düşür
 adsb-without-position-report = konum raporu olmadan
-adsb-past-aircraft-comes-off-map = Bundan sonra uçak haritadan çıkar ve satırı griye döner. Soluk değildir: eski bir konumdaki soluk bir kare, hâlâ bir uçağın nerede olduğu iddiasıdır, gerçek olanlarla aynı mürekkeple.
+adsb-past-aircraft-comes-off-map = Bundan sonra uçak haritadan çıkar ve satırı griye döner. Soluk değildir: eski bir konumdaki soluk bir simge, hâlâ bir uçağın nerede olduğu iddiasıdır, gerçek olanlarla aynı mürekkeple.
 adsb-drop-list-after = Listeden şundan sonra düşür
 adsb-nothing-heard-all = hiçbir şey duyulmadan
 adsb-trail-length = İz uzunluğu
@@ -4511,6 +4532,8 @@ hfdl-listen = DİNLE
 hfdl-switches-engine-s-hfdl-downconverter = Motorun HFDL aşağı dönüştürücüsünü ve çözücüsünü açar ya da kapatır. Çözme, pencere açık olsun ya da olmasın 24 kHz'lik bir şerit ve bir çalışan iş parçacığı maliyeti taşır.
 hfdl-channel-assigned-frequency-listen-anything = Dinlenecek kanal (atanmış frekans). Bantta her şey çalışır — HFDL istasyonları 2,8 ile 22 MHz arasında yayın yapar — buraya ortalanmış sabit 24 kHz'lik bir şeride karşı.
 hfdl-save-hfdl-decode-log-file = HFDL çözüm günlüğünü bir dosyaya kaydedin
+hfdl-riverhead-northern-atlantic-north-america = Riverhead (kuzey Atlantik/kuzey Amerika) — varsayılan ve çözücünün doğrulandığı kanal.
+hfdl-hfdl-assigned-frequency = Bir HFDL atanmış frekansı.
 hfdl-one-your-saved-channels-click = Kayıtlı kanallarınızdan biri — ayarlamak için tıklayın, kaldırmak için sağ tıklayın.
 hfdl-hfdl-selected-but-decoding-off = HFDL seçili ama çözme kapalı — yukarıdaki DİNLE'ye basın
 hfdl-decodes = ÇÖZÜMLER
@@ -4523,6 +4546,7 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
+rade-freedv-v1-digital-voice = FreeDV V1 dijital ses
 rade-tx = ● TX
 rade-mute-analog = ANALOG'U SUSTUR
 rade-mute-demodulated-audio-so-only = Demodüle edilmiş sesi susturun; böylece yalnızca çözülmüş konuşma duyulur. Aksi halde modemin çalacak bir şeyi olmadığında ham sinyal geçirilir — o tıslama, bir yayını senkron olmadan önce bulmanın yoludur; bu yüzden ayarlarken bunu kapalı bırakın.
@@ -4645,6 +4669,7 @@ awards-dxcc-entities = DXCC varlıkları
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Çözücünün geçiş bandındaki ses.
+acars-blocks-framed-blocks-whose-check = Çerçevelenen bloklar ve denetim dizisi başarısız olan bloklar.
 acars-starting-acars-receiver = ACARS alıcısı başlatılıyor…
 acars-channel = KANAL
 acars-tune-dial-here = Skalayı buraya ayarlayın.
@@ -4735,6 +4760,8 @@ speech-browser-client-cannot-speak-yet = tarayıcı istemcisi henüz konuşamıy
 ## freqdisplay (src/widgets/freq_display.rs)
 
 freqdisplay-double-click-type-frequency = Bir frekans yazmak için çift tıklayın
+freqdisplay-right-click-sets-step = Bu basamağın adımlarıyla ayarlamak için sağ tıklayın
+freqdisplay-shift-right-click-zeros = Bu basamağı ve sağındakileri sıfırlamak için Shift + sağ tık veya orta tık
 freqdisplay-tap-type-frequency = Bir frekans yazmak için dokunun
 
 ## solarstate (src/solar3d/state.rs)
@@ -4935,8 +4962,6 @@ hfdl-save-current-channel-khz-one = Geçerli kanalı ({ $cur_khz } kHz) kendi ç
 hfdl-aircraft = { $aircraft } uçak
 hfdl-bursts = { $bursts } patlama
 hfdl-decodes-2 = { $decodes } çözüm
-hfdl-crc = CRC { $ok } iyi · { $bad } hatalı
-hfdl-crc-tip = Başarısız CRC: { $hdr } çerçeve başlığı (tüm patlama kaybolur; patlama sanılan gürültü dahil) ve iyi patlamalar içinde { $msg } mesaj.
 hfdl-fixed = { $fec } düzeltildi
 
 ## ism: değerli iletiler (src/app/ism.rs)
@@ -4997,11 +5022,11 @@ net-channel-import-channel-s-read = Kanal içe aktarma: { $n } kanal okundu{ $sk
 
 ## acars: değerli iletiler (src/app/panels/acars.rs)
 
+acars-frames-bad = { $frames } çerçeve · { $bad } hatalı
 acars-mode = mod { $mode }
 
 ## adsb: değerli iletiler (src/app/panels/adsb.rs)
 
-adsb-aircraft-3 = { $aircraft } uçak
 adsb-frames = { $frames } çerçeve
 adsb-preambles = { $preambles } ön ek
 adsb-bad-crc = { $bad_crc } hatalı CRC
@@ -5649,9 +5674,6 @@ nr-level-nr2-high = NR2 Yüksek
 nr-level-df-low = DFNR Düşük
 nr-level-df-med = DFNR Orta
 nr-level-df-high = DFNR Yüksek
-nr-level-bc-low = BCST Low
-nr-level-bc-med = BCST Med
-nr-level-bc-high = BCST High
 nr-strength-low = Düşük
 nr-strength-med = Orta
 nr-strength-high = Yüksek
@@ -6032,9 +6054,120 @@ textmodem-psk-coded-hint =
            *[other] taşıyıcı
         }, { $code }, { $bw } Hz genişlik
 
-topbar-sk-filter-after-nr-hint = SK, RNN/DFNR'den sonra — dolayısıyla AGC'den de sonra: filtrenin aldığı geri gelmez (yanındaki güçlendirmeye bak); kapalı: seviyeyi geri getiren AGC'den önce
-topbar-sk-filter-boost-hint = SK filtresinden sonra güçlendirme, 0–18 dB (5 dB), tam ölçeğin altında yumuşak sınırlı: NR'den sonra filtrenin aldığı seviyeyi kimse geri getirmez
-topbar-sk-filter-boost-before-nr = NR'den önce AGC seviyeyi geri getirir; güçlendirme yalnızca NR'den sonra çalışır
-hfdl-map = HARİTA
-hfdl-map-tip = Uçak haritasını göster. Kapalıyken kod çözme günlüğü tüm genişliği alır; 3B küredeki HFDL katmanı da uçakları gösterir.
-solar-hfdl-aircraft = HFDL panelindeki uçaklar ve kartında gösterilen uçak için yer istasyonuna giden yol
+
+## hfdl: yer istasyonları (src/app/hfdl.rs)
+
+hfdl-stations = İSTASYONLAR
+hfdl-no-station-heard-yet = Henüz hiçbir yer istasyonu duyulmadı. Bir istasyonun squitter'ı, kullandığı kanallarda yaklaşık 32 sn'de bir tekrarlanır; liste, ağın sistem tablosu alındığında da dolar.
+hfdl-station-heard = { $mhz } MHz'de { $age } önce duyuldu
+hfdl-station-squitters = { $n } squitter
+hfdl-station-not-heard = henüz duyulmadı
+hfdl-station-channel-hint = { $mhz } MHz'e ayarlayın. Yeşil: istasyon şu anda bu kanalda çalışıyor.
+hfdl-station-channels-unknown = Ağ sistem tablosunu yayınlayana kadar kanallar bilinmiyor.
+hfdl-chip-stations = Kullanan: { $stations }
+hfdl-chip-working = { $station } bu kanalda çalışıyor — { $age } önce duyuldu
+
+## hfdl: ACARS iletileri (src/app/hfdl.rs)
+
+hfdl-messages = İLETİLER
+hfdl-no-acars-yet = Henüz ACARS iletisi yok. Havayolu iletileri squitter'lar arasındaki veri bağlantısının içinde taşınır; bu, VHF'dekine göre çok daha seyrektir. Duyulanlar, çözüm günlüğü onları geride bıraktıktan sonra burada saklanır.
+hfdl-save-hfdl-acars-messages-csv = ACARS iletilerini bir CSV dosyasına kaydedin
+hfdl-acars-downlink = Uçaktan yere
+hfdl-acars-uplink = Yerden uçağa
+hfdl-acars-crc-bad = CRC
+hfdl-acars-crc-bad-hint = İletinin kendi denetim dizisi eşleşmedi, bu yüzden metnin bir kısmı yanlış olabilir. İletinin taşındığı veri bağlantısı çerçevesi ise kendi denetimini geçti.
+hfdl-acars-more = devamı…
+hfdl-acars-more-hint = Daha uzun bir iletinin bir parçası — devam eden bloklar var.
+
+## hfdl: uçak listesi (src/app/hfdl.rs)
+
+hfdl-aircraft-list = UÇAKLAR
+hfdl-no-aircraft-heard-yet = Henüz hiçbir uçak duyulmadı. Bir uçak, ilk aşağı bağlantısından — bir oturum açma, bir konum raporu, bir ACARS iletisi — itibaren burada görünür; haritaya hiç konum göndermese de.
+hfdl-aircraft-position = { $lat }, { $lon } konumunda · { $age } önce
+hfdl-aircraft-from-you = { $km } km, sizden { $bearing }°
+hfdl-aircraft-logged-off = oturumu kapatıldı
+hfdl-aircraft-no-position-hint = Henüz konum bildirilmedi, bu yüzden haritada yanıp sönecek bir şey yok
+hfdl-aircraft-filter-hint = Yalnızca bu uçağın çözümlerini gösterir: filtreyi ayarlar ve ÇÖZÜMLER'i açar
+hfdl-col-reg = TESCİL
+hfdl-col-flight = UÇUŞ
+hfdl-col-heard = DUYULDU
+hfdl-col-station = İSTASYON
+hfdl-col-mhz = MHz
+hfdl-col-snr = dB
+hfdl-col-msgs = İLT.
+hfdl-col-dist = KM
+hfdl-col-last = SON İLETİ
+hfdl-aircraft-sort-hint = Bu sütuna göre sırala; tersine çevirmek için yeniden tıklayın
+hfdl-aircraft-blink-hint = Bu uçağı haritada yanıp söndür
+
+## hfdl: aynı anda birden çok kanal (src/app/hfdl.rs)
+
+hfdl-chip-multi-hint = Yalnızca bu kanalı dinlemek için tıklayın; diğerleriyle birlikte çözmek için Ctrl-tıklama (Mac'te ⌘-tıklama) yapın.
+hfdl-left-out-hint = İstendi ama çözülmedi: diğer kanallarla şeridi paylaşamayacak kadar uzak (en fazla 200 kHz) ya da alıcının penceresinin dışında.
+hfdl-nearby = + YAKIN
+hfdl-nearby-hint = Geçerli kanalla bir şeridi paylaşacak kadar yakın olan her kanalı da çözün — birbirlerinden 200 kHz'den az uzakta ve alıcının penceresi içinde, en fazla sekiz tane.
+hfdl-nearby-none-hint = Hiçbir başka kanal şeridi paylaşamaz: hiçbiri yeterince yakın değil, sekiz yerin hepsi dolu ya da alıcının penceresi çok dar.
+hfdl-single-hint = Kadranın üzerinde olduğu tek kanala geri dön
+hfdl-lane-label = KANALLAR
+
+## hfdl: otomatik izleme (src/app/hfdl.rs)
+
+hfdl-auto = AUTO
+hfdl-auto-hint = Açık bir bandı kendi kendine bulun: üzerinde yer istasyonları duyulduğu sürece orada kalır; yaklaşık bir buçuk dakikadır hiçbiri duyulmadığında, bir sonraki banda geçer — gündüz daha yüksek, gece daha alçak olanlara, kareniz esas alınarak; bir istasyonun çalıştığını bildirdiği bant ise diğerlerinden önce gelir — ve o bandın tüm kanallarını birden alır. Elle bir kanal seçmek bunu kapatır.
+hfdl-follow-starting = AUTO · çözücü bekleniyor…
+hfdl-follow-parked = AUTO · { $mhz } MHz açık — { $station } { $age } önce duyuldu
+hfdl-follow-listening = AUTO · { $mhz } MHz'de dinleniyor; hiçbir şey duyulmazsa { $secs } sn sonra sonraki bant
+
+## hfdlmap: yer istasyonları (src/hfdl_map.rs)
+
+hfdlmap-gs-heard = { $age } önce duyuldu
+hfdlmap-gs-not-heard = son zamanlarda duyulmadı — sistem tablosundan biliniyor
+
+## hfdl: banda göre kanallar (src/app/hfdl.rs)
+
+hfdl-band-label = MHz
+hfdl-band-hint = { $mhz } MHz kanallarını göster. Yeşil: bunlardan birinde şu anda bir istasyon çalışıyor; altı çizili: bunlardan biri çözülüyor.
+
+## hfdl: hesaplanan rota ve hız (src/app/hfdl.rs)
+
+hfdl-col-calc-trk = HES. ROTA
+hfdl-col-calc-kt = HES. KT
+hfdl-col-calc-hint = Uçağın son iki konum raporundan hesaplanır — yer üzerindeki rota ve ikisi arasındaki ortalama yer hızı. Uçak tarafından bildirilmez: HFDL konum raporları ikisini de içermez.
+
+## hfdl: akışlar (src/app/hfdl.rs)
+
+hfdl-feeds = AKIŞLAR
+hfdl-feeds-hint = Çözülenleri bu panel dışında başka bir yere gönderin — Airframes'e ya da kendi programlarınıza. Siz açana kadar hepsi kapalıdır.
+hfdl-station-id = İstasyon kimliği
+hfdl-station-id-hint = Gönderilen her çerçeveye eklenir. Airframes akışınızı bu kimliğe atfeder ve XX-YYYY-HFDL biçiminde bir kimlik ister: baş harfleriniz, bir havalimanı kodu ya da yer belirteci ve mod. Harfler, rakamlar, - ve _, en fazla 32.
+hfdl-station-id-bad = Yalnızca harfler, rakamlar, - ve _, en fazla 32 karakter.
+hfdl-feed-airframes = Airframes'e gönder (feed.airframes.io)
+hfdl-feed-airframes-hint = Çözülen her çerçeveyi — squitter'ları, konumları, ACARS iletilerini — istasyon kimliğinizle birlikte Airframes'in HFDL girişine (TCP, 5556 numaralı bağlantı noktası) dumphfdl'in okuduğu biçimde, dumphfdl'in JSON'u olarak gönderir. Akışınız bu kimlikle airframes.io'da görünür. Bu kapalıyken hiçbir şey gönderilmez.
+hfdl-feed-needs-id = Gönderilmedi: önce bir istasyon kimliği girin.
+hfdl-feed-sent = { $n } çerçeve gönderildi
+hfdl-feed-json = Aynı JSON'u şuraya gönder (UDP host:port, virgülle ayrılmış)
+hfdl-feed-json-hint = dumphfdl'in JSON'unu okuyan kendi programlarınız — acarshub (HFDL girişi genellikle 5556 numaralı UDP bağlantı noktasıdır), bir kayıt aracı, bir betik. Her birine çerçeve başına bir datagram, dumphfdl'in decoded:json UDP çıktısının gönderdiği gibi. İstasyon kimliği gerekmez. Alanı terk ettiğinizde uygulanır.
+hfdl-feed-json-bad = Bir host:port değil: { $targets }
+hfdl-feed-sbs = BaseStation bağlantı noktası (SBS)
+hfdl-feed-sbs-hint = Uçak konumlarını bu TCP bağlantı noktasında BaseStation satırları olarak sunar; Virtual Radar Server, PlanePlotter ve benzerleri için — dumphfdl'in basestation çıktısının yazdığı satırların aynısı. 0 kapalıdır. 30003, her zamanki BaseStation bağlantı noktasıdır; bu bilgisayardaki bir ADS-B çözücü onu zaten sunuyorsa başka bir tane seçin. Alanı terk ettiğinizde uygulanır.
+hfdl-feed-sbs-lan = Diğer bilgisayarların bağlanmasına izin ver
+hfdl-feed-sbs-lan-hint = Kapalı: yalnızca bu bilgisayardaki programlar bağlanabilir. Açık: bu bilgisayara ağ üzerinden ulaşabilen herhangi bir bilgisayar bağlanabilir.
+hfdl-feed-sbs-status = { $clients ->
+       *[other] { $clients } istemci bağlı
+    } · { $n } konum gönderildi
+
+backend-perseus = Microtelecom Perseus (USB)
+
+settings-radio-no-perseus-found-press = Perseus alıcı bulunamadı — yeniden tarayın
+
+settings-radio-settled-at-open = açılışta sabitlenir: alıcı bu hız için FPGA'sını yeniden programlar, değiştirmek radyoyu yeniden açar
+
+settings-radio-preselector = Ön seçici
+
+settings-radio-preselector-hover = Alıcının ön seçici filtresi. Yalnızca 1,5 MHz üzerinde kullanılabilir; altında radyo onu devre dışı bırakır, çünkü devredeyken bandı değil sinyali kaldırırdı.
+
+settings-radio-perseus-below-1-5-mhz = Yalnızca alım. 1,5 MHz altında ön seçici otomatik olarak devre dışı bırakılır: orada devredeyken yayın bandını değil sinyali kaldırır.
+
+settings-radio-dither-hover = ADC'de donanım dithering: en alt bitler doğrusal kalsın diye biraz gürültü ekler. Sessiz bant için kapalı, daha temiz ölçüm için açık.
+
+settings-radio-preamp-hover = ADC'nin ön yükselticisi: alıcının ikinci kazanç katı, yaklaşık 10 dB. Sessiz bir bant gerekmiyorsa kapalı: gürültü tabanını sinyalle birlikte yükseltir.

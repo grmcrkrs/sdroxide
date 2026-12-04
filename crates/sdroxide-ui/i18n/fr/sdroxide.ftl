@@ -29,6 +29,7 @@ ui-theme-dracula = Dracula
 ui-theme-catppuccin-mocha = Catppuccin mocha
 ui-theme-catppuccin-latte = Catppuccin latte
 ui-theme-modern-minimalist = Minimaliste moderne
+ui-theme-simplesdr = SimpleSDR
 
 chrome-style-angled = Anguleux
 chrome-style-rectangular = Rectangulaire
@@ -85,6 +86,9 @@ settings-ui-tuning-snap = Le premier appui aligne sur le pas
 settings-ui-smoothing = Lissage de la cascade
 settings-ui-smoothing-interpolate = Interpoler
     .hint = Mélange chaque pixel de l'écran avec les cases et les lignes qui l'entourent, pour qu'un signal paraisse continu quand l'affichage est plus large que la transformée. Désactivez-le pour une cascade rectangulaire — un bloc par case, une ligne par balayage — ce qui est nécessaire pour lire la forme d'un signal sur l'image : un signal interpolé ne se distingue pas d'un signal réellement plus large. Une FFT plus grande (la puce FFT) est l'autre moitié de la solution.
+settings-ui-waterfall-time-labels = Heures de la cascade
+settings-ui-waterfall-time-labels-show = Étiquettes UTC à gauche
+    .hint = Inscrit l'heure UTC à côté des lignes horaires de la cascade. Désactivé, les lignes discrètes restent et marquent toujours les heures rondes, sans les étiquettes.
 settings-ui-clock = Horloge
 settings-ui-clock-show = UTC + heure locale sur le panoramique
     .hint = Une horloge murale en haut à droite du panoramique, en UTC et à votre heure.
@@ -324,7 +328,7 @@ settings-added-radio-s-s-meter =
 settings-t-0-db = 0 dB
 settings-antenna-somewhere-else-no-locator = L'antenne est ailleurs et aucun locator n'est défini, donc rien de ce qu'entend cette radio n'est transmis à PSK Reporter, WSPRnet ou FreeDV Reporter. Saisissez le locator du récepteur ci-dessus pour transmettre depuis lui.
 settings-ranges-are-mhz-low-high = Les plages sont en MHz, bas-haut, séparées par des virgules : 144-146, 430-440 — soit 144000000-146000000 Hz et 430000000-440000000 Hz. Ce sont des fréquences de cadran : un décalage de convertisseur ne les déplace pas. Le décalage de convertisseur ci-dessus est le champ en hertz. Laissez une plage vide pour utiliser ce que le périphérique annonce de lui-même ; un périphérique qui n'annonce rien est pris au mot.
-settings-careful-rtl-sdr-blog-v4 = Attention avec un RTL-SDR : le Blog V4 convertit déjà vers le haut en dessous de 28,8 MHz ; un décalage négatif qui amène le matériel dans cette zone se décale donc deux fois.
+settings-careful-rtl-sdr-blog-v4 = Attention avec un RTL-SDR : le Blog V4/V4L convertit déjà vers le haut en dessous de 28,8 MHz ; un décalage négatif qui amène le matériel dans cette zone se décale donc deux fois.
 settings-transmit-audio = Audio d'émission
 settings-use = utilisé
 settings-every-stage-off = tous les étages désactivés
@@ -563,12 +567,17 @@ settings-controls-panadapter-mouse = Souris sur le panoramique
 settings-controls-wheel = Molette
 settings-controls-wheel-shift = Molette + Maj
 settings-controls-tune-step = Pas d'accord
+settings-controls-points-per-step = Défilement fluide par pas
+settings-controls-points-per-step-hover = Quantité de défilement fluide qui vaut un pas, en points : un pavé tactile, une molette latérale libre, une molette qui signale un cran par morceaux. Plus petit, c'est plus rapide. Une molette qui signale des crans entiers fait un pas par cran, quelle que soit cette valeur.
 settings-controls-zoom-rate = Vitesse de zoom
 settings-controls-click-tune-rounding = Arrondi de l'accord au clic
+settings-controls-click-tune-rounding-cw = Arrondi de l'accord au clic (CW)
 settings-controls-invert-wheel-direction = Inverser le sens de la molette
 settings-controls-left-drag-tunes-well-pans = Le glissement gauche accorde en plus de déplacer la vue
 settings-controls-off-makes-left-drag-pan = Désactivé, le glissement gauche ne fait que déplacer la vue, comme le glissement droit.
 settings-controls-scroll-digit-frequency-readout-tune = Faire défiler un chiffre de l'affichage de fréquence pour l'accorder
+settings-controls-side-wheel-fine = La molette latérale accorde par dixièmes du pas
+settings-controls-side-wheel-fine-hover = Le défilement latéral sur le panadaptateur — une molette latérale, une molette inclinable, deux doigts en travers d'un pavé tactile — accorde d'un dixième du pas d'accord à la fois, quel que soit le réglage de la molette.
 settings-controls-both-wheel-actions-are-tune = Les deux actions de la molette sont Accorder — il ne reste aucun moyen de zoomer.
 settings-controls-restore-mouse-defaults = Rétablir les valeurs par défaut de la souris
 settings-controls-mouse-buttons = Boutons de souris
@@ -735,6 +744,13 @@ settings-picup-sstv-dir = Dossier SSTV
 settings-picup-weather-fax = Fax météo
 settings-picup-wefax-dir = Dossier WEFAX
 settings-picup-empty-login-directory = Vide : le répertoire de connexion.
+settings-folders-heading = Dossiers des images reçues
+settings-folders-explain = Où cette station enregistre ce qu'elle reçoit. Le chemin se trouve sur la machine à laquelle la radio est reliée : un écran distant peut le saisir mais pas le parcourir. Les images déjà enregistrées restent listées.
+settings-folders-sstv = Dossier SSTV
+settings-folders-wefax = Dossier WEFAX
+settings-folders-not-absolute = ⚠ Chemin non absolu — ignoré, le dossier par défaut est utilisé.
+settings-folders-empty-default = Vide utilise le dossier par défaut. Si un dossier ne peut pas être créé (disque non branché), le dossier par défaut sert jusqu'à ce que ce soit possible.
+settings-folders-apply = APPLIQUER
 settings-picup-file-names = Noms de fichiers
 settings-picup-format = Format
 settings-picup-add-extension = ajouter l'extension
@@ -818,8 +834,6 @@ settings-relay-line = Ligne
 settings-relay-transmitting = L'émission correspond à
 settings-relay-high-line = une ligne haute
 settings-relay-most-opto-isolated-interfaces-pull = La plupart des interfaces opto-isolées tirent la ligne vers le bas lorsque l'appareil émet, donc c'est généralement désactivé
-settings-relay-belongs-radio = Appartient à la radio
-settings-relay-which-radio-tab-sensed-transceiver = Quel onglet radio est le transceiver détecté. Sur une station avec une seule radio, c'est 1 et rien n'en dépend.
 settings-relay-needs-serial-port-handshake-lines = Nécessite un port série — les lignes de handshake s'y trouvent.
 settings-relay-wiring-only-fail-safe-survives = Le câblage est la seule sécurité qui survit à ce programme.
 settings-relay-choose-tx-closes-so-de = Choisissez « Émission ferme » pour que le contact *désénergisé* soit l'état voulu lorsque la carte est débranchée, que l'ordinateur est éteint ou que sdroxide ne tourne pas. Câblé de sorte que désénergisé signifie mis à la masse, un relais mort laisse le SDR sourd — gênant, mais sûr. Câblé à l'inverse, un relais mort plus une émission donnent un étage d'entrée mort. Avec un vrai amplificateur derrière, prenez la première option.
@@ -1036,6 +1050,7 @@ settings-profiles-delete = Supprimer « { $name } »
 
 settings-relay-not-usable = Pas encore utilisable : { $why }
 settings-relay-receiving = réception
+settings-relay-owned-by-this-radio = attribué à cette radio
 settings-relay-rx-tx-words = { $rx } / TX { $tx }
 
 ## Settings window, Servers: messages with values
@@ -1402,7 +1417,7 @@ settings-radio-applies-immediately-no-reconnect-tuner = S'applique immédiatemen
 settings-radio-crystal-error-parts-per-million = Erreur du quartz en parties par million. Lancez avec RUST_LOG=sdroxide_rtlsdr=debug et le journal affiche l'erreur d'horloge mesurée après environ 20 secondes — c'est ce nombre-là qu'il faut saisir. S'applique immédiatement.
 settings-radio-hf-reception = Réception HF
 settings-radio-tuner-itself-starts-24-mhz =
-    L'accord lui-même commence à 24 MHz. Un RTL-SDR Blog V4 convertit vers le haut en dessous de cette valeur, matériellement ; les autres clés n'atteignent la HF qu'en échantillonnant directement le CAN, par le port HF du V3. Automatique confie tout ce qui est sous 24 MHz au CAN et tout ce qui est au-dessus à l'accord.
+    L'accord lui-même commence à 24 MHz. Un RTL-SDR Blog V4/V4L convertit vers le haut en dessous de cette valeur, matériellement ; les autres clés n'atteignent la HF qu'en échantillonnant directement le CAN, par le port HF du V3. Automatique confie tout ce qui est sous 24 MHz au CAN et tout ce qui est au-dessus à l'accord.
 
     L'échantillonnage direct couvre toutes les bandes HF, 17 m et 15 m compris — elles arrivent dans la seconde zone de Nyquist du CAN, dans le bon sens. Rien ne filtre toutefois l'entrée du CAN, donc ce qui se trouve à 28,8 MHz moins le cadran arrive avec elles : 10,7 MHz sous le 17 m, 7,726 MHz sous le 15 m.
 
@@ -1870,8 +1885,6 @@ settings-radio-both-tuners-running-api-fixes = Les deux accords en marche, l'API
 settings-radio-rates-below-2-msps-run = Les taux inférieurs à 2 Msps font tourner le CAN à 2 Msps et décimer dans le service. Prend effet à Appliquer.
 settings-radio-reduced-adc-resolution = {"  "}(résolution du CAN réduite)
 topbar-sdrplay-if-hint = Un tuner en FI basse (1,620 MHz) au lieu de FI nulle : ni pic DC, ni fuite d'OL, ni image au centre. Par défaut jusqu'à 2 Msps ; un débit plus large passe en FI nulle, et un clic y ramène à 2 Msps en FI basse. Basculer rouvre la radio.
-topbar-sdrplay-if-low-hint = FI basse (1,620 MHz) : ni pic DC, ni fuite d'OL, ni image au centre. Clic : FI nulle, pour plus de 2 Msps.
-topbar-sdrplay-if-zero-hint = FI nulle : pic DC, fuite d'OL et image au centre ressemblent à des signaux. Réduire la bande à 2 Msps pour la FI basse, sans ces artefacts : clic.
 topbar-sdrplay-if-dual = Un RSPduo avec ses deux tuners est déjà en FI basse
 settings-radio-if-bandwidth = Largeur de la FI
 settings-radio-low-if = FI basse
@@ -1886,6 +1899,8 @@ settings-radio-lets-if-gain-reduction-go = Permet à la réduction de gain FI de
 settings-radio-allow-if-gain-reduction-below = Autoriser la réduction de gain FI sous 20 dB
 settings-radio-front-end-attenuation-steps-0 = Atténuation d'entrée par pas : 0 est le gain maximal, chaque pas vers le haut enclenche davantage d'atténuation. Certaines bandes ont moins de pas — le pilote borne la valeur et conserve votre choix pour quand vous revenez accorder ; la réglette ici s'arrête à ce que la bande où se trouve la radio accepte. Un choix plus élevé fait sur une autre bande est conservé et reste affiché à côté. Applique immédiatement.
 settings-radio-t-0-max-gain = 0 = gain maximal
+settings-radio-sdrplay-auto-lna = LNA automatique
+settings-radio-sdrplay-auto-lna-hover = Laisse le récepteur choisir lui-même son état de LNA. Il ajoute de l’atténuation tant que le convertisseur sature ou que l’AGC FI est en butée, et la retire dès qu’il le peut. L’état de LNA ci-dessus devient le gain maximal qu’il peut utiliser. C’est aussi un clic sur le libellé LNA dans la fenêtre principale. S’applique immédiatement.
 settings-radio-reference-error-parts-per-million-2 = Erreur de référence en parties par million, appliquée par le périphérique lui-même. Applique immédiatement.
 settings-radio-radio-s-tuner = L'accord de cette radio
 settings-radio-tuner = Accord
@@ -1952,6 +1967,10 @@ settings-radio-socket = Sa prise
 settings-radio-same-first = Identique à la première
 settings-radio-gain-2 = Son gain
 settings-radio-set-low-coupled-sample-your = À régler BAS. L'échantillon couplé de votre propre émetteur est un signal fort, et une chaîne de rétroaction poussée en compression mesure mal la courbe de l'amplificateur — elle enseigne à la correction sa propre distorsion. Partez du bas et utilisez l'atténuateur du coupleur.
+settings-radio-pluto-rx2 = Seconde chaîne de réception (RX2)
+settings-radio-pluto-rx2-intro = Sur une carte 2R2T (Pluto+, PlutoSky R2 avec un firmware 2R2T), cette radio peut garder RX2 pour elle : comme seconde antenne, ou comme échantillon de votre propre émetteur pour PureSignal. RX2 partage l'oscillateur et l'horloge de RX1, donc entend la même plage au même instant, et fonctionne à gain fixe, AGC coupé. Tant qu'elle sert ici, elle n'est pas libre pour un second onglet radio. Un changement d'usage prend effet à Appliquer.
+settings-radio-pluto-rx2-gain = Gain RX2
+settings-radio-pluto-ps-needs-full-duplex = PureSignal demande le duplex intégral activé et les broches PTT désactivées : le coupleur n'est entendu que si la réception continue pendant l'émission.
 settings-radio-set-so-both-aerials-show = À régler pour que les deux antennes affichent à peu près le même bruit de fond. C'est le réglage sur lequel repose tout le reste : la combinaison pondère les deux branches par leur bruit, et une seconde chaîne poussée en compression remet au filtre une copie déformée du brouillage — qui ne peut pas être soustraite d'une copie non déformée.
 settings-radio-table-steps-2 = Pas du tableau
 settings-radio-how-finely-correction-follows-amplifier = La finesse avec laquelle la correction suit la courbe de l'amplificateur. Davantage de pas suivent un coude plus net, mais chacun doit être appris à partir des échantillons qui y sont tombés — et le haut d'un histogramme d'amplitude de parole est mince. Trente-deux suffisent pour la courbe lisse qu'a réellement un amplificateur HF. Modifier ce réglage recommence la correction.
@@ -2022,14 +2041,16 @@ topbar-radio = RADIO
 topbar-tune-voice-keyer-drive-mic = Accord, le manipulateur vocal, et les niveaux d'excitation et de micro
 topbar-transmit = ÉMISSION
 topbar-tune = {" "}ACCORD{" "}
+topbar-two-tone = {" "}2T{" "}
+topbar-two-tone-hover = Test deux tons : émet 700 Hz et 1900 Hz ensemble au niveau d'Accord, jusqu'à un nouveau clic. Son enveloppe va de rien au maximum, ce qui montre nettement les produits d'intermodulation d'un amplificateur sur un second récepteur, et c'est le signal dont PureSignal apprend le plus vite — une porteuse fixe ne lui apprend qu'un point. Utilisez une charge fictive.
 topbar-panadapter-two-layers-their-speeds = Le panoramique — ses deux couches, leurs vitesses et leur détail, la mémoire de crête — ainsi que le contraste de la cascade, la taille de la FFT et les skimmers
 topbar-display = AFFICHAGE
 topbar-logbook-spots-awards-memories-scanner = Journal, spots, distinctions, mémoires, le scanner, les réglages et le manuel
 topbar-system = SYSTÈME
 topbar-linked = Lié
 topbar-not-linked = Non lié
-topbar-bar-trace = barre / tracé
-topbar-needle-bar-trace = aiguille / barre / tracé
+topbar-bar-trace = barre / LED / tracé
+topbar-needle-bar-trace = aiguille / barre / LED / tracé
 topbar-swap-vfos = Échanger les VFO
 topbar-copy-b = Copier A vers B
 topbar-clip = Presse-papiers : gauche remplit / droit vide
@@ -2071,6 +2092,9 @@ topbar-counted-steps-not-decibels-what =
 
     Compté en pas, non en décibels : ce que vaut un pas relève du récepteur lui-même, et sur un SDRplay cela dépend aussi de la bande. Le bon réglage reste plus de gain.
 topbar-gain = Gain
+topbar-sdrplay-auto-lna-hint =
+    Cliquez sur LNA pour l’automatique : le récepteur choisit lui-même l’état de LNA
+    Allumé = actif ; le curseur fixe alors le gain maximal utilisable
 topbar-plutosdr-s-own-agc-setting =
     {""}
 
@@ -2166,10 +2190,6 @@ topbar-radio-s-own-power-switch =
     Pour que MARCHE atteigne quoi que ce soit, l'extrémité de commande de la radio doit rester éveillée pendant qu'elle est éteinte : le contrôle réseau sur le réseau local, ou un port CI-V encore alimenté par le secteur sur un appareil éteint par la face avant.
 topbar-switch-radio = Allumer la radio
 topbar-switch-radio-off-audio-meters = Éteindre la radio. L'audio et les indicateurs s'arrêtent avec elle.
-topbar-what-second-aerial-click-swap =
-    À quoi sert la seconde antenne — cliquez pour permuter.
-
-    ANNULER la soustrait de la première, avec le gain, la phase et le retard qui alignent une source de bruit locale sur les deux : la forme DSP d'un déphaseur anti-bruit. COMBINER additionne les deux dans la phase qui renforce, pondérées par la qualité d'écoute de chacune — réception en diversité, qui comble les évanouissements.
 topbar-hold = MAINTENIR
 topbar-stop-filter-moving-reach-moment = Arrêter le mouvement du filtre. Utilisez-le dès qu'un zéro apparaît : un filtre laissé en adaptation se réorientera vers ce qui devient le plus fort, et sur une bande calme, c'est la station que vous écoutez.
 topbar-restart = REDÉMARRER
@@ -2267,9 +2287,6 @@ topbar-memory-channels = Canaux mémoire
 topbar-scanner-stopped-signal = Scanner — arrêté sur un signal
 topbar-scanner-running = Scanner — en marche
 topbar-scan-memory-channels-frequency-range = Balayer des canaux mémoire ou une plage de fréquences
-topbar-hfdl-ground-network-decode-log = Réseau au sol HFDL — le journal de décodage et la carte des avions, sous la cascade. Activez le décodeur avec ÉCOUTER dans le panneau.
-topbar-hfdl-ground-network-decoding-now = Réseau au sol HFDL — décodage en cours. Ouvrez le panneau.
-topbar-hfdl-ground-network-aircraft-shortwave = Réseau au sol HFDL — la liaison de données ondes courtes des avions, un canal d'écoute à la fois
 topbar-grid-tracker-worked-maidenhead-squares = Suivi des carrés — carrés Maidenhead travaillés sur une carte, avec ce qui est entendu
 topbar-amplifier-set-up-hardrock-under = Amplificateur — configurez un Hardrock dans Réglages → Amplificateur
 topbar-settings-device-gains-antennas-audio = Réglages — gains des appareils, antennes, périphériques audio
@@ -2281,7 +2298,20 @@ topbar-recent = RÉCENTS
 topbar-recent-empty =
     Se remplit après 3 s sur un poste
 topbar-mode = MODE
-topbar-digital = NUMÉRIQUE
+topbar-recent-more = { $n } DE PLUS
+topbar-recent-less = MOINS
+topbar-mode-tab-voice = Phonie
+topbar-mode-tab-broadcast = Radiodiffusion
+topbar-mode-tab-keyboard = Clavier
+topbar-mode-tab-weak = Signaux faibles
+topbar-mode-tab-utility = Services
+topbar-mode-legend-tx = émet
+topbar-mode-legend-rx = réception seule
+topbar-digi-image = Image
+topbar-digi-data = Données
+topbar-digi-aviation = Aviation
+topbar-digi-sea = Mer
+topbar-digi-probes = Sondes
 
 ## Top bar: the System box's window chips.
 
@@ -2295,7 +2325,6 @@ topbar-chip-public-sdr = SDR PUBLIC
 topbar-chip-mail = MAIL
 topbar-chip-mem = MÉM
 topbar-chip-scan = SCAN
-topbar-chip-hfdl = HFDL
 topbar-chip-grid = CARRÉS
 topbar-chip-amp = AMP
 topbar-chip-settings = ⚙ RÉGLAGES
@@ -4081,7 +4110,6 @@ scanner-move-don-t-stop-channel = Passer à la suite, et ne plus s'arrêter sur 
 adsb-starting-ads-b-decoder = démarrage du décodeur ADS-B…
 adsb-ads-b = ADS-B
 adsb-t-1090-mhz-mode-s = Mode S 1090 MHz
-adsb-tune-receiver-1090-000-mhz = Accordez le récepteur sur 1090,000 MHz, la liaison descendante ADS-B mondiale. Il n'y a qu'un seul canal.
 adsb-setup = CONFIGURATION
 adsb-timeouts-trail-length-how-far = Délais, longueur de traînée et portée des vecteurs de vitesse
 adsb-aircraft = AVIONS
@@ -4098,7 +4126,7 @@ adsb-last-frame-accepted-aircraft = La dernière trame acceptée de cet avion
 adsb-ads-b-setup = Configuration ADS-B
 adsb-drop-map-after = Retirer de la carte après
 adsb-without-position-report = sans rapport de position
-adsb-past-aircraft-comes-off-map = Au-delà, l'avion quitte la carte et sa ligne grisonne. Il n'est pas estompé : un carré pâle à une position périmée reste une affirmation sur l'endroit où se trouve un avion, à la même encre que les vrais.
+adsb-past-aircraft-comes-off-map = Au-delà, l'avion quitte la carte et sa ligne grisonne. Il n'est pas estompé : un symbole pâle à une position périmée reste une affirmation sur l'endroit où se trouve un avion, à la même encre que les vrais.
 adsb-drop-list-after = Retirer de la liste après
 adsb-nothing-heard-all = sans rien avoir entendu du tout
 adsb-trail-length = Longueur de traînée
@@ -4513,6 +4541,8 @@ hfdl-listen = ÉCOUTER
 hfdl-switches-engine-s-hfdl-downconverter = Active ou désactive le convertisseur de fréquence et le décodeur HFDL du moteur. Le décodage coûte une voie de 24 kHz et un fil d'exécution, que la fenêtre soit ouverte ou non.
 hfdl-channel-assigned-frequency-listen-anything = Le canal (la fréquence attribuée) à écouter. Tout ce qui se trouve dans la bande fonctionne — les stations HFDL émettent de 2,8 à 22 MHz — face à une voie fixe de 24 kHz centrée ici.
 hfdl-save-hfdl-decode-log-file = Enregistrer le journal de décodage HFDL dans un fichier
+hfdl-riverhead-northern-atlantic-north-america = Riverhead (Atlantique Nord / Amérique du Nord) — la valeur par défaut, et le canal sur lequel le décodeur a été validé.
+hfdl-hfdl-assigned-frequency = Une fréquence attribuée HFDL.
 hfdl-one-your-saved-channels-click = L'un de vos canaux enregistrés — cliquez pour accorder, clic droit pour supprimer.
 hfdl-hfdl-selected-but-decoding-off = HFDL est sélectionné mais le décodage est désactivé — appuyez sur ÉCOUTER ci-dessus
 hfdl-decodes = DÉCODAGES
@@ -4525,6 +4555,7 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
+rade-freedv-v1-digital-voice = Voix numérique FreeDV V1
 rade-tx = ● TX
 rade-mute-analog = COUPER L'ANALOGIQUE
 rade-mute-demodulated-audio-so-only = Couper l'audio démodulé, pour n'entendre que la parole décodée. Sinon le signal brut passe chaque fois que le modem n'a rien à jouer — ce souffle est ce qui permet de repérer un trafic avant sa synchronisation, donc laissez ceci désactivé pendant l'accord.
@@ -4647,6 +4678,7 @@ awards-dxcc-entities = Entités DXCC
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = Audio dans la bande passante du décodeur.
+acars-blocks-framed-blocks-whose-check = Blocs cadrés, et blocs dont la séquence de contrôle a échoué.
 acars-starting-acars-receiver = démarrage du récepteur ACARS…
 acars-channel = CANAL
 acars-tune-dial-here = Accordez le cadran ici.
@@ -4740,6 +4772,8 @@ speech-browser-client-cannot-speak-yet = le client navigateur ne peut pas encore
 ## freqdisplay (src/widgets/freq_display.rs)
 
 freqdisplay-double-click-type-frequency = Double-cliquez pour saisir une fréquence
+freqdisplay-right-click-sets-step = Clic droit pour accorder par pas de ce chiffre
+freqdisplay-shift-right-click-zeros = Maj + clic droit ou clic du milieu pour mettre à zéro ce chiffre et ceux à sa droite
 freqdisplay-tap-type-frequency = Touchez pour saisir une fréquence
 
 ## solarstate (src/solar3d/state.rs)
@@ -4943,8 +4977,6 @@ hfdl-save-current-channel-khz-one = Enregistrer le canal actuel ({ $cur_khz } kH
 hfdl-aircraft = { $aircraft } avions
 hfdl-bursts = { $bursts } rafales
 hfdl-decodes-2 = { $decodes } décodages
-hfdl-crc = CRC { $ok } bons · { $bad } mauvais
-hfdl-crc-tip = CRC en échec : { $hdr } en-têtes de trame (toute la rafale est perdue ; inclut du bruit pris pour une rafale) et { $msg } messages dans des rafales valides.
 hfdl-fixed = { $fec } corrigés
 
 ## ism: messages with values (src/app/ism.rs)
@@ -5005,11 +5037,11 @@ net-channel-import-channel-s-read = Import des canaux : { $n } canal(aux) lu(s){
 
 ## acars: messages with values (src/app/panels/acars.rs)
 
+acars-frames-bad = { $frames } trames · { $bad } mauvaises
 acars-mode = mode { $mode }
 
 ## adsb: messages with values (src/app/panels/adsb.rs)
 
-adsb-aircraft-3 = { $aircraft } avions
 adsb-frames = { $frames } trames
 adsb-preambles = { $preambles } préambules
 adsb-bad-crc = { $bad_crc } CRC mauvais
@@ -5657,9 +5689,6 @@ nr-level-nr2-high = NR2 fort
 nr-level-df-low = DFNR faible
 nr-level-df-med = DFNR moyen
 nr-level-df-high = DFNR fort
-nr-level-bc-low = BCST Low
-nr-level-bc-med = BCST Med
-nr-level-bc-high = BCST High
 nr-strength-low = Faible
 nr-strength-med = Moyenne
 nr-strength-high = Forte
@@ -6040,9 +6069,121 @@ textmodem-psk-coded-hint =
            *[other] porteuses
         }, { $code }, { $bw } Hz de large
 
-topbar-sk-filter-after-nr-hint = SK après RNN/DFNR — et après l'AGC : ce que le filtre retire reste retiré (voir le gain à côté) ; désactivé : avant l'AGC, qui rétablit le niveau
-topbar-sk-filter-boost-hint = Gain après le filtre SK, 0–18 dB (5 dB), limité en douceur sous la pleine échelle : après le NR rien ne rétablit le niveau retiré par le filtre
-topbar-sk-filter-boost-before-nr = Avant le NR l'AGC rétablit le niveau ; le gain n'agit qu'après le NR
-hfdl-map = CARTE
-hfdl-map-tip = Afficher la carte des avions. Désactivée, le journal prend toute la largeur ; la couche HFDL du globe 3D montre aussi les avions.
-solar-hfdl-aircraft = Avions HFDL du panneau HFDL et le trajet vers la station sol de celui affiché sur sa fiche
+
+## hfdl: ground stations (src/app/hfdl.rs)
+
+hfdl-stations = STATIONS
+hfdl-no-station-heard-yet = Aucune station au sol entendue pour l'instant. Le squitter d'une station se répète toutes les ~32 s sur les canaux qu'elle utilise ; la liste se remplit aussi à partir de la table système du réseau, dès qu'elle a été reçue.
+hfdl-station-heard = entendue il y a { $age } sur { $mhz } MHz
+hfdl-station-squitters = { $n } squitters
+hfdl-station-not-heard = pas encore entendue
+hfdl-station-channel-hint = Accordez-vous sur { $mhz } MHz. Vert : la station travaille sur ce canal en ce moment.
+hfdl-station-channels-unknown = Canaux inconnus tant que le réseau n'a pas diffusé sa table système.
+hfdl-chip-stations = Utilisée par { $stations }
+hfdl-chip-working = { $station } travaille sur ce canal — entendue il y a { $age }
+
+## hfdl: ACARS messages (src/app/hfdl.rs)
+
+hfdl-messages = MESSAGES
+hfdl-no-acars-yet = Aucun message ACARS pour l'instant. Les messages des compagnies aériennes passent dans la liaison de données entre les squitters, bien moins souvent qu'en VHF ; ceux qui sont entendus sont conservés ici après que le journal de décodage les a fait défiler.
+hfdl-save-hfdl-acars-messages-csv = Enregistrer les messages ACARS dans un fichier CSV
+hfdl-acars-downlink = De l'avion vers le sol
+hfdl-acars-uplink = Du sol vers l'avion
+hfdl-acars-crc-bad = CRC
+hfdl-acars-crc-bad-hint = La séquence de contrôle propre au message ne correspondait pas, une partie du texte peut donc être erronée. La trame de liaison de données qui le transportait a, elle, passé son propre contrôle.
+hfdl-acars-more = plus…
+hfdl-acars-more-hint = Une partie d'un message plus long — d'autres blocs suivent.
+
+## hfdl: aircraft list (src/app/hfdl.rs)
+
+hfdl-aircraft-list = AVIONS
+hfdl-no-aircraft-heard-yet = Aucun avion entendu pour l'instant. Un avion apparaît ici dès sa première liaison descendante — une connexion, un rapport de position, un message ACARS —, qu'il envoie ou non une position pour la carte.
+hfdl-aircraft-position = à { $lat }, { $lon } · il y a { $age }
+hfdl-aircraft-from-you = { $km } km, { $bearing }° de vous
+hfdl-aircraft-logged-off = déconnecté
+hfdl-aircraft-no-position-hint = Aucune position signalée pour l'instant : rien à faire clignoter sur la carte
+hfdl-aircraft-filter-hint = Afficher seulement les décodages de cet avion : active le filtre et ouvre DÉCODAGES
+hfdl-col-reg = IMMAT.
+hfdl-col-flight = VOL
+hfdl-col-heard = ÉCOUTÉ
+hfdl-col-station = STATION
+hfdl-col-mhz = MHz
+hfdl-col-snr = dB
+hfdl-col-msgs = MSG
+hfdl-col-dist = KM
+hfdl-col-last = DERN. MSG
+hfdl-aircraft-sort-hint = Trier selon cette colonne ; cliquez à nouveau pour inverser
+hfdl-aircraft-blink-hint = Faire clignoter cet avion sur la carte
+
+## hfdl: several channels at once (src/app/hfdl.rs)
+
+hfdl-chip-multi-hint = Cliquez pour n'écouter que ce canal ; Ctrl-clic (⌘-clic sur Mac) pour le décoder en même temps que les autres.
+hfdl-left-out-hint = Demandé mais non décodé : trop éloigné des autres canaux pour partager leur voie (200 kHz au plus), ou hors de la fenêtre du récepteur.
+hfdl-nearby = + PROCHES
+hfdl-nearby-hint = Décoder aussi chaque canal assez proche pour partager une voie avec celui en vigueur — à 200 kHz au plus les uns des autres et dans la fenêtre du récepteur, huit au maximum.
+hfdl-nearby-none-hint = Aucun autre canal ne peut partager la voie : aucun n'est assez proche, les huit places sont prises, ou la fenêtre du récepteur est trop étroite.
+hfdl-single-hint = Revenir au seul canal sur lequel le cadran est réglé
+hfdl-lane-label = CANAUX
+
+## hfdl: auto-follow (src/app/hfdl.rs)
+
+hfdl-auto = AUTO
+hfdl-auto-hint = Trouver seul une bande ouverte : rester dessus tant que des stations au sol y sont entendues et, lorsqu'aucune ne l'a été depuis environ une minute et demie, passer à la bande suivante — les plus hautes le jour et les plus basses la nuit, selon votre carré locator, et d'abord une bande qu'une station annonce utiliser — en prenant d'un coup tous les canaux de cette bande. Choisir un canal à la main désactive ce mode.
+hfdl-follow-starting = AUTO · attente du décodeur…
+hfdl-follow-parked = AUTO · { $mhz } MHz est ouverte — { $station } entendue il y a { $age }
+hfdl-follow-listening = AUTO · écoute sur { $mhz } MHz ; bande suivante dans { $secs } s si rien n'est entendu
+
+## hfdlmap: ground stations (src/hfdl_map.rs)
+
+hfdlmap-gs-heard = entendue il y a { $age }
+hfdlmap-gs-not-heard = pas entendue récemment — connue par la table système
+
+## hfdl: channels by band (src/app/hfdl.rs)
+
+hfdl-band-label = MHz
+hfdl-band-hint = Afficher les canaux de { $mhz } MHz. Vert : une station travaille sur l'un d'eux ; souligné : l'un d'eux est en cours de décodage.
+
+## hfdl: calculated course and speed (src/app/hfdl.rs)
+
+hfdl-col-calc-trk = CAP CALC.
+hfdl-col-calc-kt = KT CALC.
+hfdl-col-calc-hint = Calculé à partir des deux derniers rapports de position de l'avion : route sur le sol et vitesse sol moyenne entre les deux. Non transmis par l'avion : les rapports de position HFDL ne contiennent ni l'un ni l'autre.
+
+## hfdl: feeds (src/app/hfdl.rs)
+
+hfdl-feeds = FLUX
+hfdl-feeds-hint = Envoyer ce qui est décodé ailleurs que dans ce panneau — vers Airframes, ou vers vos propres programmes. Tout est désactivé tant que vous ne l'activez pas.
+hfdl-station-id = ID de station
+hfdl-station-id-hint = Inscrit dans chaque trame envoyée. Airframes attribue votre flux à cet ID et demande une forme XX-YYYY-HFDL : vos initiales, un code d'aéroport ou un locator, et le mode. Lettres, chiffres, - et _, jusqu'à 32.
+hfdl-station-id-bad = Lettres, chiffres, - et _ uniquement, jusqu'à 32 caractères.
+hfdl-feed-airframes = Envoyer à Airframes (feed.airframes.io)
+hfdl-feed-airframes-hint = Envoyer chaque trame décodée — squitters, positions, messages ACARS — avec votre ID de station à l'entrée HFDL d'Airframes (TCP, port 5556), au format JSON de dumphfdl, celui qu'elle lit. Votre flux apparaît ensuite sur airframes.io sous cet ID. Rien n'est envoyé tant que ceci est désactivé.
+hfdl-feed-needs-id = Non envoyé : indiquez d'abord un ID de station.
+hfdl-feed-sent = { $n } trames envoyées
+hfdl-feed-json = Envoyer le même JSON à (UDP host:port, séparés par des virgules)
+hfdl-feed-json-hint = Vos propres programmes qui lisent le JSON de dumphfdl — acarshub (dont l'entrée HFDL est en général le port UDP 5556), un journal de bord, un script. Un datagramme par trame à chacun, comme l'envoie la sortie UDP decoded:json de dumphfdl. Aucun ID de station nécessaire. Appliqué quand vous quittez le champ.
+hfdl-feed-json-bad = Ce n'est pas un host:port : { $targets }
+hfdl-feed-sbs = Port BaseStation (SBS)
+hfdl-feed-sbs-hint = Servir les positions des avions sous forme de lignes BaseStation sur ce port TCP, pour Virtual Radar Server, PlanePlotter et similaires — les mêmes lignes que celles qu'écrit la sortie basestation de dumphfdl. 0 désactive. 30003 est le port BaseStation habituel ; choisissez-en un autre si un décodeur ADS-B de cet ordinateur l'utilise déjà. Appliqué quand vous quittez le champ.
+hfdl-feed-sbs-lan = Autoriser d'autres ordinateurs à se connecter
+hfdl-feed-sbs-lan-hint = Désactivé : seuls les programmes de cet ordinateur peuvent se connecter. Activé : tout ordinateur pouvant joindre celui-ci sur le réseau le peut.
+hfdl-feed-sbs-status = { $clients ->
+        [one] { $clients } client connecté
+       *[other] { $clients } clients connectés
+    } · { $n } positions envoyées
+
+backend-perseus = Microtelecom Perseus (USB)
+
+settings-radio-no-perseus-found-press = Aucun récepteur Perseus trouvé — relancez la recherche
+
+settings-radio-settled-at-open = fixé à l'ouverture : le récepteur reprogramme son FPGA pour ce débit, le changer rouvre la radio
+
+settings-radio-preselector = Présélecteur
+
+settings-radio-preselector-hover = Le filtre présélecteur du récepteur. Utilisable seulement au-dessus de 1,5 MHz ; en dessous, la radio le met hors circuit, où il supprimerait le signal plutôt que la bande.
+
+settings-radio-perseus-below-1-5-mhz = Réception seule. En dessous de 1,5 MHz, le présélecteur est mis hors circuit automatiquement : là, en circuit, il supprime le signal plutôt que la bande de diffusion.
+
+settings-radio-dither-hover = Dithering matériel dans le CAN : un peu de bruit ajouté pour que ses bits de poids faible restent linéaires. Arrêté pour une bande silencieuse, activé pour une mesure plus propre.
+
+settings-radio-preamp-hover = Le préamplificateur du CAN — le second étage de gain du récepteur, environ 10 dB. Arrêté sauf si une bande silencieuse l'exige : il monte le plancher de bruit avec le signal.

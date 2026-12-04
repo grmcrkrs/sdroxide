@@ -69,6 +69,14 @@ pub trait Demodulator: Send {
     /// every block, so it must be cheap when nothing changes.
     fn set_fm_decrackle(&mut self, _on: bool, _deemph: bool, _dip: f32) {}
 
+    /// SAM's sidebands: plain, combined per frequency (MRC), or one alone, and
+    /// MRC's averaging time. Only SAM acts on it; called every block, so it
+    /// must be cheap when nothing changes.
+    fn set_sam_sideband(&mut self, _sideband: sdroxide_types::SamSideband, _tau_s: f32) {}
+
+    /// MRC+MEM's strength (0–1); only SAM acts on it, called every block.
+    fn set_sam_mem_boost(&mut self, _boost: f32) {}
+
     /// How much of the difference channel is currently mixed in (0 = mono,
     /// 1 = full stereo). Diagnostic; the blend is driven by pilot SNR.
     fn stereo_blend(&self) -> f32 {
@@ -122,6 +130,19 @@ pub trait Demodulator: Send {
     /// it is hundreds of floats several times a second.
     fn set_drm_constellation(&mut self, _channel: Option<DrmChannel>) {}
 
+    /// What the HD Radio decoder has made of the multiplex since this was last
+    /// called, or `None` from a demod that is not decoding HD Radio — and from
+    /// the HD Radio one whenever nothing has moved.
+    fn take_hd_radio(&mut self) -> Option<sdroxide_types::HdRadioStatus> {
+        None
+    }
+
+    /// Re-acquire the HD Radio transmission from scratch.
+    fn reset_hd_radio(&mut self) {}
+
+    /// Decode a different programme of the HD Radio multiplex, 0-based.
+    fn set_hd_program(&mut self, _program: u8) {}
+
 }
 
 /// The channel rate a mode's demodulator wants from the DDC.
@@ -139,14 +160,25 @@ pub fn channel_target(mode: Mode) -> f64 {
 /// asks for a rate at the dial, and a mode whose channel depends on where the
 /// carrier sits has somewhere to say so.
 pub fn channel_target_at(mode: Mode, dial_hz: f64) -> f64 {
-    let _ = dial_hz;
     match mode {
         // Generous rate for WFM: the discriminator wraps when the composite
         // deviation exceeds ±fs/2, so ±128 kHz of margin keeps broadcast
         // peaks (±75 kHz nominal) well clear of click territory.
         Mode::Wfm => 256_000.0,
+        // The AM-band HD variant: ±15 kHz occupied, and 48 kHz clears it with
+        // room for the channel filter's skirts.
+        Mode::HdRadio if hd_radio_is_am(dial_hz) => 48_000.0,
+        // The FM hybrid spans roughly ±198 kHz; the decoder is fed at its own
+        // fixed rate by its own resampler.
+        Mode::HdRadio => 744_187.5,
         _ => 48_000.0,
     }
+}
+
+/// Whether an HD Radio channel at `hz` is the **AM-band variant** (HD on AM)
+/// rather than the FM hybrid: HD-on-AM lives in the medium-wave broadcast band.
+pub fn hd_radio_is_am(hz: f64) -> bool {
+    (526_500.0..=1_710_000.0).contains(&hz)
 }
 
 /// Demodulator for a mode (`None` = no audio, e.g. SPEC).
@@ -237,7 +269,7 @@ pub fn make_demod(mode: Mode, channel_rate: f64) -> Option<Box<dyn Demodulator>>
         // this crate — see `Demodulator::take_drm`. The engine builds
         // `sdroxide_drm::DrmDemod` itself; reaching here means it forgot to,
         // and the mode is silent rather than wrong.
-        Mode::Drm => None,
+        Mode::Drm | Mode::HdRadio => None,
         // ADS-B produces no audio at all: it is 1 Mbit/s pulse-position
         // modulation two megahertz wide, decoded off the raw I/Q by an engine
         // lane of its own. There is nothing for this chain to demodulate, and a
@@ -572,6 +604,22 @@ impl Demodulator for AmDemod {
 
 /// Synchronous AM: a 2nd-order PLL locks the carrier, then coherent
 /// detection (real part of the de-rotated signal).
+///
+/// With SAM-MRC, SAM-USB or SAM-LSB, two things change, and nothing else: the
+/// loop steers in proportion to the carrier's level, and the sidebands go
+/// through [`crate::sam_mrc::SidebandMrc`], combined frequency by frequency
+/// or one of them alone, instead of being added with equal weight. With both
+/// sidebands, this is the detector as it always was.
+//
+// Why the loop: its phase detector, atan2(im, |re|), does not depend on the
+//      amplitude, so when a fade takes the carrier into the noise the noise
+//      steers with full gain. On HDZ's 49 m recording (2026-11-16) the loop
+//      sat within 17 Hz (p95) of the carrier while it was there and wandered
+//      227 Hz (p95, peaks 375 Hz) while it was more than 20 dB down; it then
+//      has to pull in again as the carrier returns, which is heard. Scaling the
+//      error by the carrier's level against its own two-second average keeps it
+//      to 46 Hz; freezing the loop below −12 dB instead kept 148 Hz and twice
+//      froze on a wrong frequency.
 pub struct SamDemod {
     rate: f64,
     fir: ComplexFir,
@@ -583,6 +631,17 @@ pub struct SamDemod {
     max_freq: f64,
     filtered: Vec<Complex32>,
     power: PowerMeter,
+    /// The sidebands chosen, the combiner (`None` for plain SAM), and the
+    /// de-rotated block it reads.
+    sideband: sdroxide_types::SamSideband,
+    mrc: Option<crate::sam_mrc::SidebandMrc>,
+    derot: Vec<Complex32>,
+    /// Carrier level for the loop's gain: |carrier| over 10 ms, and its mean
+    /// over 2 s (`None` until the first sample), with their coefficients.
+    car: Complex32,
+    car_alpha: f32,
+    car_slow: Option<f32>,
+    slow_alpha: f32,
 }
 
 impl SamDemod {
@@ -600,6 +659,40 @@ impl SamDemod {
             max_freq: std::f64::consts::TAU * 1_000.0 / rate,
             filtered: Vec::new(),
             power: PowerMeter::new(),
+            sideband: sdroxide_types::SamSideband::Both,
+            mrc: None,
+            derot: Vec::new(),
+            car: Complex32::new(0.0, 0.0),
+            car_alpha: (1.0 - (-1.0 / (rate * 0.010)).exp()) as f32,
+            car_slow: None,
+            slow_alpha: (1.0 - (-1.0 / (rate * 2.0)).exp()) as f32,
+        }
+    }
+
+    /// SAM-MRC: level-weighted loop, sidebands combined per frequency.
+    fn process_mrc(&mut self, out: &mut Vec<f32>) {
+        self.derot.clear();
+        for &z in &self.filtered {
+            let r = Complex32::new(self.phase.cos() as f32, -(self.phase.sin() as f32));
+            let v = z * r;
+            self.car += (v - self.car) * self.car_alpha;
+            let mag = self.car.norm();
+            let slow = match self.car_slow.as_mut() {
+                Some(s) => {
+                    *s += self.slow_alpha * (mag - *s);
+                    *s
+                }
+                None => *self.car_slow.insert(mag),
+            };
+            let weight = if slow > 0.0 { (mag / slow).min(1.0) as f64 } else { 1.0 };
+            let err = (v.im as f64).atan2((v.re as f64).abs().max(1e-12)) * weight;
+            self.freq = (self.freq + self.beta * err).clamp(-self.max_freq, self.max_freq);
+            self.phase += self.freq + self.alpha * err;
+            self.phase %= std::f64::consts::TAU;
+            self.derot.push(v);
+        }
+        if let Some(m) = self.mrc.as_mut() {
+            m.process(&self.derot, out);
         }
     }
 }
@@ -610,6 +703,10 @@ impl Demodulator for SamDemod {
         self.fir.process(iq, &mut self.filtered);
         self.power.update(&self.filtered);
 
+        if self.mrc.is_some() {
+            self.process_mrc(out);
+            return;
+        }
         for &z in &self.filtered {
             let r = Complex32::new(self.phase.cos() as f32, -(self.phase.sin() as f32));
             let v = z * r;
@@ -623,6 +720,47 @@ impl Demodulator for SamDemod {
 
     fn set_filter(&mut self, lo: f32, hi: f32) {
         self.fir.set_taps(bandpass_taps(PASSBAND_TAPS, lo as f64, hi as f64, self.rate));
+    }
+
+    fn set_sam_sideband(&mut self, sideband: sdroxide_types::SamSideband, tau_s: f32) {
+        use crate::sam_mrc::Pick;
+        use sdroxide_types::SamSideband as S;
+        if let Some(m) = self.mrc.as_mut() {
+            m.set_tau(tau_s);
+        }
+        if sideband == self.sideband {
+            return;
+        }
+        let pick = match sideband {
+            S::Both => None,
+            S::Mrc => Some(Pick::Mrc),
+            S::MrcNr => Some(Pick::MrcNr),
+            S::MrcMem => Some(Pick::MrcMem),
+            S::Upper => Some(Pick::Upper),
+            S::Lower => Some(Pick::Lower),
+        };
+        match (pick, self.mrc.as_mut()) {
+            // Between MRC and one sideband: the combiner and the loop carry on.
+            (Some(p), Some(m)) => m.set_pick(p),
+            // From plain SAM: a fresh combiner and carrier level, nothing from
+            // before the switch.
+            (Some(p), None) => {
+                let mut m = crate::sam_mrc::SidebandMrc::new(self.rate, p);
+                m.set_tau(tau_s);
+                self.mrc = Some(m);
+                self.car = Complex32::new(0.0, 0.0);
+                self.car_slow = None;
+            }
+            // To plain SAM: it carries on from the loop's current state.
+            (None, _) => self.mrc = None,
+        }
+        self.sideband = sideband;
+    }
+
+    fn set_sam_mem_boost(&mut self, boost: f32) {
+        if let Some(m) = self.mrc.as_mut() {
+            m.set_mem_boost(boost);
+        }
     }
 
     fn audio_rate(&self) -> f64 {

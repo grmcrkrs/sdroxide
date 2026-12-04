@@ -8,10 +8,10 @@
 
 use sdroxide_types::{
     AlertReply, AlertSound, AmpModel, AudioRoute, Backend, BandplanKind, CallsignStyle, CatFamily,
-    ChromeStyle, CwKeying, DigiMode, EladTxInput, FontSize, FreqStyle, IcomModel, KenwoodSend,
-    LayoutMode, LineState, ModeControl, PanadapterAudio, PanadapterTap, Parity, PlutoAgc,
-    PlutoDuplex, PlutoPtt, RotatorProtocol, RtlSdrAgc, RtlSdrHfMode, SdrPlayAgc, SdrPlayDuoRole,
-    SdrPlayDuoTuner, SoundFormat, SpyServerFormat, TrUsdxAudio, UiTheme, Verbosity,
+    ChromeStyle, CwKeying, DigiMode, EladTxInput, ExternalPtt, FontSize, FreqStyle, IcomModel,
+    KenwoodSend, LayoutMode, LineState, ModeControl, PanadapterAudio, PanadapterTap, Parity,
+    PlutoAgc, PlutoDuplex, PlutoPtt, RotatorProtocol, RtlSdrAgc, RtlSdrHfMode, SdrPlayAgc,
+    SdrPlayDuoRole, SdrPlayDuoTuner, SoundFormat, SpyServerFormat, TrUsdxAudio, UiTheme, Verbosity,
 };
 
 use sdroxide_types::{
@@ -63,6 +63,7 @@ impl Tr for UiTheme {
             UiTheme::CatppuccinMocha => tr!("ui-theme-catppuccin-mocha"),
             UiTheme::CatppuccinLatte => tr!("ui-theme-catppuccin-latte"),
             UiTheme::ModernMinimalist => tr!("ui-theme-modern-minimalist"),
+            UiTheme::SimpleSdr => tr!("ui-theme-simplesdr"),
         }
     }
 }
@@ -171,6 +172,15 @@ impl Tr for LineState {
             LineState::None => tr!("line-state-none"),
             LineState::High => tr!("line-state-high"),
             LineState::Low => tr!("line-state-low"),
+        }
+    }
+}
+
+impl Tr for ExternalPtt {
+    fn tr(self) -> String {
+        match self {
+            ExternalPtt::Allow => tr!("external-ptt-allow"),
+            ExternalPtt::Disable => tr!("external-ptt-disable"),
         }
     }
 }
@@ -428,6 +438,7 @@ impl Tr for Backend {
             Backend::Lime => tr!("backend-lime"),
             Backend::HydraSdr => tr!("backend-hydra-sdr"),
             Backend::Fobos => tr!("backend-fobos"),
+            Backend::Perseus => tr!("backend-perseus"),
             Backend::UsbAudio => tr!("backend-usb-audio"),
             Backend::Hdsdr => tr!("backend-hdsdr"),
             Backend::G7250Hybrid => tr!("backend-g7250hybrid"),
@@ -770,6 +781,9 @@ impl Tr for NrLevel {
             NrLevel::DfLow => tr!("nr-level-df-low"),
             NrLevel::DfMed => tr!("nr-level-df-med"),
             NrLevel::DfHigh => tr!("nr-level-df-high"),
+            NrLevel::VoiceLow => tr!("nr-level-voice-low"),
+            NrLevel::VoiceMed => tr!("nr-level-voice-med"),
+            NrLevel::VoiceHigh => tr!("nr-level-voice-high"),
             NrLevel::BcLow => tr!("nr-level-bc-low"),
             NrLevel::BcMed => tr!("nr-level-bc-med"),
             NrLevel::BcHigh => tr!("nr-level-bc-high"),

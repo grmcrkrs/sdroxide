@@ -33,6 +33,7 @@ ui-theme-dracula = Dracula
 ui-theme-catppuccin-mocha = Catppuccin モカ
 ui-theme-catppuccin-latte = Catppuccin ラテ
 ui-theme-modern-minimalist = モダン・ミニマリスト
+ui-theme-simplesdr = SimpleSDR
 
 chrome-style-angled = 角張り
 chrome-style-rectangular = 長方形
@@ -89,6 +90,9 @@ settings-ui-tuning-snap = 最初の押下でステップに合わせる
 settings-ui-smoothing = ウォーターフォールの平滑化
 settings-ui-smoothing-interpolate = 補間
     .hint = 各画素を周囲のビンや行とブレンドするため、表示がFFTより広い場合に信号が連続して見えます。矩形のウォーターフォール（ビンごとに1ブロック、行ごとに1ブロック）が必要な場合はオフにしてください。画像から信号の形を読み取るにはそれが必要で、補間された信号は本当に広い信号と区別できなくなります。より大きな FFT（FFT チップ）の設定も、その半分を担います。
+settings-ui-waterfall-time-labels = ウォーターフォールの時刻
+settings-ui-waterfall-time-labels-show = 左端にUTC表示
+    .hint = ウォーターフォールの時刻線の横にUTC時刻を表示します。オフにすると、区切りの時刻を示す淡い線は残り、ラベルだけが消えます。
 settings-ui-clock = 時計
 settings-ui-clock-show = パナダプターに UTC と現地時刻を表示
     .hint = パナダプターの右上に、UTC と自分の現地時刻を表示する時計です。
@@ -328,7 +332,7 @@ settings-added-radio-s-s-meter =
 settings-t-0-db = 0 dB
 settings-antenna-somewhere-else-no-locator = アンテナは別の場所にあり、ロケーターが設定されていないため、この無線機が受信した内容は PSK Reporter、WSPRnet、FreeDV Reporter に報告されません。上に受信機のロケーターを入力すると、そこから報告されます。
 settings-ranges-are-mhz-low-high = 範囲は MHz で、低-高の形式で、カンマ区切りで指定します：144-146, 430-440。これは 144000000-146000000 Hz と 430000000-440000000 Hz を意味します。これらはダイヤル周波数で、コンバーターのオフセットは移動させません。上のコンバーターのオフセットは Hz 単位の欄です。範囲を空欄にすると、デバイスが自身について報告する値を使います。何も報告しないデバイスは、その申告が信頼されます。
-settings-careful-rtl-sdr-blog-v4 = RTL-SDR を使う場合は注意：Blog V4 は 28.8 MHz 未満で自身がアップコンバートするため、ハードウェアがそこに来る負のオフセットは二重にずれます。
+settings-careful-rtl-sdr-blog-v4 = RTL-SDR を使う場合は注意：Blog V4/V4L は 28.8 MHz 未満で自身がアップコンバートするため、ハードウェアがそこに来る負のオフセットは二重にずれます。
 settings-transmit-audio = 送信音声
 settings-use = 使用中
 settings-every-stage-off = すべての段がオフ
@@ -565,12 +569,17 @@ settings-controls-panadapter-mouse = パナダプターのマウス
 settings-controls-wheel = ホイール
 settings-controls-wheel-shift = ホイール + Shift
 settings-controls-tune-step = 同調ステップ
+settings-controls-points-per-step = 1ステップあたりのスムーズスクロール量
+settings-controls-points-per-step-hover = スムーズスクロールの何ポイントを1ステップとするか：トラックパッド、クリックのないサムホイール、1ノッチを分割して報告するホイール。小さいほど速くなります。ノッチ単位で報告するホイールは、この値にかかわらず1ノッチで1ステップです。
 settings-controls-zoom-rate = ズーム速度
 settings-controls-click-tune-rounding = クリック同調の丸め
+settings-controls-click-tune-rounding-cw = クリック同調の丸め (CW)
 settings-controls-invert-wheel-direction = ホイールの方向を反転
 settings-controls-left-drag-tunes-well-pans = 左ドラッグで表示を移動するとともに同調する
 settings-controls-off-makes-left-drag-pan = オフにすると、左ドラッグは右ドラッグと同様に表示の移動のみを行います。
 settings-controls-scroll-digit-frequency-readout-tune = 周波数表示の桁をスクロールして同調する
+settings-controls-side-wheel-fine = サイドホイールでステップの10分の1ずつ同調
+settings-controls-side-wheel-fine-hover = パナダプター上での横スクロール（サムホイール、チルトホイール、トラックパッド上の2本指の横スワイプ）は、ホイール本体の設定にかかわらず、同調ステップの10分の1ずつ同調します。
 settings-controls-both-wheel-actions-are-tune = ホイールの両方の動作が同調になっているため、ズームする方法が残っていません。
 settings-controls-restore-mouse-defaults = マウスの既定に戻す
 settings-controls-mouse-buttons = マウスボタン
@@ -820,8 +829,6 @@ settings-relay-line = 回線
 settings-relay-transmitting = 送信中は
 settings-relay-high-line = 高レベルの回線
 settings-relay-most-opto-isolated-interfaces-pull = ほとんどのフォトアイソレーション・インターフェースは、無線機がキーされると回線を下げるため、通常はオフです
-settings-relay-belongs-radio = 所属する無線機
-settings-relay-which-radio-tab-sensed-transceiver = 検出されたトランシーバーがどの無線機タブかです。無線機が 1 台のステーションでは 1 で、他には影響しません。
 settings-relay-needs-serial-port-handshake-lines = シリアルポートが必要です。ハンドシェイク回線がそこにあります。
 settings-relay-wiring-only-fail-safe-survives = このプログラムが終了しても残る唯一のフェイルセーフは配線です。
 settings-relay-choose-tx-closes-so-de = 「送信時に閉じる」を選び、ボードが抜かれたとき、コンピューターの電源が切れたとき、または sdroxide が動いていないときに、*励磁されていない*接点が望ましい状態になるようにしてください。励磁されていないときに接地される配線にすると、リレーが故障してもSDR は聞こえなくなります。迷惑ですが安全です。逆に配線すると、リレーの故障と 1 回の送信でフロントエンドが壊れます。背後に本物のアンプがある場合は、前者を選んでください。
@@ -1039,6 +1046,7 @@ settings-profiles-delete = 「{ $name }」を削除
 
 settings-relay-not-usable = まだ使用できません：{ $why }
 settings-relay-receiving = 受信中
+settings-relay-owned-by-this-radio = このラジオに割り当て済み
 settings-relay-rx-tx-words = { $rx } / TX { $tx }
 
 ## 設定ウィンドウ、サーバー：値を含むメッセージ。
@@ -1384,7 +1392,7 @@ settings-radio-applies-immediately-no-reconnect-tuner = 即座に適用されま
 settings-radio-crystal-error-parts-per-million = 水晶の誤差（百万分率）。RUST_LOG=sdroxide_rtlsdr=debug で実行すると、約 20 秒後にログが測定されたクロック誤差を出力します。これが入力すべき数値です。即座に適用されます。
 settings-radio-hf-reception = HF 受信
 settings-radio-tuner-itself-starts-24-mhz =
-    チューナー自体は 24 MHz から始まります。RTL-SDR Blog V4 は、それより下をハードウェアでアップコンバートします。ほかのドングルは、V3 の HF ポートを通して ADC を直接サンプリングすることでしか HF に届きません。自動では、24 MHz より下のすべてを ADC に、それより上のすべてをチューナーに振り分けます。
+    チューナー自体は 24 MHz から始まります。RTL-SDR Blog V4/V4L は、それより下をハードウェアでアップコンバートします。ほかのドングルは、V3 の HF ポートを通して ADC を直接サンプリングすることでしか HF に届きません。自動では、24 MHz より下のすべてを ADC に、それより上のすべてをチューナーに振り分けます。
 
     直接サンプリングは、17 m と 15 m を含むすべての HF バンドをカバーします。これらは ADC の 2 番目のナイキスト帯域に、正しい向きで入ってきます。ただし ADC の入力にはフィルターがないため、28.8 MHz からダイヤルを引いた周波数も一緒に入ります。17 m では 10.7 MHz、15 m では 7.726 MHz です。
 
@@ -1853,8 +1861,6 @@ settings-radio-both-tuners-running-api-fixes = 両方のチューナーが動い
 settings-radio-rates-below-2-msps-run = 2 Msps より低いレートでは、ADC は 2 Msps で動作し、サービス内で間引きを行います。適用で有効になります。
 settings-radio-reduced-adc-resolution = {"  "}（ADC の分解能が低下）
 topbar-sdrplay-if-hint = 単一チューナーをゼロIFではなく低IF (1.620 MHz) で動作: 中央のDCスパイク、LO漏れ、イメージなし。2 Msps までは既定でオン。それより広いレートはゼロIFで動作し、そこでクリックすると 2 Msps の低IFに切替。切替で無線機を再接続。
-topbar-sdrplay-if-low-hint = 低IF (1.620 MHz): 中央にDCスパイク、LO漏れ、イメージなし。クリック: ゼロIF (2 Msps 超用)。
-topbar-sdrplay-if-zero-hint = ゼロIF: 中央のDCスパイク、LO漏れ、イメージが信号に見える。帯域幅を 2 Msps に下げて低IFでアーティファクトを回避: クリック。
 topbar-sdrplay-if-dual = 両チューナー動作中の RSPduo はもともと低IF
 settings-radio-if-bandwidth = IF 帯域幅
 settings-radio-low-if = 低IF
@@ -1869,6 +1875,8 @@ settings-radio-lets-if-gain-reduction-go = IF のゲイン減衰を 20 dB より
 settings-radio-allow-if-gain-reduction-below = IF のゲイン減衰を 20 dB より下にも許可
 settings-radio-front-end-attenuation-steps-0 = フロントエンドの減衰を段階で指定します。0 が最大ゲインで、段階を上げるとより多くの減衰が入ります。バンドによっては段階が少ないものもあります。ドライバーは範囲内に収め、あなたの選択は、同調し直したときのために保持します。ここのスライダーは、無線機があるバンドが受け付ける上限で止まります。別のバンドで選んだより高い値は保持され、その横に表示されます。即座に適用されます。
 settings-radio-t-0-max-gain = 0 = 最大ゲイン
+settings-radio-sdrplay-auto-lna = LNA 自動
+settings-radio-sdrplay-auto-lna-hover = 受信機が LNA ステートを自分で選びます。コンバーターが過負荷のあいだ、または IF AGC が調整範囲を使い切ったときに減衰を増やし、可能になれば戻します。上の LNA ステートは、使用できる最大ゲインになります。メインウィンドウの LNA ラベルをクリックするのと同じ設定です。すぐに反映されます。
 settings-radio-reference-error-parts-per-million-2 = 基準の誤差（百万分率）で、デバイス自身が適用します。即座に適用されます。
 settings-radio-radio-s-tuner = この無線機のチューナー
 settings-radio-tuner = チューナー
@@ -1935,6 +1943,10 @@ settings-radio-socket = ソケット
 settings-radio-same-first = 1 本目と同じ
 settings-radio-gain-2 = ゲイン
 settings-radio-set-low-coupled-sample-your = これは低く設定してください。自分の送信機の結合されたサンプルは強い信号であり、圧縮に駆動されたフィードバックのチェーンは、アンプの曲線を誤って測定します。補正が自分の歪みを学習してしまうためです。下から始めて、カプラーの減衰器を使ってください。
+settings-radio-pluto-rx2 = 第2受信チェーン (RX2)
+settings-radio-pluto-rx2-intro = 2R2Tボード（Pluto+、2R2TファームウェアのPlutoSky R2）では、このラジオがRX2を専有できます。第2アンテナとして、またはPureSignal用の自局送信機のサンプルとして使います。RX2はRX1と発振器とクロックを共有するので、同じ帯域を同じ瞬間に受信し、AGCを切った固定ゲインで動作します。ここで使用中は2つ目のラジオタブには使えません。用途の変更は「適用」で反映されます。
+settings-radio-pluto-rx2-gain = RX2ゲイン
+settings-radio-pluto-ps-needs-full-duplex = PureSignalには全二重オンとPTTピンオフが必要です。カプラーの信号は送信中も受信が続くときにだけ聞こえます。
 settings-radio-set-so-both-aerials-show = 両方のアンテナが、ほぼ同じノイズフロアを示すように設定してください。これは全体が依存する調整です。合成は、2 つの枝をそのノイズで重み付けし、圧縮に駆動された 2 つ目のチェーンは、干渉の歪んだコピーをフィルターに渡すからです。それは歪みのないものからは差し引けません。
 settings-radio-table-steps-2 = テーブルのステップ
 settings-radio-how-finely-correction-follows-amplifier = 補正がアンプの曲線にどれだけ細かく従うかです。ステップが多いほど鋭い屈曲を追いますが、それぞれが、そこに落ちたサンプルから学習されなければなりません。また、音声の振幅ヒストグラムの頂点は薄いものです。HF アンプが実際に持つ滑らかな曲線には、32 で十分です。値を変えると、補正は最初からやり直されます。
@@ -2005,14 +2017,16 @@ topbar-radio = 無線機
 topbar-tune-voice-keyer-drive-mic = 同調、音声キーヤー、駆動とマイクのレベル
 topbar-transmit = 送信
 topbar-tune = {" "}同調{" "}
+topbar-two-tone = {" "}2T{" "}
+topbar-two-tone-hover = 2トーン試験：700 Hzと1900 Hzを同調レベルで同時に送信し、もう一度クリックするまで続けます。包絡線がゼロから最大まで振れるため、アンプのスプラッタが別の受信機ではっきり見え、PureSignalが最も速く学習できる信号です。一定のキャリアでは1点しか学習できません。ダミーロードを使用してください。
 topbar-panadapter-two-layers-their-speeds = パナダプター（2 つのレイヤー、その速度と詳細、ピークホールド）と、ウォーターフォールのコントラスト、FFT サイズ、スキマー
 topbar-display = 表示
 topbar-logbook-spots-awards-memories-scanner = ログブック、スポット、アワード、メモリー、スキャナー、設定、マニュアル
 topbar-system = システム
 topbar-linked = リンク中
 topbar-not-linked = リンクしていません
-topbar-bar-trace = バー / トレース
-topbar-needle-bar-trace = 針 / バー / トレース
+topbar-bar-trace = バー / LED / トレース
+topbar-needle-bar-trace = 針 / バー / LED / トレース
 topbar-swap-vfos = VFO を入れ替え
 topbar-copy-b = A を B にコピー
 topbar-clip = クリップボード：左でコピー／右で消去
@@ -2054,6 +2068,9 @@ topbar-counted-steps-not-decibels-what =
 
     デシベルではなく段階で数えます。1 段階の値は受信機自身の問題で、SDRplay ではバンドにも依存します。それでも、大きいほどゲインが多くなります。
 topbar-gain = ゲイン
+topbar-sdrplay-auto-lna-hint =
+    LNA をクリックで自動：受信機が LNA ステートを自動で選択
+    点灯 = オン。スライダーは使用できる最大ゲインを決めます
 topbar-plutosdr-s-own-agc-setting =
     {""}
 
@@ -2149,10 +2166,6 @@ topbar-radio-s-own-power-switch =
     ON が何かに届くためには、電源が切れている間も無線機の制御側が起きている必要があります。LAN 上の Network Control、または前面で電源を切った機器でも、まだ電源が供給されている CI-V ポートです。
 topbar-switch-radio = 無線機の電源を入れる
 topbar-switch-radio-off-audio-meters = 無線機の電源を切ります。音声とメーターもそれとともに止まります。
-topbar-what-second-aerial-click-swap =
-    2 本目のアンテナの用途です。クリックで入れ替えます。
-
-    キャンセルは、ローカルのノイズ源が両方で揃うような利得、位相、遅延で、それを 1 本目から差し引きます。これはノイズキャンセリングのフェーザーの DSP 版です。合成は、各々がどれだけよく聴こえるかで重み付けし、強め合う位相で 2 つを加えます。ダイバーシティ受信で、フェードを埋めます。
 topbar-hold = ホールド
 topbar-stop-filter-moving-reach-moment = フィルターの動きを止めます。ヌルが現れた瞬間にこれに手を伸ばしてください。適応したままのフィルターは、最も大きくなったものに自分を合わせ直します。静かなバンドでは、それがあなたが聴いている局になります。
 topbar-restart = 再開
@@ -2250,9 +2263,6 @@ topbar-memory-channels = メモリーチャンネル
 topbar-scanner-stopped-signal = スキャナー：信号で停止中
 topbar-scanner-running = スキャナー：実行中
 topbar-scan-memory-channels-frequency-range = メモリーチャンネルまたは周波数範囲をスキャンします
-topbar-hfdl-ground-network-decode-log = HFDL 地上ネットワーク。ウォーターフォールの下にあるデコードログと航空機の地図です。パネル内の LISTEN でデコーダーをオンにしてください。
-topbar-hfdl-ground-network-decoding-now = HFDL 地上ネットワーク：今デコード中です。パネルを開いてください。
-topbar-hfdl-ground-network-aircraft-shortwave = HFDL 地上ネットワーク：航空機の短波データリンクです。一度に 1 つの受信チャンネルを聴きます
 topbar-grid-tracker-worked-maidenhead-squares = グリッドトラッカー：交信したメイデンヘッドの区画を地図上に表示し、聞こえたものを並べます
 topbar-amplifier-set-up-hardrock-under = アンプ：設定 → アンプで Hardrock を設定します
 topbar-settings-device-gains-antennas-audio = 設定：デバイスのゲイン、アンテナ、音声デバイス
@@ -2264,7 +2274,20 @@ topbar-recent = 最近
 topbar-recent-empty =
     同じ場所に3秒いると記録されます
 topbar-mode = モード
-topbar-digital = デジタル
+topbar-recent-more = 他 { $n } 件
+topbar-recent-less = 閉じる
+topbar-mode-tab-voice = 音声
+topbar-mode-tab-broadcast = 放送
+topbar-mode-tab-keyboard = キーボード
+topbar-mode-tab-weak = 微弱信号
+topbar-mode-tab-utility = ユーティリティ
+topbar-mode-legend-tx = 送信可
+topbar-mode-legend-rx = 受信のみ
+topbar-digi-image = 画像
+topbar-digi-data = データ
+topbar-digi-aviation = 航空
+topbar-digi-sea = 海上
+topbar-digi-probes = プローブ
 
 ## 上部バー：システムボックスのウィンドウチップ。
 
@@ -2278,7 +2301,6 @@ topbar-chip-public-sdr = 公開 SDR
 topbar-chip-mail = メール
 topbar-chip-mem = メモリー
 topbar-chip-scan = スキャン
-topbar-chip-hfdl = HFDL
 topbar-chip-grid = グリッド
 topbar-chip-amp = アンプ
 topbar-chip-settings = ⚙ 設定
@@ -4061,7 +4083,6 @@ scanner-move-don-t-stop-channel = 次へ進み、このチャンネルでは再�
 adsb-starting-ads-b-decoder = ADS-B デコーダーを開始中…
 adsb-ads-b = ADS-B
 adsb-t-1090-mhz-mode-s = 1090 MHz Mode S
-adsb-tune-receiver-1090-000-mhz = 受信機を、世界共通の ADS-B のダウンリンクである 1090.000 MHz に同調します。チャンネルは 1 つしかありません。
 adsb-setup = 設定
 adsb-timeouts-trail-length-how-far = タイムアウト、航跡の長さ、速度ベクトルがどれだけ先まで届くか
 adsb-aircraft = 航空機
@@ -4078,7 +4099,7 @@ adsb-last-frame-accepted-aircraft = この航空機から最後に受け入れ�
 adsb-ads-b-setup = ADS-B の設定
 adsb-drop-map-after = 地図から外すまでの時間
 adsb-without-position-report = 位置報告がない場合
-adsb-past-aircraft-comes-off-map = これを過ぎると、航空機は地図から外れ、その行はグレー表示になります。フェードではありません。古い位置にある薄い四角も、真の記号と同じインクで、飛行機がどこにいるかという主張だからです。
+adsb-past-aircraft-comes-off-map = これを過ぎると、航空機は地図から外れ、その行はグレー表示になります。フェードではありません。古い位置にある薄い記号も、真の記号と同じインクで、飛行機がどこにいるかという主張だからです。
 adsb-drop-list-after = 一覧から外すまでの時間
 adsb-nothing-heard-all = まったく何も聞こえていない場合
 adsb-trail-length = 航跡の長さ
@@ -4493,6 +4514,8 @@ hfdl-listen = 受信
 hfdl-switches-engine-s-hfdl-downconverter = エンジンの HFDL ダウンコンバーターとデコーダーをオンまたはオフに切り替えます。デコードには、窓が開いているかどうかに関係なく、24 kHz のレーンとワーカースレッドのコストがかかります。
 hfdl-channel-assigned-frequency-listen-anything = 受信するチャンネル（割り当てられた周波数）です。ここを中心とする固定の 24 kHz のレーンに対して、バンド内のどれでも動作します。HFDL の局は 2.8〜22 MHz で送信します。
 hfdl-save-hfdl-decode-log-file = HFDL のデコードログをファイルに保存
+hfdl-riverhead-northern-atlantic-north-america = Riverhead（北大西洋 / 北米）です。既定値で、デコーダーが検証されたチャンネルです。
+hfdl-hfdl-assigned-frequency = HFDL の割り当て周波数です。
 hfdl-one-your-saved-channels-click = 保存したチャンネルの 1 つです。クリックで同調、右クリックで削除します。
 hfdl-hfdl-selected-but-decoding-off = HFDL が選択されていますが、デコードはオフです。上の 受信 を押してください
 hfdl-decodes = デコード
@@ -4505,6 +4528,7 @@ hfdl-dbfs = — dBFS
 ## RADE（src/app/panels/rade.rs）
 
 rade-rade = RADE
+rade-freedv-v1-digital-voice = FreeDV V1 デジタル音声
 rade-tx = ● TX
 rade-mute-analog = アナログをミュート
 rade-mute-demodulated-audio-so-only = 復調された音声をミュートし、デコードされた音声だけが聞こえるようにします。モデムが再生するものがないときは、そうでなければ生の信号が通されます。そのヒスは、同期する前に交信を見つける手段なので、同調中はこれをオフにしておいてください。
@@ -4627,6 +4651,7 @@ awards-dxcc-entities = DXCC エンティティ
 
 acars-acars = ACARS
 acars-audio-decoder-s-passband = デコーダーのパスバンド内の音声です。
+acars-blocks-framed-blocks-whose-check = フレーム化されたブロックと、チェックシーケンスが失敗したブロックです。
 acars-starting-acars-receiver = ACARS 受信機を開始中…
 acars-channel = チャンネル
 acars-tune-dial-here = ここでダイヤルを同調してください。
@@ -4717,6 +4742,8 @@ speech-browser-client-cannot-speak-yet = ブラウザのクライアントはま
 ## 周波数表示（src/widgets/freq_display.rs）
 
 freqdisplay-double-click-type-frequency = ダブルクリックで周波数を入力
+freqdisplay-right-click-sets-step = 右クリックでこの桁を同調ステップにする
+freqdisplay-shift-right-click-zeros = Shift + 右クリックまたは中クリックで、この桁とその右側をゼロにする
 freqdisplay-tap-type-frequency = タップして周波数を入力
 
 ## 太陽の状態（src/solar3d/state.rs）
@@ -4902,8 +4929,6 @@ hfdl-save-current-channel-khz-one = 現在のチャンネル（{ $cur_khz } kHz�
 hfdl-aircraft = 航空機 { $aircraft }
 hfdl-bursts = バースト { $bursts }
 hfdl-decodes-2 = デコード { $decodes }
-hfdl-crc = CRC 正常 { $ok } · 異常 { $bad }
-hfdl-crc-tip = CRC エラー: フレームヘッダー { $hdr } 件（バースト全体を失う。バーストと誤認した雑音を含む）、正常なバースト内のメッセージ { $msg } 件。
 hfdl-fixed = 修正 { $fec }
 
 ## ism：値を含むメッセージ（src/app/ism.rs）
@@ -4964,11 +4989,11 @@ net-channel-import-channel-s-read = チャンネルの読み込み：{ $n } チ�
 
 ## acars：値を含むメッセージ（src/app/panels/acars.rs）
 
+acars-frames-bad = フレーム { $frames } · 不良 { $bad }
 acars-mode = モード { $mode }
 
 ## adsb：値を含むメッセージ（src/app/panels/adsb.rs）
 
-adsb-aircraft-3 = 航空機 { $aircraft } 機
 adsb-frames = フレーム { $frames }
 adsb-preambles = プリアンブル { $preambles }
 adsb-bad-crc = 不良な CRC { $bad_crc }
@@ -5602,9 +5627,6 @@ nr-level-nr2-high = NR2 高
 nr-level-df-low = DFNR 低
 nr-level-df-med = DFNR 中
 nr-level-df-high = DFNR 高
-nr-level-bc-low = BCST Low
-nr-level-bc-med = BCST Med
-nr-level-bc-high = BCST High
 nr-strength-low = 低
 nr-strength-med = 中
 nr-strength-high = 高
@@ -5989,9 +6011,120 @@ textmodem-psk-coded-hint =
            *[other] 搬送波
         }、{ $code }、帯域幅 { $bw } Hz
 
-topbar-sk-filter-after-nr-hint = SK を RNN/DFNR の後に — つまり AGC の後: フィルターが下げたレベルは戻らない (隣のブースト参照)。オフ: レベルを戻す AGC の前
-topbar-sk-filter-boost-hint = SK フィルター後のブースト 0–18 dB (5 dB)、フルスケール手前でソフトリミット: NR の後ではフィルターが下げたレベルを戻すものがない
-topbar-sk-filter-boost-before-nr = NR の前では AGC がレベルを戻すため、ブーストは NR の後のみ有効
-hfdl-map = 地図
-hfdl-map-tip = 航空機マップを表示します。オフにするとデコードログが全幅になります。3D 地球儀の HFDL レイヤーにも航空機が表示されます。
-solar-hfdl-aircraft = HFDL パネルの航空機と、カードに表示中の機体から地上局への経路
+
+## hfdl：地上局（src/app/hfdl.rs）
+
+hfdl-stations = 地上局
+hfdl-no-station-heard-yet = まだ地上局を受信していません。局のスキッターは、使用しているチャンネル上で約 32 秒ごとに繰り返されます。ネットワークのシステムテーブルを受信すると、一覧にも局が加わります。
+hfdl-station-heard = { $mhz } MHz で { $age } 前に受信
+hfdl-station-squitters = スキッター { $n } 件
+hfdl-station-not-heard = まだ受信していません
+hfdl-station-channel-hint = { $mhz } MHz に合わせてください。緑：この局は今このチャンネルで運用中です。
+hfdl-station-channels-unknown = ネットワークがシステムテーブルを送信するまで、チャンネルは不明です。
+hfdl-chip-stations = 使用中: { $stations }
+hfdl-chip-working = { $station } はこのチャンネルで運用中です — { $age } 前に受信
+
+## hfdl：ACARS メッセージ（src/app/hfdl.rs）
+
+hfdl-messages = メッセージ
+hfdl-no-acars-yet = ACARS メッセージはまだありません。航空会社のメッセージは、スキッターの間のデータリンク内を流れます。その頻度は VHF よりずっと低くなります。受信したものは、デコードログから流れ去った後もここに保存されます。
+hfdl-save-hfdl-acars-messages-csv = ACARS メッセージを CSV ファイルに保存
+hfdl-acars-downlink = 機体から地上へ
+hfdl-acars-uplink = 地上から機体へ
+hfdl-acars-crc-bad = CRC
+hfdl-acars-crc-bad-hint = メッセージ自身のチェック符号が一致しなかったため、テキストの一部が誤っている可能性があります。ただし、メッセージを運んだデータリンクのフレームは、そのチェックに合格しています。
+hfdl-acars-more = 続き…
+hfdl-acars-more-hint = 長いメッセージの一部です。後続のブロックがあります。
+
+## hfdl：機体一覧（src/app/hfdl.rs）
+
+hfdl-aircraft-list = 機体
+hfdl-no-aircraft-heard-yet = まだ機体を受信していません。機体は、最初のダウンリンク（ログオン、位置報告、ACARS メッセージなど）から、地図用の位置を送信するかどうかに関係なくここに表示されます。
+hfdl-aircraft-position = { $lat }, { $lon } 付近 · { $age } 前
+hfdl-aircraft-from-you = あなたから { $km } km、{ $bearing }°
+hfdl-aircraft-logged-off = ログオフ済み
+hfdl-aircraft-no-position-hint = まだ位置が報告されていないため、地図上で点滅するものはありません
+hfdl-aircraft-filter-hint = この機体のデコードのみを表示します。フィルターを設定し、デコードを開きます
+hfdl-col-reg = 登録記号
+hfdl-col-flight = 便名
+hfdl-col-heard = 受信
+hfdl-col-station = 局
+hfdl-col-mhz = MHz
+hfdl-col-snr = dB
+hfdl-col-msgs = 件数
+hfdl-col-dist = km
+hfdl-col-last = 最終通信
+hfdl-aircraft-sort-hint = この列で並べ替えます。もう一度クリックすると逆順になります
+hfdl-aircraft-blink-hint = この機体を地図上で点滅させます
+
+## hfdl：複数チャンネルの同時受信（src/app/hfdl.rs）
+
+hfdl-chip-multi-hint = クリックするとこのチャンネルだけを受信します。Ctrl+クリック（Mac では ⌘+クリック）で、ほかのチャンネルと並べてデコードします。
+hfdl-left-out-hint = 指定されていますが、デコードされていません。ほかのチャンネルと帯域を共有するには離れすぎているか（最大 200 kHz）、受信機のウィンドウの外にあります。
+hfdl-nearby = + 近隣
+hfdl-nearby-hint = 現在のチャンネルと 1 つのレーンを共有できるほど近いチャンネルもすべてデコードします。互いに 200 kHz 以内で、受信機のウィンドウ内にあるものに限り、最大 8 つです。
+hfdl-nearby-none-hint = ほかのどのチャンネルもレーンを共有できません。十分に近いものがないか、8 つの枠がすべて埋まっているか、受信機のウィンドウが狭すぎます。
+hfdl-single-hint = ダイヤルが合っている 1 つのチャンネルに戻します
+hfdl-lane-label = チャンネル
+
+## hfdl：自動追従（src/app/hfdl.rs）
+
+hfdl-auto = AUTO
+hfdl-auto-hint = 開いているバンドを自動で見つけます。そのバンドで地上局が受信されている間は留まり、約 1 分半どの局も受信されなくなると次のバンドへ移ります。昼は高いバンド、夜は低いバンドを、あなたのグリッドスクエアを基準に選び、いずれかの局が運用中だと伝えているバンドを他より優先します。そのバンドのチャンネルはすべて同時に取り込みます。チャンネルを手動で選ぶと、この機能はオフになります。
+hfdl-follow-starting = AUTO · デコーダーを待っています…
+hfdl-follow-parked = AUTO · { $mhz } MHz が開いています — { $station } を { $age } 前に受信
+hfdl-follow-listening = AUTO · { $mhz } MHz を受信中。何も受信されなければ { $secs } 秒後に次のバンドへ
+
+## hfdlmap：地上局（src/hfdl_map.rs）
+
+hfdlmap-gs-heard = { $age } 前に受信
+hfdlmap-gs-not-heard = 最近は受信していません — システムテーブルから判明
+
+## hfdl：バンド別のチャンネル（src/app/hfdl.rs）
+
+hfdl-band-label = MHz
+hfdl-band-hint = { $mhz } MHz のチャンネルを表示します。緑：いずれかで局が運用中です。下線：いずれかをデコード中です。
+
+## hfdl：計算によるコースと速度（src/app/hfdl.rs）
+
+hfdl-col-calc-trk = 計算コース
+hfdl-col-calc-kt = 計算 kt
+hfdl-col-calc-hint = 機体の直近 2 回の位置報告から計算した、対地コースと、その間の平均対地速度です。機体が報告した値ではありません。HFDL の位置報告には、どちらも含まれていません。
+
+## hfdl：フィード（src/app/hfdl.rs）
+
+hfdl-feeds = フィード
+hfdl-feeds-hint = デコード結果を、このパネル以外の場所へ送信します。Airframes へ送るか、独自のプログラムへ送ります。オンにするまで、すべてオフです。
+hfdl-station-id = 局 ID
+hfdl-station-id-hint = 送信するすべてのフレームに付加されます。Airframes はこの ID にフィードを関連付けます。形式は XX-YYYY-HFDL です。イニシャル、空港コードまたはロケーター、モードを指定してください。英字、数字、-、_ を使い、最大 32 文字です。
+hfdl-station-id-bad = 英字、数字、-、_ のみで、最大 32 文字です。
+hfdl-feed-airframes = Airframes へ送信 (feed.airframes.io)
+hfdl-feed-airframes-hint = デコードしたすべてのフレーム（スキッター、位置、ACARS メッセージ）を、局 ID を付けて Airframes の HFDL 受信口（TCP、ポート 5556）へ送信します。形式は dumphfdl の JSON で、Airframes が読み取る形式です。送信されたフィードは、その ID で airframes.io に表示されます。オフの間は何も送信されません。
+hfdl-feed-needs-id = 送信されていません。先に局 ID を入力してください。
+hfdl-feed-sent = { $n } フレームを送信
+hfdl-feed-json = 同じ JSON を次へ送信（UDP host:port、カンマ区切り）
+hfdl-feed-json-hint = dumphfdl の JSON を読み取る独自のプログラム（acarshub は通常、HFDL の入力を UDP ポート 5556 で受け付けます）、ロガー、スクリプトなど。各フレームを、dumphfdl の decoded:json UDP 出力と同様に、それぞれへ 1 データグラムずつ送ります。局 ID は不要です。入力欄を離れると適用されます。
+hfdl-feed-json-bad = host:port ではありません: { $targets }
+hfdl-feed-sbs = BaseStation（SBS）ポート
+hfdl-feed-sbs-hint = 機体の位置を、この TCP ポートで BaseStation 形式の行として配信します。Virtual Radar Server、PlanePlotter などで使用します。dumphfdl の basestation 出力と同じ行です。0 はオフです。30003 は一般的な BaseStation ポートです。このコンピューター上の ADS-B デコーダーがすでに使用している場合は、別のポートを選んでください。入力欄を離れると適用されます。
+hfdl-feed-sbs-lan = ほかのコンピューターからの接続を許可
+hfdl-feed-sbs-lan-hint = オフ：このコンピューター上のプログラムだけが接続できます。オン：ネットワーク経由でこのコンピューターに到達できるどのコンピューターも接続できます。
+hfdl-feed-sbs-status = { $clients ->
+       *[other] { $clients } 件の接続 · 位置 { $n } 件を送信済み
+    }
+
+backend-perseus = Microtelecom Perseus (USB)
+
+settings-radio-no-perseus-found-press = Perseus 受信機が見つかりません — 再スキャンしてください
+
+settings-radio-settled-at-open = 開くときに確定します。受信機はこのレート用に FPGA を再プログラムするため、変更するとラジオを開き直します
+
+settings-radio-preselector = プリセレクター
+
+settings-radio-preselector-hover = 受信機のプリセレクター・フィルター。1.5 MHz より上でのみ使えます。それより下では無線機がこれを切り離します。入れたままだと帯域ではなく信号そのものが消えるためです。
+
+settings-radio-perseus-below-1-5-mhz = 受信専用です。1.5 MHz より下ではプリセレクターが自動的に切り離されます。そこでは入れておくと放送帯ではなく信号が消えるためです。
+
+settings-radio-dither-hover = ADC のハードウェア・ディザリング。下位ビットを線形に保つため少しノイズを加えます。静かなバンドではオフ、よりきれいな測定ではオン。
+
+settings-radio-preamp-hover = ADC のプリアンプ。受信機の 2 段目の増幅で、約 10 dB。静かなバンドで必要でなければオフ。信号と一緒にノイズフロアも上がります。

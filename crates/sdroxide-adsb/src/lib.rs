@@ -57,12 +57,15 @@
 //! only just, it is
 //! [`sdroxide_types::AdsbStatus::degraded`], for the same reason.
 
+pub mod beast;
+pub mod beast_net;
 mod controller;
 pub mod cpr;
 pub mod crc;
 pub mod demod;
 pub mod frame;
 pub mod message;
+pub mod prior;
 pub mod track;
 
 pub use controller::{AdsbAction, AdsbController};
