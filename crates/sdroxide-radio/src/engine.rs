@@ -1696,6 +1696,9 @@ struct StereoMixer {
     /// to a target level once — rebuilding the cushion the next stall rides
     /// out on, instead of chopping afresh at every stall.
     reprime: bool,
+    /// Lowest ring level seen since the last rebuild or window end.
+    trough: usize,
+    trough_writes: u32,
     /// Keeps `out` from running late — see [`crate::backlog`].
     backlog: BacklogGuard,
     main_q: Vec<f32>,
@@ -1804,6 +1807,8 @@ impl StereoMixer {
         StereoMixer {
             out,
             reprime,
+            trough: usize::MAX,
+            trough_writes: 0,
             backlog,
             main_q: Vec::new(),
             sub_q: Vec::new(),
@@ -1926,17 +1931,26 @@ impl StereoMixer {
             if self.reprime {
                 let cap_frames = self.out.buffer().capacity() / 2;
                 let level = cap_frames - self.out.slots() / 2;
-                let low = cap_frames / 10;
+                // Trough-tracking: the lowest level seen over recent writes is
+                // what the callbacks have to survive on. Below a floor, pad
+                // once toward the target — one silent beat now instead of
+                // starvation crackle on every low stretch from here on.
+                self.trough = self.trough.min(level);
+                self.trough_writes += 1;
+                let floor = cap_frames / 8;
                 let target = cap_frames * 2 / 5;
-                if level < low {
+                if self.trough < floor && level < target {
                     let pad = (target - level).min(self.out.slots() / 2);
                     for _ in 0..pad {
                         let _ = self.out.push(0.0);
                         let _ = self.out.push(0.0);
                     }
-                    if pad > low {
-                        tracing::info!(pad, "speaker cushion rebuilt");
-                    }
+                    tracing::info!(pad, trough = self.trough, "speaker cushion rebuilt");
+                    self.trough = usize::MAX;
+                    self.trough_writes = 0;
+                } else if self.trough_writes >= 25 {
+                    self.trough = usize::MAX;
+                    self.trough_writes = 0;
                 }
             }
             let queued = (self.out.buffer().capacity() - self.out.slots()) / 2;
