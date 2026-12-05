@@ -1938,7 +1938,7 @@ impl StereoMixer {
                 self.trough = self.trough.min(level);
                 self.trough_writes += 1;
                 let floor = cap_frames / 8;
-                let target = cap_frames * 2 / 5;
+                let target = cap_frames * 7 / 20;
                 if self.trough < floor && level < target {
                     let pad = (target - level).min(self.out.slots() / 2);
                     for _ in 0..pad {

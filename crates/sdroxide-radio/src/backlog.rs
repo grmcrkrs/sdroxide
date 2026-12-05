@@ -53,9 +53,13 @@ impl BacklogGuard {
     pub(crate) fn new_deep(rate_hz: f64) -> Self {
         let frames = |seconds: f64| (rate_hz * seconds) as usize;
         let mut g = Self::new(rate_hz);
-        g.limit = frames(1.5);
-        g.reserve = frames(0.75);
-        g.reserve_max = frames(1.5);
+        // Balance, not depth: deep enough that the stalls a bursty network
+        // source throws are ridden out, shallow enough that the ring never
+        // stands full — a full ring costs whole blocks dropped outright,
+        // and every dropped block is a hole in the audio.
+        g.limit = frames(0.5);
+        g.reserve = frames(0.3);
+        g.reserve_max = frames(0.5);
         g
     }
 
