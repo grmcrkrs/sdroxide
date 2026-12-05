@@ -1692,6 +1692,10 @@ enum ScanTarget {
 /// a WFM stereo broadcast; with neither, the first goes to both ears.
 struct StereoMixer {
     out: rtrb::Producer<f32>,
+    /// Bursty network sources: when the ring runs nearly dry, pad silence up
+    /// to a target level once — rebuilding the cushion the next stall rides
+    /// out on, instead of chopping afresh at every stall.
+    reprime: bool,
     /// Keeps `out` from running late — see [`crate::backlog`].
     backlog: BacklogGuard,
     main_q: Vec<f32>,
@@ -1789,16 +1793,17 @@ const MIXER_CAP: usize = 12_000;
 
 impl StereoMixer {
     fn new(out: rtrb::Producer<f32>, out_rate: f64) -> Self {
-        Self::with_guard(out, out_rate, BacklogGuard::new(out_rate))
+        Self::with_guard(out, out_rate, BacklogGuard::new(out_rate), false)
     }
 
     fn new_deep(out: rtrb::Producer<f32>, out_rate: f64) -> Self {
-        Self::with_guard(out, out_rate, BacklogGuard::new_deep(out_rate))
+        Self::with_guard(out, out_rate, BacklogGuard::new_deep(out_rate), true)
     }
 
-    fn with_guard(out: rtrb::Producer<f32>, out_rate: f64, backlog: BacklogGuard) -> Self {
+    fn with_guard(out: rtrb::Producer<f32>, out_rate: f64, backlog: BacklogGuard, reprime: bool) -> Self {
         StereoMixer {
             out,
+            reprime,
             backlog,
             main_q: Vec::new(),
             sub_q: Vec::new(),
@@ -1918,6 +1923,22 @@ impl StereoMixer {
         }
 
         if n > 0 {
+            if self.reprime {
+                let cap_frames = self.out.buffer().capacity() / 2;
+                let level = cap_frames - self.out.slots() / 2;
+                let low = cap_frames / 10;
+                let target = cap_frames * 2 / 5;
+                if level < low {
+                    let pad = (target - level).min(self.out.slots() / 2);
+                    for _ in 0..pad {
+                        let _ = self.out.push(0.0);
+                        let _ = self.out.push(0.0);
+                    }
+                    if pad > low {
+                        tracing::info!(pad, "speaker cushion rebuilt");
+                    }
+                }
+            }
             let queued = (self.out.buffer().capacity() - self.out.slots()) / 2;
             let skip = self.backlog.frames_to_skip(queued, n);
             if self.out.slots() >= (n - skip) * 2 {

@@ -49,6 +49,10 @@ pub struct LocalController {
     //      `probe` it would freeze the window for as long.
     bg_probe_tx: std::sync::mpsc::Sender<sdroxide_types::ProbeAnswer>,
     bg_probe_rx: std::sync::mpsc::Receiver<sdroxide_types::ProbeAnswer>,
+    /// Last underrun count reported — the chop hunt: silent gaps in playback
+    /// are output callbacks that found the ring empty, and this is how often.
+    last_underruns: u64,
+    underrun_log_at: Option<std::time::Instant>,
 }
 
 impl LocalController {
@@ -79,12 +83,29 @@ impl LocalController {
             in_name,
             routing,
             store,
+            last_underruns: 0,
+            underrun_log_at: None,
+        }
+    }
+
+    /// Speaker output underruns, logged at most every 5 s: each one is a
+    /// callback that had to fill with silence — audible as chop.
+    fn poll_underruns(&mut self) {
+        let Some(out) = &self.audio_out else { return };
+        let n = out.underruns();
+        if n != self.last_underruns
+            && self.underrun_log_at.map_or(true, |t| t.elapsed() > std::time::Duration::from_secs(5))
+        {
+            tracing::info!(underruns = n, delta = n - self.last_underruns, "speaker output underrun");
+            self.last_underruns = n;
+            self.underrun_log_at = Some(std::time::Instant::now());
         }
     }
 
     /// Give the engine the microphone as soon as its open finishes. Cheap
     /// enough to call every frame: one non-blocking channel poll.
     fn poll_pending_mic(&mut self) {
+        self.poll_underruns();
         self.reopen_broken_mic();
         let Some(result) = self.pending_mic.as_mut().and_then(|p| p.take()) else { return };
         self.pending_mic = None;
