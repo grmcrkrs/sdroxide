@@ -1789,9 +1789,17 @@ const MIXER_CAP: usize = 12_000;
 
 impl StereoMixer {
     fn new(out: rtrb::Producer<f32>, out_rate: f64) -> Self {
+        Self::with_guard(out, out_rate, BacklogGuard::new(out_rate))
+    }
+
+    fn new_deep(out: rtrb::Producer<f32>, out_rate: f64) -> Self {
+        Self::with_guard(out, out_rate, BacklogGuard::new_deep(out_rate))
+    }
+
+    fn with_guard(out: rtrb::Producer<f32>, out_rate: f64, backlog: BacklogGuard) -> Self {
         StereoMixer {
             out,
-            backlog: BacklogGuard::new(out_rate),
+            backlog,
             main_q: Vec::new(),
             sub_q: Vec::new(),
             dropped: 0,
@@ -4737,7 +4745,7 @@ fn engine_thread(
     let (main, mixer, audio_out_rate, audio_resampler) = match engine_cfg.audio {
         Some(audio) if audio_mode => {
             let rs = MonoResampler::new(radio_fs, audio.out_rate);
-            (None, Some(StereoMixer::new(audio.producer, audio.out_rate)), audio.out_rate, rs)
+            (None, Some(StereoMixer::new_deep(audio.producer, audio.out_rate)), audio.out_rate, rs)
         }
         Some(audio) => {
             let chain = RxChain::new(
@@ -18255,7 +18263,7 @@ impl Engine {
                     a.out_rate,
                     self.state.rx_freq_hz(),
                 ));
-                let mut mixer = StereoMixer::new(a.producer, a.out_rate);
+                let mut mixer = StereoMixer::new_deep(a.producer, a.out_rate);
                 // A swap mid-announcement must not come back at full volume.
                 mixer.set_duck(self.speech_duck);
                 // Nor may it come back without the operator's trim: a rig whose

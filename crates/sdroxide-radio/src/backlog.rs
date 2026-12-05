@@ -47,6 +47,18 @@ pub(crate) struct BacklogGuard {
 }
 
 impl BacklogGuard {
+    /// A guard for a source whose network delivery comes in bursts with
+    /// stalls: the standing backlog is the only cushion the stalls can ride
+    /// out on, so it is let stand far deeper than for a smooth local source.
+    pub(crate) fn new_deep(rate_hz: f64) -> Self {
+        let frames = |seconds: f64| (rate_hz * seconds) as usize;
+        let mut g = Self::new(rate_hz);
+        g.limit = frames(1.5);
+        g.reserve = frames(0.75);
+        g.reserve_max = frames(1.5);
+        g
+    }
+
     /// A guard for a ring played at `rate_hz`.
     pub(crate) fn new(rate_hz: f64) -> Self {
         let frames = |seconds: f64| (rate_hz * seconds) as usize;

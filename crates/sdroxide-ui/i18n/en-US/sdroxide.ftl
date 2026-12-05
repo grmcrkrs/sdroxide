@@ -6949,7 +6949,7 @@ settings-radio-dither-hover = Hardware dithering in the ADC: a little noise adde
 
 settings-radio-preamp-hover = The ADC's preamplifier — the receiver's second gain stage, worth about 10 dB. Off unless a quiet band needs it: it raises the noise floor with the signal.
 
-// ---- fork keys restored during merge ----
+# ---- fork keys restored during merge ----
 settings-relay-belongs-radio = Belongs to radio
 
 settings-relay-which-radio-tab-sensed-transceiver = Which radio tab the sensed transceiver is. On a station with one radio this is 1 and nothing depends on it.
