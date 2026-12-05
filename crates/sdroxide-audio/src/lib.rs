@@ -154,6 +154,17 @@ fn capture_period_frames(rate: u32) -> u32 {
     (rate * CAPTURE_BUFFER_MS / 2_000).max(64)
 }
 
+/// Output side, same reasoning as the capture side: the driver's own period
+/// can be a few milliseconds, which means callbacks constant enough that any
+/// bursty producer — a network radio above all — crackles at every callback
+/// the ring happens to be low. A deep output buffer makes the card ask for
+/// audio in large, rare bites instead.
+const OUTPUT_BUFFER_MS: u32 = 100;
+
+fn output_period_frames(rate: u32) -> u32 {
+    (rate * OUTPUT_BUFFER_MS / 2_000).max(64)
+}
+
 /// Pick the best (config, format) from `ranges`: prefer f32 (no conversion) at
 /// `preferred_rate`, then any supported format at that rate, then anything.
 /// `want_channels` biases toward configs with at least that many channels.
@@ -1342,6 +1353,8 @@ pub fn start_output(
     for (config, fmt) in config_candidates(picked, device.default_output_config()) {
         let rate = config.sample_rate;
         let channels = config.channels;
+        let mut config = config;
+        config.buffer_size = cpal::BufferSize::Fixed(output_period_frames(rate));
         let (producer, consumer) = rtrb::RingBuffer::<f32>::new(rate as usize * 2);
         let underruns = Arc::new(AtomicU64::new(0));
         let started = Instant::now();
