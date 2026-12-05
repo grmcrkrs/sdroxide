@@ -1355,7 +1355,11 @@ pub fn start_output(
         let channels = config.channels;
         let mut config = config;
         config.buffer_size = cpal::BufferSize::Fixed(output_period_frames(rate));
-        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(rate as usize * 2);
+        // Four seconds of interleaved stereo: network radios deliver in
+        // bursts with stalls, and the cushion that absorbs them can only be
+        // as deep as the ring. Latency is bounded by the backlog guard, not
+        // by the ring's capacity, so the room costs nothing.
+        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(rate as usize * 8);
         let underruns = Arc::new(AtomicU64::new(0));
         let started = Instant::now();
         match spawn_output(
