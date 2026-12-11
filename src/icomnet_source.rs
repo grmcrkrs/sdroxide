@@ -265,6 +265,9 @@ pub struct IcomNetSource {
     /// receive path. `None` on a radio whose antenna reply was the socket
     /// alone, which is how it says it has no such connector (issue #229).
     rx_ant: Option<bool>,
+    /// The tuner as the radio last reported it over `1C 01` — see the reply
+    /// parser. The G7250 has a built-in ATU, so this is always tracked.
+    atu: sdroxide_types::AtuState,
     /// How many more times to ask, and when the last ask went out. See where
     /// they are spent in [`Self::pump`].
     antenna_probes_left: u8,
@@ -421,6 +424,7 @@ impl IcomNetSource {
             break_in: None,
             socket: None,
             rx_ant: None,
+            atu: sdroxide_types::AtuState::default(),
             antenna_probes_left: ANTENNA_PROBE_RETRIES,
             last_antenna_probe: Instant::now(),
             simplex_dial: None,
@@ -823,6 +827,9 @@ impl IcomNetSource {
                 self.send(civ::read_smeter_frame(self.civ_addr));
             }
             if !self.transmitting {
+                // Tuner state: off / on / mid-tune — the same read wfview
+                // keeps on its poll list.
+                self.send(civ::frame(self.civ_addr, 0x1c, &[0x01]));
                 if let Some(sub) = self.dev.info().model.data_mode_sub {
                     self.send(civ::frame(self.civ_addr, 0x1A, &[sub]));
                 }
@@ -934,6 +941,32 @@ impl IcomNetSource {
                 self.rig_mode = Some(b);
                 if let Some(m) = civ::civ_to_mode(b) {
                     self.pending.push(ControlUpdate::Mode(m));
+                }
+            }
+            // Transceiver status: sub 0x01 is the tuner. The value is the
+            // state — 00 bypassed, 01 in circuit, 02 mid-tune — and a tune
+            // finishing reports back to 01 on its own.
+            0x1c => {
+                if reply.data.len() >= 2 && reply.data[0] == 0x01 {
+                    match reply.data[1] {
+                        0x00 => {
+                            self.atu.enabled = false;
+                            self.atu.status = sdroxide_types::AtuStatus::Bypass;
+                        }
+                        0x01 => {
+                            self.atu.enabled = true;
+                            if self.atu.status == sdroxide_types::AtuStatus::Tuning {
+                                self.atu.status = sdroxide_types::AtuStatus::Tuned;
+                            } else if self.atu.status == sdroxide_types::AtuStatus::Bypass {
+                                self.atu.status = sdroxide_types::AtuStatus::Idle;
+                            }
+                        }
+                        0x02 => {
+                            self.atu.enabled = true;
+                            self.atu.status = sdroxide_types::AtuStatus::Tuning;
+                        }
+                        _ => {}
+                    }
                 }
             }
             // The antenna: which socket the radio is on, and behind it the
@@ -1300,6 +1333,10 @@ impl IqSource for IcomNetSource {
     /// From the dial this backend already tracks — see [`Self::set_control_mode`].
     fn resolves_band_sideband(&self) -> bool {
         true
+    }
+
+    fn atu(&self) -> Option<sdroxide_types::AtuState> {
+        Some(self.atu)
     }
 
     fn atu_tune(&mut self) -> Result<()> {
