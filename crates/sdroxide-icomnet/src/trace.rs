@@ -120,7 +120,6 @@ impl Trace {
     pub fn audio_ring_dropped(&self) {
         self.lock().counters.audio_ring_dropped += 1;
     }
-
     pub fn sent(&self) {
         self.lock().counters.sent += 1;
     }
@@ -157,14 +156,11 @@ impl Trace {
         }
         out.push_str("\n--- counters ---\n");
         out.push_str(&format!(
-            "packets sent      {}\naudio packets     {} ({} bytes)\n\
-             audio dropped     {} as duplicates, {} unreadable\nCI-V frames in    {}\n\
+            "packets sent      {}\naudio packets     {} ({} bytes)\nCI-V frames in    {}\n\
              scope sweeps      {}\nresend asked of us {}\nresend we asked   {} ({} sequences)\n",
             c.sent,
             c.audio_packets,
             c.audio_bytes,
-            c.audio_duplicates,
-            c.audio_unparsed,
             c.civ_frames,
             c.scope_sweeps,
             c.retransmit_in,

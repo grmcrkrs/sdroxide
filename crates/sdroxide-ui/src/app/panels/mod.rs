@@ -457,7 +457,7 @@ pub(in crate::app) fn digi_freq_for_band(mode: Mode, band: Band) -> Option<f64> 
     digi_dial_freqs(mode).iter().find(|&&(_, hz)| (lo..=hi).contains(&hz)).map(|&(_, hz)| hz)
 }
 
-fn digi_dial_freqs(mode: Mode) -> &'static [(&'static str, f64)] {
+pub(super) fn digi_dial_freqs(mode: Mode) -> &'static [(&'static str, f64)] {
     match mode {
         // JS8 conventional dials; signals sit in the ~3 kHz above each.
         Mode::Js8 => &[
@@ -560,6 +560,8 @@ fn digi_dial_freqs(mode: Mode) -> &'static [(&'static str, f64)] {
         // because that is what a schedule names.
         // NAVTEX (518, 490, 4209.5) then the HF maritime safety information
         // channels (ITU RR Appendix 15), all USB 1.7 kHz below the channel.
+        // because that is what a schedule names. 486 and 424 kHz are the
+        // national channels some administrations use beside 490 (#994).
         Mode::Navtex => &[
             ("518", 516_300.0),
             ("490", 488_300.0),
@@ -572,6 +574,8 @@ fn digi_dial_freqs(mode: Mode) -> &'static [(&'static str, f64)] {
             ("19680.5", 19_678_800.0),
             ("22376", 22_374_300.0),
             ("26100.5", 26_098_800.0),
+            ("486", 484_300.0),
+            ("424", 422_300.0),
         ],
         // Olivia activity centres (USB dial).
         Mode::Olivia => &[
