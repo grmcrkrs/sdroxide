@@ -26,11 +26,7 @@ use sdroxide_digi::{
 };
 use sdroxide_drm::DrmDemod;
 use sdroxide_dsp::{
-AdcMeter, Agc, AutoNotch, Binaural, Cessb, DcBlock, Ddc, Decimator, DeepFilterNr, Demodulator,
-    Duc, HumFilter, Modulator, MonoResampler, Nco, NeuralNr, NoiseBlanker, Nr2, SkFilter,
-    SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler, SubToneGen, ToneBurst, VoiceChain,
-    channel_target_at, make_demod, make_modulator,
-AdcMeter, Agc, AutoNotch, Binaural, Cessb, CwPeakFilter, DcBlock, Ddc, Decimator, DeepFilterNr,
+    AdcMeter, Agc, AutoNotch, Binaural, Cessb, CwPeakFilter, DcBlock, Ddc, Decimator, DeepFilterNr,
     Demodulator, Duc, HumFilter, Modulator, MonoResampler, Nco, NeuralNr, NoiseBlanker, Nr2,
     SkFilter, SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler, SubToneGen, ToneBurst,
     VoiceChain, channel_target_at, hd_radio_is_am, make_demod, make_modulator,
@@ -1729,13 +1725,6 @@ enum ScanTarget {
 /// a WFM stereo broadcast; with neither, the first goes to both ears.
 struct StereoMixer {
     out: rtrb::Producer<f32>,
-    /// Bursty network sources: when the ring runs nearly dry, pad silence up
-    /// to a target level once — rebuilding the cushion the next stall rides
-    /// out on, instead of chopping afresh at every stall.
-    reprime: bool,
-    /// Lowest ring level seen since the last rebuild or window end.
-    trough: usize,
-    trough_writes: u32,
     /// Keeps `out` from running late — see [`crate::backlog`].
     backlog: BacklogGuard,
     main_q: Vec<f32>,
@@ -1833,20 +1822,9 @@ const MIXER_CAP: usize = 12_000;
 
 impl StereoMixer {
     fn new(out: rtrb::Producer<f32>, out_rate: f64) -> Self {
-        Self::with_guard(out, out_rate, BacklogGuard::new(out_rate), false)
-    }
-
-    fn new_deep(out: rtrb::Producer<f32>, out_rate: f64) -> Self {
-        Self::with_guard(out, out_rate, BacklogGuard::new_deep(out_rate), true)
-    }
-
-    fn with_guard(out: rtrb::Producer<f32>, out_rate: f64, backlog: BacklogGuard, reprime: bool) -> Self {
         StereoMixer {
             out,
-            reprime,
-            trough: usize::MAX,
-            trough_writes: 0,
-            backlog,
+            backlog: BacklogGuard::new(out_rate),
             main_q: Vec::new(),
             sub_q: Vec::new(),
             dropped: 0,
@@ -1965,31 +1943,6 @@ impl StereoMixer {
         }
 
         if n > 0 {
-            if self.reprime {
-                let cap_frames = self.out.buffer().capacity() / 2;
-                let level = cap_frames - self.out.slots() / 2;
-                // Trough-tracking: the lowest level seen over recent writes is
-                // what the callbacks have to survive on. Below a floor, pad
-                // once toward the target — one silent beat now instead of
-                // starvation crackle on every low stretch from here on.
-                self.trough = self.trough.min(level);
-                self.trough_writes += 1;
-                let floor = cap_frames / 8;
-                let target = cap_frames * 7 / 20;
-                if self.trough < floor && level < target {
-                    let pad = (target - level).min(self.out.slots() / 2);
-                    for _ in 0..pad {
-                        let _ = self.out.push(0.0);
-                        let _ = self.out.push(0.0);
-                    }
-                    tracing::info!(pad, trough = self.trough, "speaker cushion rebuilt");
-                    self.trough = usize::MAX;
-                    self.trough_writes = 0;
-                } else if self.trough_writes >= 25 {
-                    self.trough = usize::MAX;
-                    self.trough_writes = 0;
-                }
-            }
             let queued = (self.out.buffer().capacity() - self.out.slots()) / 2;
             let skip = self.backlog.frames_to_skip(queued, n);
             if self.out.slots() >= (n - skip) * 2 {
@@ -4821,7 +4774,7 @@ fn engine_thread(
     let (main, mixer, audio_out_rate, audio_resampler) = match engine_cfg.audio {
         Some(audio) if audio_mode => {
             let rs = MonoResampler::new(radio_fs, audio.out_rate);
-            (None, Some(StereoMixer::new_deep(audio.producer, audio.out_rate)), audio.out_rate, rs)
+            (None, Some(StereoMixer::new(audio.producer, audio.out_rate)), audio.out_rate, rs)
         }
         Some(audio) => {
             let chain = RxChain::new(
@@ -18481,7 +18434,7 @@ impl Engine {
                     a.out_rate,
                     self.state.rx_freq_hz(),
                 ));
-                let mut mixer = StereoMixer::new_deep(a.producer, a.out_rate);
+                let mut mixer = StereoMixer::new(a.producer, a.out_rate);
                 // A swap mid-announcement must not come back at full volume.
                 mixer.set_duck(self.speech_duck);
                 // Nor may it come back without the operator's trim: a rig whose
