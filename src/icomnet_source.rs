@@ -1302,6 +1302,20 @@ impl IqSource for IcomNetSource {
         true
     }
 
+    fn atu_tune(&mut self) -> Result<()> {
+        // G7250.rig Tuner/ATU Status (`1C 01`, values 0..2): 02 starts the
+        // tune cycle, exactly the button on the panel.
+        self.send(civ::frame(self.civ_addr, 0x1c, &[0x01, 0x02]));
+        Ok(())
+    }
+
+    fn atu_bypass(&mut self) -> Result<()> {
+        // 00 bypasses the tuner; 01 would merely switch it inline without
+        // starting a tune.
+        self.send(civ::frame(self.civ_addr, 0x1c, &[0x01, 0x00]));
+        Ok(())
+    }
+
     fn set_control_mode(&mut self, mode: Mode) -> Result<()> {
         // CW keyed as audio (MCW) rides a sideband: a rig put in CW keys its
         // own transmitter and ignores the modulator input, so the keyed
