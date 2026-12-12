@@ -1729,12 +1729,22 @@ fn hfdl_aircraft_row(
     let r = ui
         .horizontal(|ui| {
             if let Some(photo) = photo {
+                // Inline at a row-friendly size; the readable resolution is
+                // the hover blowup, which the fixed-height rows could never
+                // carry without clipping at every scroll edge.
                 ui.add(
                     egui::Image::new(&photo.texture)
-                        .fit_to_exact_size(egui::vec2(96.0, 64.0))
+                        .fit_to_exact_size(egui::vec2(144.0, 96.0))
                         .corner_radius(2.0),
                 )
-                .on_hover_text(format!("© {} — planespotters.net", photo.photographer));
+                .on_hover_ui(|ui| {
+                    ui.add(
+                        egui::Image::new(&photo.texture)
+                            .fit_to_exact_size(egui::vec2(480.0, 320.0))
+                            .corner_radius(3.0),
+                    );
+                    ui.label(format!("© {} — planespotters.net", photo.photographer));
+                });
             }
             ui.add(egui::Label::new(text).sense(if plotted {
                 egui::Sense::click()
