@@ -28,6 +28,7 @@ mod hell_font;
 mod hell_ref_font;
 mod hum;
 pub mod ifk;
+pub mod ifkpic;
 mod interp;
 mod iqcorrect;
 pub mod jtty;

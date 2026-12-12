@@ -7068,3 +7068,5 @@ topbar-apf-hint = Centred on the CW pitch and follows it. Ahead of the AGC; the 
 topbar-apf-rig-audio-hover = CW peak filter — not on this radio: what you hear is the rig's own audio, and the filter works on audio demodulated here
 topbar-apf-on = on
 topbar-apf-remembered = Remembered for { $mode } — each mode keeps its own.
+textmodem-thor-send-image = IMG file…
+textmodem-thor-send-image-hint = Pick a picture file — resized to the chosen geometry and queued behind any typed text

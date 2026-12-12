@@ -2017,6 +2017,13 @@ impl SdroxideApp {
                 RadioEvent::SstvLine { image_id, y, rgb } => {
                     self.sstv.on_line(image_id, y, &rgb, &ctx);
                 }
+                RadioEvent::ThorPicStart { image_id, w, h } => {
+                    self.thor_pic.on_start(image_id, w, h);
+                }
+                RadioEvent::ThorPicLine { image_id, y, rgb } => {
+                    self.thor_pic.on_line(image_id, y, &rgb, &ctx);
+                }
+                RadioEvent::ThorPicImage { .. } => self.thor_pic.on_image(),
                 RadioEvent::SstvImage { png, .. } => self.sstv.on_image(&png, &ctx),
                 RadioEvent::DigiImage { png } => {
                     if let Some((rgb, w, h)) = crate::sstv::decode_image(&png) {

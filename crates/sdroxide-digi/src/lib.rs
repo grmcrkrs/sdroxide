@@ -237,6 +237,9 @@ pub trait DigiEngine: Send {
     fn set_sstv_mode(&mut self, _mode: Option<SstvMode>) {}
     /// SSTV: queue a composed image (interleaved RGB) and start transmitting.
     fn set_sstv_image(&mut self, _mode: SstvMode, _rgb: Vec<u8>, _w: u16, _h: u16) {}
+    /// THOR image transfer: queue a frame (interleaved RGB at one of the
+    /// transfer geometries) and start transmitting.
+    fn thor_pic_tx(&mut self, _rgb: Vec<u8>, _w: u16, _h: u16, _grey: bool) {}
     /// SSTV: throw away the picture being received and hunt for a header again.
     fn sstv_restart_rx(&mut self) {}
 

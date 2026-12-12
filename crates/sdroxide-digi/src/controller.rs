@@ -52,6 +52,15 @@ pub enum DigiAction {
     SstvLine { image_id: u32, y: u16, rgb: Vec<u8> },
     /// SSTV: a completed image (raw RGB) — the engine encodes/persists it.
     SstvImage { image_id: u32, mode: SstvMode, w: u16, h: u16, rgb: Vec<u8> },
+    /// THOR image transfer: a fully received row (all three planes for
+    /// colour), `3 * w` bytes. Progressive, as the scanlines of SSTV are.
+    ThorPicLine { image_id: u32, y: u16, rgb: Vec<u8> },
+    /// THOR image transfer: the header that started a reception — the UI
+    /// sizes its framebuffer from it before the first row arrives.
+    ThorPicStart { image_id: u32, w: u16, h: u16 },
+    /// THOR image transfer: a completed picture (raw RGB) — the engine
+    /// encodes/persists it, as for SSTV.
+    ThorPicImage { image_id: u32, w: u16, h: u16, rgb: Vec<u8> },
     /// SSTV: engine status change (tx/rx active, detected mode, progress).
     SstvStatus(SstvStatus),
     /// SSTV: a station's FSK ID, the moment it was heard. The status carries

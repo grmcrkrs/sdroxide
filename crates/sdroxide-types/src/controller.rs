@@ -58,6 +58,13 @@ pub enum RadioEvent {
         y: u16,
         rgb: Vec<u8>,
     },
+    /// THOR image transfer: the header of an incoming picture, so the UI can
+    /// size its framebuffer before the first row lands.
+    ThorPicStart { image_id: u32, w: u16, h: u16 },
+    /// THOR image transfer: one fully received row (`3·w` bytes) at row `y`.
+    ThorPicLine { image_id: u32, y: u16, rgb: Vec<u8> },
+    /// THOR image transfer: a completed picture (PNG bytes) plus its size.
+    ThorPicImage { image_id: u32, w: u16, h: u16, png: Vec<u8> },
     /// SSTV: a completed image (PNG bytes) plus its identity and size.
     SstvImage {
         image_id: u32,

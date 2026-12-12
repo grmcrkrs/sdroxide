@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::time::SystemTime;
 
 use sdroxide_dsp::ifk::{IfkRx, IfkTx, IfkVariant};
+use sdroxide_dsp::ifkpic::{letter_size, size_letter, PicRx, PicTx};
 use sdroxide_dsp::mfsk_rx::{MfskReceiver, MfskTx, MfskVariant};
 use sdroxide_dsp::mt63::{Mt63Receiver, Mt63Tx};
 use sdroxide_dsp::{
@@ -385,6 +386,30 @@ pub struct TextModemController {
     rx_rs: Option<MonoResampler>,
     rx_text: String,
     sq: crate::squelch::Squelch,
+    /// THOR image transfer: the last seconds of modem-rate audio, so the
+    /// analog pixel receiver — built only when the text header completes,
+    /// seconds into the sync preamble — can be fed what it already missed.
+    pic_ring: VecDeque<f32>,
+    /// THOR image transfer: the analog receiver once a `pic%X` header was
+    /// seen, replacing the digital decoder until the frame is done.
+    pic_rx: Option<PicRx>,
+    /// Rolling tail of decoded text the `pic%X` scan runs over.
+    pic_scan: String,
+    /// The live reception's id and how much of it has been published, so
+    /// rows go out once and in order.
+    pic_id: u32,
+    pic_pub_row: usize,
+    /// Actions produced inside audio processing, drained by `poll`.
+    out_actions: Vec<DigiAction>,
+    /// THOR image TX: the frame waiting for the digital header to drain
+    /// before the analog segment may start — pixels, geometry, greyscale.
+    pic_tx_pending: Option<(Vec<u8>, usize, usize, bool)>,
+    /// Settling time after the header's last character, in 50 ms blocks: the
+    /// flush idles still inside the interleaver have to reach the air before
+    /// the analog segment replaces the digital stream.
+    pic_tx_holdoff: usize,
+    /// The analog generator once it owns the transmit stream.
+    pic_tx: Option<PicTx>,
 
     // TX
     tx: TxModem,
@@ -508,6 +533,15 @@ impl TextModemController {
             rx_rs: MonoResampler::new(tap_rate, MODEM_RATE),
             rx_text: String::new(),
             sq: crate::squelch::Squelch::new(),
+            pic_ring: VecDeque::new(),
+            pic_rx: None,
+            pic_scan: String::new(),
+            pic_id: 0,
+            pic_pub_row: 0,
+            out_actions: Vec::new(),
+            pic_tx_pending: None,
+            pic_tx_holdoff: 0,
+            pic_tx: None,
             tx,
             tx_rs: MonoResampler::new(MODEM_RATE, OUT_RATE),
             tx48: VecDeque::new(),
@@ -625,6 +659,89 @@ impl TextModemController {
             qso: None,
         }
     }
+    /// Scan freshly decoded THOR text for the `pic%X` image header. On a
+    /// hit the analog receiver is built and fed the audio ring backwards —
+    /// the sync preamble is several seconds long, so the pixels have not
+    /// started yet even though the header took a digital-pipeline lifetime
+    /// to reach us.
+    fn thor_pic_scan(&mut self, decoded: &str) {
+        self.pic_scan.push_str(decoded);
+        if self.pic_scan.len() > 64 {
+            let cut = self.pic_scan.len() - 64;
+            let cut = (cut..self.pic_scan.len())
+                .find(|&i| self.pic_scan.is_char_boundary(i))
+                .unwrap_or(self.pic_scan.len());
+            self.pic_scan.drain(..cut);
+        }
+        let Some(pos) = self.pic_scan.find("pic%") else { return };
+        let Some(letter) = self.pic_scan[pos + 4..].chars().next() else { return };
+        let Some((w, h, grey)) = letter_size(letter) else {
+            // Not a size letter: drop the false hit so a real header later in
+            // the window can still trigger.
+            self.pic_scan = self.pic_scan[pos + 4..].to_string();
+            return;
+        };
+        let variant = thor_variant(&self.cfg);
+        let bw = 18.0 * variant.spacing();
+        let mut rx = PicRx::new(
+            MODEM_RATE,
+            self.audio_hz as f64,
+            bw,
+            variant.fs,
+            w,
+            h,
+            grey,
+        );
+        let ring: Vec<f32> = self.pic_ring.iter().copied().collect();
+        rx.process(&ring);
+        self.pic_ring.clear();
+        self.pic_rx = Some(rx);
+        self.pic_scan.clear();
+        self.pic_id = self.pic_id.wrapping_add(1);
+        self.pic_pub_row = 0;
+        let id = self.pic_id;
+        self.out_actions.push(DigiAction::ThorPicStart {
+            image_id: id,
+            w: w as u16,
+            h: h as u16,
+        });
+        tracing::info!("THOR image header pic%{letter}: {w}x{h} grey={grey}");
+    }
+
+    /// Feed the live analog reception and publish rows as they complete. A
+    /// colour row is whole only when its third plane has arrived, which is
+    /// why the published row count moves in bursts there.
+    fn thor_pic_feed(&mut self) {
+        let audio: Vec<f32> = self.scratch8.clone();
+        let Some(rx) = self.pic_rx.as_mut() else { return };
+        rx.process(&audio);
+        let w = rx.width;
+        let h = rx.height;
+        let rows_done = rx.row.min(h);
+        while self.pic_pub_row < rows_done {
+            let y = self.pic_pub_row;
+            let start = 3 * y * w;
+            let rgb = rx.pixels[start..start + 3 * w].to_vec();
+            self.out_actions.push(DigiAction::ThorPicLine {
+                image_id: self.pic_id,
+                y: y as u16,
+                rgb,
+            });
+            self.pic_pub_row += 1;
+        }
+        if rx.done() {
+            let rgb = std::mem::take(&mut rx.pixels);
+            self.out_actions.push(DigiAction::ThorPicImage {
+                image_id: self.pic_id,
+                w: w as u16,
+                h: h as u16,
+                rgb,
+            });
+            self.pic_rx = None;
+        }
+    }
+
+
 }
 
 impl DigiEngine for TextModemController {
@@ -638,7 +755,29 @@ impl DigiEngine for TextModemController {
             Some(r) => r.push(tap, &mut self.scratch8),
             None => self.scratch8.extend_from_slice(tap),
         }
+        // THOR image transfer: while a frame is being received the modem is
+        // an analog FM receiver, and the digital decoder would only make
+        // garbage of the pixel tones — fldigi suspends it the same way. The
+        // rest of the time the audio is kept in a short ring so a freshly
+        // detected header can be fed what its own preamble already consumed.
+        if matches!(self.mode, Mode::Thor) {
+            if self.pic_rx.is_some() {
+                self.thor_pic_feed();
+                return;
+            }
+            let cap = (8.0 * MODEM_RATE) as usize;
+            self.pic_ring.extend(self.scratch8.iter().copied());
+            while self.pic_ring.len() > cap {
+                self.pic_ring.pop_front();
+            }
+        }
         let decoded = self.rx.process(&self.scratch8);
+        if matches!(self.mode, Mode::Thor) && self.pic_rx.is_none() {
+            self.thor_pic_scan(&decoded);
+            if self.pic_rx.is_some() {
+                return;
+            }
+        }
         if self.cfg.rtty_auto && matches!(self.mode, Mode::Rtty | Mode::RttyFm) {
             self.auto_buf.extend_from_slice(&self.scratch8);
             if self.auto_buf.len() >= (AUTO_SECONDS * MODEM_RATE) as usize {
@@ -697,7 +836,7 @@ impl DigiEngine for TextModemController {
 
     fn poll(&mut self, _now: SystemTime, dial_hz: f64) -> Vec<DigiAction> {
         self.dial_hz = dial_hz;
-        let mut actions = Vec::new();
+        let mut actions = std::mem::take(&mut self.out_actions);
         if let Some(hz) = self.pending_dial.take() {
             actions.push(DigiAction::SetDial(hz));
         }
@@ -723,11 +862,54 @@ impl DigiEngine for TextModemController {
         if !self.tx_active && self.tx.sent_chars() >= self.tx.total_chars() {
             self.tx.finish();
         }
+        // THOR image TX: once the header text has drained and the interleaver
+        // tail has settled, the analog generator takes the stream over for the
+        // duration of the frame. During the holdoff the digital modem simply
+        // idles, which is what pushes its tail out.
+        if matches!(self.mode, Mode::Thor)
+            && self.pic_tx.is_none()
+            && self.pic_tx_pending.is_some()
+        {
+            if self.tx.sent_chars() >= self.tx.total_chars() {
+                self.pic_tx_holdoff += 1;
+                if self.pic_tx_holdoff >= 40 {
+                    if let Some((rgb, w, h, grey)) = self.pic_tx_pending.take() {
+                        let variant = thor_variant(&self.cfg);
+                        let bw = 18.0 * variant.spacing();
+                        self.pic_tx = Some(PicTx::new(
+                            MODEM_RATE,
+                            self.audio_hz as f64,
+                            bw,
+                            variant.fs,
+                            variant.symlen,
+                            w,
+                            h,
+                            grey,
+                            rgb,
+                        ));
+                        tracing::info!("THOR image TX: analog segment starting ({w}x{h})");
+                    }
+                    self.pic_tx_holdoff = 0;
+                }
+            } else {
+                self.pic_tx_holdoff = 0;
+            }
+        }
         // Generate 8 kHz modem audio and resample to 48 kHz until we have enough.
         while self.tx48.len() < out.len() && self.producing() {
             self.scratch8.clear();
             self.scratch8.resize(400, 0.0);
-            self.tx.next_block(&mut self.scratch8);
+            if let Some(pic) = self.pic_tx.as_mut() {
+                let n = pic.fill(&mut self.scratch8);
+                for s in self.scratch8[n..].iter_mut() {
+                    *s = 0.0;
+                }
+                if pic.done() {
+                    self.pic_tx = None;
+                }
+            } else {
+                self.tx.next_block(&mut self.scratch8);
+            }
             self.scratch48.clear();
             match &mut self.tx_rs {
                 Some(r) => r.push(&self.scratch8, &mut self.scratch48),
@@ -777,6 +959,9 @@ impl DigiEngine for TextModemController {
         self.tx_active = false;
         self.last_sent = 0;
         self.over_had_text = false;
+        self.pic_tx_pending = None;
+        self.pic_tx = None;
+        self.pic_tx_holdoff = 0;
         self.status_dirty = true;
     }
 
@@ -869,6 +1054,34 @@ impl DigiEngine for TextModemController {
     fn clear_rx(&mut self) {
         self.rx_text.clear();
         self.status_dirty = true;
+    }
+
+    /// THOR image transfer: queue a frame. The header goes out as ordinary
+    /// text — `pic%X` with a geometry letter — followed by flush idles; once
+    /// the digital stream has drained, `fill_tx_block` hands the transmitter
+    /// to the analog pixel generator. Keying starts immediately, as SSTV's
+    /// transmit does.
+    fn thor_pic_tx(&mut self, rgb: Vec<u8>, w: u16, h: u16, grey: bool) {
+        if !matches!(self.mode, Mode::Thor) {
+            return;
+        }
+        let Some(letter) = size_letter(w as usize, h as usize, grey) else {
+            tracing::warn!("THOR image TX: {w}x{h} is not a transfer geometry");
+            return;
+        };
+        let mut text = self.tx_buffer.clone();
+        if !text.is_empty() && !text.ends_with(|c: char| c.is_whitespace()) {
+            text.push(' ');
+        }
+        text.push_str(&format!("pic%{letter}"));
+        // The flush idles, as spaces: enough of them that the header is fully
+        // out of the interleaver before the analog segment can start, with
+        // the holdoff in `fill_tx_block` covering the tail.
+        text.push_str(&" ".repeat(24));
+        self.set_tx_text(text);
+        self.pic_tx_pending = Some((rgb, w as usize, h as usize, grey));
+        self.pic_tx_holdoff = 0;
+        self.set_tx_active(true);
     }
 }
 
@@ -1247,4 +1460,52 @@ mod tests {
         let psk = TextModemController::new(Mode::Psk, cfg, 48_000.0);
         assert_eq!(psk.audio_hz(), 1000.0);
     }
+    /// An image queued on one controller must come out of the other as a
+    /// `ThorPicImage` action with the same geometry, and the constant
+    /// mid-grey frame must come back within a few pixel values. This is the
+    /// whole chain: header text, flush, analog handoff, sync hunt, pixel
+    /// demodulation — every one of which silently no-ops the feature if
+    /// broken.
+    #[test]
+    fn thor_image_survives_the_loop() {
+        let cfg = DigiConfig::default();
+        let (w, h) = (59usize, 74usize);
+        let mut rgb = vec![0u8; w * h * 3];
+        for i in 0..w * h {
+            rgb[3 * i] = 128;
+            rgb[3 * i + 1] = 128;
+            rgb[3 * i + 2] = 128;
+        }
+        let mut tx = TextModemController::new(Mode::Thor, cfg.clone(), OUT_RATE);
+        tx.thor_pic_tx(rgb.clone(), w as u16, h as u16, true);
+        tx.poll(SystemTime::now(), 0.0);
+        assert!(tx.tx_burst_active(), "image TX did not key");
+        let mut rx = TextModemController::new(Mode::Thor, cfg, OUT_RATE);
+        rx.on_rx_audio(&vec![0.0; 48_000]);
+        let mut block = vec![0.0f32; 960];
+        let mut image: Option<(u16, u16, Vec<u8>)> = None;
+        let mut guard = 0;
+        loop {
+            let done = tx.fill_tx_block(&mut block);
+            rx.on_rx_audio(&block);
+            for a in rx.poll(SystemTime::now(), 0.0) {
+                if let crate::controller::DigiAction::ThorPicImage { w, h, rgb, .. } = a {
+                    image = Some((w, h, rgb));
+                }
+            }
+            guard += 1;
+            if image.is_some() || done || guard > 200_000 {
+                break;
+            }
+        }
+        let (iw, ih, irgb) = image.expect("no ThorPicImage action came out of the receiver");
+        assert_eq!((iw as usize, ih as usize), (w, h));
+        // Mid-grey in, mid-grey out: the analog FM loop is exact for a
+        // constant frame, so this catches scaling and offset errors in the
+        // byte mapping.
+        let mean: f64 =
+            irgb.iter().map(|&b| b as f64).sum::<f64>() / irgb.len().max(1) as f64;
+        assert!((mean - 128.0).abs() < 12.0, "mean pixel {mean} is not mid-grey");
+    }
+
 }

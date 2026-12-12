@@ -7911,6 +7911,25 @@ impl Engine {
                 DigiAction::SstvLine { image_id, y, rgb } => {
                     let _ = self.event_tx.send(RadioEvent::SstvLine { image_id, y, rgb });
                 }
+                DigiAction::ThorPicStart { image_id, w, h } => {
+                    let _ = self.event_tx.send(RadioEvent::ThorPicStart { image_id, w, h });
+                }
+                DigiAction::ThorPicLine { image_id, y, rgb } => {
+                    let _ = self.event_tx.send(RadioEvent::ThorPicLine { image_id, y, rgb });
+                }
+                DigiAction::ThorPicImage { image_id, w, h, rgb } => {
+                    // Same treatment as an SSTV frame: PNG once, filed in the
+                    // gallery under the SSTV kind — the pane is the pictures
+                    // pane either way.
+                    if let Some(png) = encode_png(&rgb, w, h) {
+                        if let Some(name) = save_sstv_rx(&png) {
+                            self.gallery.entry(ImageKind::Sstv, name.clone(), None);
+                            self.picup_hold(&png, name, "THOR", dial);
+                        }
+                        let _ =
+                            self.event_tx.send(RadioEvent::ThorPicImage { image_id, w, h, png });
+                    }
+                }
                 DigiAction::SstvImage { image_id, mode, w, h, rgb } => {
                     // Encode once: PNG for both the persistent store and the wire.
                     let png = encode_png(&rgb, w, h);
@@ -10893,6 +10912,16 @@ impl Engine {
                     }
                 } else {
                     warn!("SSTV TX: could not decode composed image");
+                }
+            }
+            ThorPicTx { png, w, h, grey } => {
+                if let Some((rgb, dw, dh)) = decode_png_rgb(&png) {
+                    if let Some(d) = self.digi.as_mut() {
+                        let _ = (dw, dh);
+                        d.thor_pic_tx(rgb, w, h, grey);
+                    }
+                } else {
+                    warn!("THOR image TX: could not decode composed image");
                 }
             }
             RifpTx { png } => {

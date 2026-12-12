@@ -6,6 +6,102 @@
 //! exception that gets its own panel — it paints a scrolling image rather than
 //! producing characters.
 
+/// THOR image transfer: the in-progress or last-completed reception, painted
+/// row by row as scanlines arrive, and the transmit side's file-picking and
+/// geometry choice. One instance per app — a single text modem runs at a time.
+pub(in crate::app) struct ThorPicUi {
+    /// Live receive texture, repainted on every row.
+    pub(in crate::app) rx_tex: Option<egui::TextureHandle>,
+    rx_color: Option<egui::ColorImage>,
+    rx_id: u32,
+    pub(in crate::app) rx_dims: (u16, u16),
+    /// Rows received so far, for the progress caption.
+    pub(in crate::app) rx_rows: usize,
+    /// File-picker result inbox (raw image bytes), filled by the picker task.
+    pub(in crate::app) inbox: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    /// TX geometry: the size letter's (w, h) — 160x120 colour by default, the
+    /// transfer that finishes inside a minute at THOR11.
+    pub(in crate::app) tx_size: (u16, u16),
+    pub(in crate::app) tx_grey: bool,
+    /// Set when the picker is open so it is not opened twice.
+    pub(in crate::app) picking: bool,
+}
+
+impl Default for ThorPicUi {
+    fn default() -> Self {
+        ThorPicUi {
+            rx_tex: None,
+            rx_color: None,
+            rx_id: 0,
+            rx_dims: (0, 0),
+            rx_rows: 0,
+            inbox: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            tx_size: (160, 120),
+            tx_grey: false,
+            picking: false,
+        }
+    }
+}
+
+/// Decode any image file and resize into a THOR transfer geometry, returning
+/// PNG bytes. `Lanczos3`, as the aircraft photos use — a transfer this slow
+/// deserves the best downscale it can get.
+#[cfg(not(target_arch = "wasm32"))]
+fn resize_for_thor(bytes: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let resized = img.resize_exact(w, h, image::imageops::FilterType::Lanczos3);
+    let rgb = resized.to_rgb8();
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(rgb)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .ok()?;
+    Some(out.into_inner())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn resize_for_thor(_bytes: &[u8], _w: u32, _h: u32) -> Option<Vec<u8>> {
+    None
+}
+
+impl ThorPicUi {
+    /// A header arrived: size the framebuffer.
+    pub(in crate::app) fn on_start(&mut self, id: u32, w: u16, h: u16) {
+        if self.rx_id != id {
+            self.rx_id = id;
+            self.rx_rows = 0;
+        }
+        self.rx_dims = (w, h);
+        self.rx_color = Some(crate::sstv::color_image(
+            &vec![0u8; w as usize * h as usize * 3],
+            w,
+            h,
+        ));
+    }
+
+    /// A full row arrived: paint it, repaint the texture.
+    pub(in crate::app) fn on_line(&mut self, id: u32, y: u16, rgb: &[u8], ctx: &egui::Context) {
+        if self.rx_id != id {
+            return;
+        }
+        let (w, h) = (self.rx_dims.0 as usize, self.rx_dims.1 as usize);
+        let Some(ci) = self.rx_color.as_mut() else { return };
+        if (y as usize) < h && rgb.len() >= w * 3 {
+            let row = y as usize * w;
+            for x in 0..w {
+                ci.pixels[row + x] =
+                    egui::Color32::from_rgb(rgb[x * 3], rgb[x * 3 + 1], rgb[x * 3 + 2]);
+            }
+            self.rx_rows = self.rx_rows.max(y as usize + 1);
+            self.rx_tex =
+                Some(ctx.load_texture("thor_pic_rx", ci.clone(), egui::TextureOptions::NEAREST));
+        }
+    }
+
+    /// Frame done: the texture already holds every row; keep it on screen.
+    pub(in crate::app) fn on_image(&mut self) {}
+}
+
+
 use crate::i18n::tr;
 use eframe::egui::{self, Color32, RichText};
 use sdroxide_types::{Command, Mode};
@@ -37,6 +133,23 @@ impl SdroxideApp {
         let rx_text = status.as_ref().map(|s| s.text_rx.clone()).unwrap_or_default();
         let my_call = status.as_ref().map(|s| s.config.my_call.clone()).unwrap_or_default();
         let on_air = self.on_air_freq_hz();
+
+        // THOR image TX: a picked file lands here — decode, resize to the
+        // chosen transfer geometry, encode once as PNG and hand to the
+        /// engine, whose modem queues the frame behind any typed text.
+        if mode == Mode::Thor {
+            let picked = self.thor_pic.inbox.lock().ok().and_then(|mut g| g.take());
+            self.thor_pic.picking = false;
+            if let Some(bytes) = picked {
+                let (tw, th) = self.thor_pic.tx_size;
+                let grey = self.thor_pic.tx_grey;
+                if let Some(png) = resize_for_thor(&bytes, tw as u32, th as u32) {
+                    cmds.push(Command::ThorPicTx { png, w: tw, h: th, grey });
+                } else {
+                    tracing::warn!("THOR image TX: file did not decode as an image");
+                }
+            }
+        }
 
         // Header: mode + tuning readout / nudges, SETUP + TX indicator.
         ui.horizontal_wrapped(|ui| {
@@ -110,6 +223,28 @@ impl SdroxideApp {
                     // Cap the scroll height explicitly (bounded `available_height`
                     // isn't reliable inside the auto-sizing frame) so long RX text
                     // scrolls instead of growing the panel.
+                    // THOR image transfer: the live reception paints itself
+                    // above the text, shrinking as rows arrive; the geometry
+                    // caption doubles as the progress bar.
+                    if mode == Mode::Thor
+                        && let Some(tex) = self.thor_pic.rx_tex.clone()
+                    {
+                        let (pw, ph) = self.thor_pic.rx_dims;
+                        let avail_w = ui.available_width();
+                        let scale = (avail_w / pw as f32).min((rx_h * 0.55) / ph as f32).min(2.0);
+                        ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(
+                            pw as f32 * scale,
+                            ph as f32 * scale,
+                        )));
+                        ui.label(
+                            RichText::new(format!(
+                                "{pw}x{ph} — row {} of {ph}",
+                                self.thor_pic.rx_rows
+                            ))
+                            .size(10.0)
+                            .color(crate::theme::gray(160)),
+                        );
+                    }
                     egui::ScrollArea::vertical()
                         .max_height((rx_h - 12.0).max(20.0))
                         .auto_shrink([false, false])
@@ -809,6 +944,34 @@ impl SdroxideApp {
                             cfg.thor_mode = m;
                             changed = true;
                         }
+                    }
+                    // Image transfer: geometry chips, grey toggle, and the
+                    // picker. The picture is resized to the geometry when the
+                    // file lands, so what goes on the air is exactly one
+                    // frame — minutes at the large sizes even at THOR22.
+                    ui.add_space(8.0);
+                    cap(ui, "IMG");
+                    for (lbl, dims) in
+                        [("59x74", (59u16, 74u16)), ("160x120", (160, 120)), ("320x240", (320, 240))]
+                    {
+                        if ui.selectable_label(self.thor_pic.tx_size == dims, lbl).clicked() {
+                            self.thor_pic.tx_size = dims;
+                        }
+                    }
+                    if ui
+                        .selectable_label(self.thor_pic.tx_grey, "grey")
+                        .on_hover_text("Greyscale transfer — a third of the time of colour")
+                        .clicked()
+                    {
+                        self.thor_pic.tx_grey = !self.thor_pic.tx_grey;
+                    }
+                    if crate::chrome::chip(ui, false, tr!("textmodem-thor-send-image"))
+                        .on_hover_text(tr!("textmodem-thor-send-image-hint"))
+                        .clicked()
+                        && !self.thor_pic.picking
+                    {
+                        self.thor_pic.picking = true;
+                        crate::app::panels::widgets::pick_image(self.thor_pic.inbox.clone());
                     }
                 }
                 Mode::Mt63 => {

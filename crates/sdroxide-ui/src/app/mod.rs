@@ -811,6 +811,7 @@ pub struct SdroxideApp {
     digi_tx_hz_edit: String,
     /// SSTV image-mode panel state (gallery, TX slots, message, textures).
     sstv: SstvUi,
+    thor_pic: crate::app::panels::text_modem::ThorPicUi,
     /// RF Paint (Spectrum Painting) panel state (text/image + previews).
     rf_paint: RfPaintUi,
     /// Hellschreiber receive raster (scrollback ring + texture).
@@ -1969,6 +1970,7 @@ impl SdroxideApp {
             show_digi_settings: false,
             digi_cfg_edit: sdroxide_types::DigiConfig::default(),
             sstv: SstvUi::default(),
+            thor_pic: Default::default(),
             rf_paint: RfPaintUi::default(),
             hell: Default::default(),
             fsq_target: String::new(),
