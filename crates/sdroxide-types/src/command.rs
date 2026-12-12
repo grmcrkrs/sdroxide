@@ -262,15 +262,6 @@ pub enum Command {
         mode: SstvMode,
         png: Vec<u8>,
     },
-    /// THOR image transfer: transmit a picture (PNG bytes, already resized
-    /// to one of the transfer geometries by the panel). Keying starts
-    /// immediately; `DigiAbortTx` stops it.
-    ThorPicTx {
-        png: Vec<u8>,
-        w: u16,
-        h: u16,
-        grey: bool,
-    },
     /// Weather fax: begin a picture now, without waiting for a start tone.
     /// The usual way to catch a chart that was already running when you tuned.
     WefaxStart,
@@ -1386,4 +1377,15 @@ pub enum Command {
         width_hz: Option<f32>,
         gain_db: Option<f32>,
     },
+    /// THOR image transfer: transmit a picture (PNG bytes, already resized
+    /// to one of the transfer geometries by the panel). Keying starts
+    /// immediately; `DigiAbortTx` stops it. Appended last so no existing
+    /// postcard discriminant moves.
+    ThorPicTx {
+        png: Vec<u8>,
+        w: u16,
+        h: u16,
+        grey: bool,
+    },
+
 }

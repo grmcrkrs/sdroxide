@@ -1,13 +1,13 @@
 //! The NAVTEX panel: the messages received, and the one arriving.
 //!
 //! Two panes, because they move at different rates and are read differently.
-//! The list on the left is a file — a station's four-hourly cycle collapsed to
+//! The list on the left is a file â€” a station's four-hourly cycle collapsed to
 //! one entry per message, newest first, marked by what kind of warning it is.
 //! The pane on the right is whatever is being copied *now*, which on a mode
 //! with a ten-minute slot is the thing an operator is actually watching.
 //!
 //! There is nothing to transmit and no callsign to set, so there is no setup
-//! window and no transmit half — the two controls are which tone sense the
+//! window and no transmit half â€” the two controls are which tone sense the
 //! receiver reads and whether to show the loose text below the message list.
 
 use crate::i18n::tr;
@@ -140,17 +140,17 @@ impl SdroxideApp {
 
         let here = live.iter().find(|s| tuned(s));
         let face = match here {
-            Some(s) => format!("{} {} · ON AIR", s.id, s.name),
+            Some(s) => format!("{} {} Â· ON AIR", s.id, s.name),
             None => "STATIONS".to_string(),
         };
         let btn = crate::chrome::chip(ui, here.is_some(), RichText::new(face).size(11.0))
-            .on_hover_text("NAVTEX transmitters and their time slots — picking one tunes the dial");
+            .on_hover_text("NAVTEX transmitters and their time slots â€” picking one tunes the dial");
 
         let station = |ui: &mut egui::Ui, s: &'static NavtexStation, pick: &mut Option<f64>| {
             let wait = s.minutes_to_slot(utc_min);
             let on = wait == 0 && tuned(s);
             let mut hover = format!(
-                "{} · {} · {} kHz → dial {:.1} kHz USB\nSlots (UTC): {}\n{}",
+                "{} Â· {} Â· {} kHz â†’ dial {:.1} kHz USB\nSlots (UTC): {}\n{}",
                 s.call,
                 s.country,
                 s.khz,
@@ -231,8 +231,8 @@ impl SdroxideApp {
                                 ui.horizontal_wrapped(|ui| {
                                     for b in sdroxide_types::FEC_BROADCASTS {
                                         let hover = format!(
-                                            "{} · {} · {} kHz → dial {:.1} kHz USB\nBroadcasts (UTC): {}\n\
-                                             Meteo weather in FEC — the same SITOR-B waveform NAVTEX uses, so \
+                                            "{} Â· {} Â· {} kHz â†’ dial {:.1} kHz USB\nBroadcasts (UTC): {}\n\
+                                             Meteo weather in FEC â€” the same SITOR-B waveform NAVTEX uses, so \
                                              this mode decodes it. Not a NAVTEX service station: no slots.",
                                             b.call,
                                             b.country,
@@ -252,7 +252,7 @@ impl SdroxideApp {
                             RichText::new(
                                 "Green: in its ten-minute slot now. Times are UTC and repeat every \
                                  four hours. Station list: DX Info Centre (W. R. Hepburn), after \
-                                 the IMO GMDSS Master Plan — stations change, so treat it as a guide.",
+                                 the IMO GMDSS Master Plan â€” stations change, so treat it as a guide.",
                             )
                             .color(theme::LINE_LIT())
                             .size(10.0),
@@ -263,6 +263,11 @@ impl SdroxideApp {
         if let Some(r) = &resp {
             crate::chrome::paint_popup_cut_border(ui.ctx(), &r.response, 1.0);
         }
+        if let Some(hz) = pick {
+            cmds.push(Command::SetVfo { vfo: self.state.active_vfo, hz });
+        }
+    }
+
     /// The NAVTEX channels as chips, the one the dial is on lit: a click puts
     /// the dial 1700 Hz below the channel, where the mode reads it (#994).
     fn navtex_channels(&self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
@@ -365,7 +370,7 @@ impl SdroxideApp {
                 // The time the message states, pulled out of the body: a
                 // warning is read against when it was issued, and finding the
                 // figure in a column of positions by eye is the tedious part.
-                // Display only — the system clock is never set from it.
+                // Display only â€” the system clock is never set from it.
                 if let Some((h, min)) = m.body_time_utc() {
                     ui.label(
                         RichText::new(format!("{h:02}{value:02} UTC", h = h, value = min))
@@ -397,11 +402,11 @@ impl SdroxideApp {
             .stick_to_bottom(selected.is_none() || self.navtex_open.is_none())
             .show(ui, |ui| {
                 if body.trim().is_empty() {
-                    ui.label(RichText::new("—").weak());
+                    ui.label(RichText::new("â€”").weak());
                 }
                 // Monospace and unwrapped: a NAVTEX message is laid out in
-                // columns by the station that sent it — positions, times and
-                // tables — and reflowing it destroys the only formatting it has.
+                // columns by the station that sent it â€” positions, times and
+                // tables â€” and reflowing it destroys the only formatting it has.
                 ui.label(RichText::new(body).monospace().size(11.5));
             });
     }

@@ -463,6 +463,15 @@ impl RemoteController {
             ServerMsg::SstvLine { image_id, y, rgb } => {
                 self.pending.push_back(RadioEvent::SstvLine { image_id, y, rgb })
             }
+            ServerMsg::ThorPicStart { image_id, w, h } => {
+                self.pending.push_back(RadioEvent::ThorPicStart { image_id, w, h })
+            }
+            ServerMsg::ThorPicLine { image_id, y, rgb } => {
+                self.pending.push_back(RadioEvent::ThorPicLine { image_id, y, rgb })
+            }
+            ServerMsg::ThorPicImage { image_id, w, h, png } => {
+                self.pending.push_back(RadioEvent::ThorPicImage { image_id, w, h, png })
+            }
             ServerMsg::SstvImage { image_id, mode, w, h, png } => {
                 self.pending.push_back(RadioEvent::SstvImage { image_id, mode, w, h, png })
             }

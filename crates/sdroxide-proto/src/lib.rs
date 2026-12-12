@@ -1858,7 +1858,11 @@ use sdroxide_types::{
 /// the whole state out of step.
 ///
 /// v240: `RelayChannel` gains opt-in `band_routed` selection for on-air roles.
-pub const PROTO_VERSION: u16 = 240;
+///
+/// v241: THOR image transfer — three new `ServerMsg`s (`ThorPicStart` /
+/// `ThorPicLine` / `ThorPicImage`), appended at the end of the enum so no
+/// existing discriminant moves, and one new `Command::ThorPicTx` likewise.
+pub const PROTO_VERSION: u16 = 241;
 const VERSION_BYTE: u8 = 0x13;
 
 #[derive(Debug, thiserror::Error)]
@@ -2387,6 +2391,25 @@ pub enum ServerMsg {
     ///
     /// Appended last, for the usual reason.
     HfdlStatus(Box<sdroxide_types::HfdlStatus>),
+    // THOR image transfer — appended at the end of the enum so no existing
+    // postcard discriminant moves.
+    ThorPicStart {
+        image_id: u32,
+        w: u16,
+        h: u16,
+    },
+    ThorPicLine {
+        image_id: u32,
+        y: u16,
+        rgb: Vec<u8>,
+    },
+    ThorPicImage {
+        image_id: u32,
+        w: u16,
+        h: u16,
+        png: Vec<u8>,
+    },
+
 }
 
 /// One radio in a station's roster, as a client sees it.

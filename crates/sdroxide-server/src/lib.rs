@@ -1317,6 +1317,15 @@ fn handle_event(shared: &Shared, ev: RadioEvent) {
             RadioEvent::SstvLine { image_id, y, rgb } => {
                 Some(ServerMsg::SstvLine { image_id, y, rgb })
             }
+            RadioEvent::ThorPicStart { image_id, w, h } => {
+                Some(ServerMsg::ThorPicStart { image_id, w, h })
+            }
+            RadioEvent::ThorPicLine { image_id, y, rgb } => {
+                Some(ServerMsg::ThorPicLine { image_id, y, rgb })
+            }
+            RadioEvent::ThorPicImage { image_id, w, h, png } => {
+                Some(ServerMsg::ThorPicImage { image_id, w, h, png })
+            }
             RadioEvent::SstvImage { image_id, mode, w, h, png } => {
                 Some(ServerMsg::SstvImage { image_id, mode, w, h, png })
             }
