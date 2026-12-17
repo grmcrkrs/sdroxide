@@ -410,6 +410,9 @@ pub struct TextModemController {
     pic_tx_holdoff: usize,
     /// The analog generator once it owns the transmit stream.
     pic_tx: Option<PicTx>,
+    /// The generator ran to completion: the over ends with the picture, as it
+    /// does in fldigi, whatever the type-ahead mode says about text.
+    pic_tx_finished: bool,
 
     // TX
     tx: TxModem,
@@ -542,6 +545,7 @@ impl TextModemController {
             pic_tx_pending: None,
             pic_tx_holdoff: 0,
             pic_tx: None,
+            pic_tx_finished: false,
             tx,
             tx_rs: MonoResampler::new(MODEM_RATE, OUT_RATE),
             tx48: VecDeque::new(),
@@ -906,6 +910,7 @@ impl DigiEngine for TextModemController {
                 }
                 if pic.done() {
                     self.pic_tx = None;
+                    self.pic_tx_finished = true;
                 }
             } else {
                 self.tx.next_block(&mut self.scratch8);
@@ -929,6 +934,14 @@ impl DigiEngine for TextModemController {
         // station hears that you are still there — but under `send_on_enter`
         // the operator is composing off the air, so the hold would be idle
         // reversals for as long as they take to type.
+        if self.pic_tx_finished {
+            // fldigi returns to receive when a picture finishes: the analog
+            // frame is the whole over, so keying must not wait on the
+            // type-ahead hold.
+            self.pic_tx_finished = false;
+            self.tx_active = false;
+            self.status_dirty = true;
+        }
         if self.tx.sent_chars() < self.tx.total_chars() {
             self.over_had_text = true;
         } else if self.cfg.send_on_enter && self.over_had_text {
@@ -962,6 +975,7 @@ impl DigiEngine for TextModemController {
         self.pic_tx_pending = None;
         self.pic_tx = None;
         self.pic_tx_holdoff = 0;
+        self.pic_tx_finished = false;
         self.status_dirty = true;
     }
 
