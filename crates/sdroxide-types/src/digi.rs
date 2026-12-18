@@ -635,8 +635,6 @@ pub struct CwStatus {
 pub enum FreeDvMode {
     #[default]
     Rade,
-    /// The redesigned RADE modem — same neural vocoder, incompatible waveform.
-    RadeV2,
     M700D,
     M700E,
     M1600,
@@ -646,6 +644,11 @@ pub enum FreeDvMode {
     DataC3,
     DataC4,
     DataC13,
+    /// The redesigned RADE modem — same neural vocoder, incompatible
+    /// waveform. Last in the enum because postcard numbers variants by
+    /// declaration order: inserting anywhere else renumbers every stored
+    /// configuration written before it existed.
+    RadeV2,
 }
 
 impl FreeDvMode {

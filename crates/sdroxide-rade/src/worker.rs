@@ -129,9 +129,13 @@ impl RadeWorker {
 
         // Never leave the End-of-Over payload at the library's all-zero
         // default: even with no callsign the frame carries the known sequence
-        // the far end measures its noise floor from.
+        // the far end measures its noise floor from. V2 has no EOO data
+        // channel at all — n_eoo_bits is zero — and the V1-only text encoder
+        // must not run against its empty buffer.
         let mut eoo_tx = vec![0.0f32; rade.n_eoo_bits()];
-        crate::text::encode("", &mut eoo_tx);
+        if !eoo_tx.is_empty() {
+            crate::text::encode("", &mut eoo_tx);
+        }
 
         let inner = Inner {
             rade,
@@ -371,7 +375,11 @@ impl Inner {
             match ctl.recv_timeout(POLL) {
                 Ok(Ctl::Stop) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                 Ok(Ctl::SetTx(on)) => self.set_tx(on),
-                Ok(Ctl::SetCallsign(c)) => crate::text::encode(&c, &mut self.eoo_tx),
+                Ok(Ctl::SetCallsign(c)) => {
+                    if !self.eoo_tx.is_empty() {
+                        crate::text::encode(&c, &mut self.eoo_tx);
+                    }
+                }
                 Ok(Ctl::Reset) => self.reset_rx(),
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
             }
@@ -415,8 +423,10 @@ impl Inner {
             // Load our callsign into the frame about to go out. Done here
             // rather than when the callsign changes, so the value is current
             // even if the operator edited it mid-over.
-            if let Err(e) = self.rade.set_tx_eoo_bits(&self.eoo_tx) {
-                warn!(?e, "rade_tx_set_eoo_bits failed");
+            if !self.eoo_tx.is_empty() {
+                if let Err(e) = self.rade.set_tx_eoo_bits(&self.eoo_tx) {
+                    warn!(?e, "rade_tx_set_eoo_bits failed");
+                }
             }
             if let Err(e) = self.rade.tx_eoo(&mut self.iq) {
                 warn!(?e, "rade_tx_eoo failed");
@@ -473,9 +483,11 @@ impl Inner {
                 self.shared.eoo_count.fetch_add(1, Ordering::Relaxed);
                 // Tens of microseconds of belief propagation, once per over,
                 // on this thread — never the audio callback.
-                if let Some(call) = crate::text::decode(&self.eoo_rx) {
+                if !self.eoo_rx.is_empty() {
+                    if let Some(call) = crate::text::decode(&self.eoo_rx) {
                     info!(%call, snr_db = self.last_sync_snr, "RADE End-of-Over callsign");
                     let _ = self.text_tx.send(RadeTextRx { call, snr_db: self.last_sync_snr });
+                    }
                 }
             }
             if out.n_features == 0 {
