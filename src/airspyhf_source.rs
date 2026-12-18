@@ -178,10 +178,7 @@ impl IqSource for AirspyHfSource {
     /// Three things qualify. A bias tee putting DC on the feedline is worth a
     /// standing on-screen reminder — the setting is persisted, so it survives a
     /// restart with nothing else to indicate it. A rate that had to be snapped
-    /// means the radio is not running what the config says. And this backend
-    /// has never been tried against real hardware, which an operator seeing odd
-    /// behaviour deserves to know before they go looking for a fault in their
-    /// antenna.
+    /// means the radio is not running what the config says.
     fn open_status(&self) -> Option<String> {
         let mut parts: Vec<String> = Vec::new();
         if self.bias_tee {
@@ -195,11 +192,11 @@ impl IqSource for AirspyHfSource {
                 self.handle.sample_rate_hz / 1e3,
             ));
         }
-        parts.push(
-            "Airspy HF+ support is new and has not been verified against real hardware. \
-             If it misbehaves, Settings → Radio has a Copy diagnostic report button."
-                .to_string(),
-        );
-        Some(parts.join(" — "))
+        // The "support is new and unverified" standing notice this once
+        // ended with was retired on field evidence: the backend has run daily
+        // against real hardware — original and current firmware alike — with
+        // no misbehaving report, so the banner now only speaks when the bias
+        // tee or the rate snap above gives it something real to say.
+        if parts.is_empty() { None } else { Some(parts.join(" — ")) }
     }
 }
