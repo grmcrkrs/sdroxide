@@ -189,6 +189,17 @@ pub struct SpectrumConfig {
     /// How much darker the cells REASSIGN leaves in place are drawn, dB.
     #[serde(default)]
     pub reassign_dim_db: f32,
+    /// Auto noise-floor tracking: the frame's floor follows the band's noise,
+    /// so the waterfall ground stays black whatever the band does (SDR#'s
+    /// signature look). On to start with; absent on the wire means off.
+    /// Appended last — postcard numbers fields by position.
+    #[serde(default = "auto_floor_default")]
+    pub auto_floor: bool,
+}
+
+/// [`SpectrumConfig::auto_floor`] to start from.
+pub fn auto_floor_default() -> bool {
+    true
 }
 
 /// [`SpectrumConfig::reassign_floor_db`] to start from: ten times the median
@@ -236,6 +247,7 @@ impl Default for SpectrumConfig {
             reassign: false,
             reassign_floor_db: reassign_floor_db_default(),
             reassign_dim_db: 0.0,
+            auto_floor: auto_floor_default(),
         }
     }
 }

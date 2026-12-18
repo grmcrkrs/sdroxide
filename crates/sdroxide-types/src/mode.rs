@@ -1205,6 +1205,9 @@ impl Mode {
             sk_filter_boost_db: Some(crate::SK_FILTER_DEFAULT_BOOST_DB),
             // The CW peak filter: off, at its middling width and lift.
             cw_peak: Some(crate::CwPeak::default()),
+            // The speaker bandpass: off, shaping nothing until the operator
+            // asks for it.
+            af_bandpass: Some(crate::AfBandpass::Off),
         }
     }
 

@@ -28,7 +28,8 @@ use sdroxide_drm::DrmDemod;
 use sdroxide_dsp::{
     AdcMeter, Agc, AutoNotch, Binaural, Cessb, CwPeakFilter, DcBlock, Ddc, Decimator, DeepFilterNr,
     Demodulator, Duc, HumFilter, Modulator, MonoResampler, Nco, NeuralNr, NoiseBlanker, Nr2,
-    SkFilter, SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler, SubToneGen, ToneBurst,
+    RxBandpass, SkFilter, SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler, SubToneGen,
+    ToneBurst,
     VoiceChain, channel_target_at, hd_radio_is_am, make_demod, make_modulator,
 };
 use sdroxide_hfdl::HfdlController;
@@ -44,7 +45,8 @@ use sdroxide_types::{
     AgcMode, Band, BandStackEntry, Command, DeviceCaps, DigiConfig, Direction, ImageKind,
     MemoryChannel, MemoryFolder, Meters, Mode, NrEngine, NrLevel, PlaybackCommand, RadioEvent,
     RadioState, RecordingFile, RecordingListing, RepeaterState, RigctldConfig, RxId, RxState,
-    ScanKind, ScanResume, SpectrumConfig, SpectrumFrame, TX_VOICE_TEST_MAX_S, TciServerConfig,
+    AfBandpass, ScanKind, ScanResume, SpectrumConfig, SpectrumFrame, TX_VOICE_TEST_MAX_S,
+    TciServerConfig,
     TxMeters, TxVoiceLive, TxVoiceState, TxVoiceTest, Vfo,
 };
 use sdroxide_vdl2::{Vdl2Action, Vdl2Controller};
@@ -1038,6 +1040,10 @@ struct RxChain {
     hum: Option<HumFilter>,
     /// The NR menu's SK filter, likewise.
     sk: Option<SkFilter>,
+    /// Speaker-audio bandpass: the SDR#-style gentle edge shaping for the
+    /// voice and broadcast modes (`RxState::af_bandpass`). Runs behind every
+    /// other listener stage, ahead of the squelch.
+    bp: RxBandpass,
     /// Spectral noise reduction on the listener audio (after the digital tap).
     nr: SpectralNr,
     /// The libspecbleach port — the other classical engine.
@@ -1126,6 +1132,7 @@ impl RxChain {
             peak_on: false,
             hum: None,
             sk: None,
+            bp: RxBandpass::new(),
             nr: SpectralNr::new(),
             sbnr: SpecBleachNr::new(),
             nr2: Nr2::new(),
@@ -1464,6 +1471,25 @@ impl RxChain {
             // operator's boost does, softly limited under full scale.
             if rx.sk_filter && !stereo {
                 sdroxide_dsp::sk_boost(&mut self.audio_buf, rx.sk_filter_boost_db);
+            }
+        }
+
+        // The speaker-audio bandpass, last of the listener stages: SDR#'s
+        // signature control, the gentle biquad edges that take rumble and
+        // hiss off voice and broadcast audio without the ringing a brick-wall
+        // edge would add. Voice and broadcast modes only — a digital mode's
+        // decoder wants the passband as it arrived, and CW already has its
+        // own peak filter for the operator who wants one.
+        let bp_voice = !self.mode.is_digital() && self.mode != Mode::Cw;
+        if bp_voice {
+            if let Some((bp_lo, bp_hi)) = rx.af_bandpass.edges() {
+                self.bp.process(
+                    &mut self.audio_buf,
+                    if stereo { Some(&mut self.side_buf) } else { None },
+                    bp_lo,
+                    bp_hi,
+                    audio_rate,
+                );
             }
         }
 
@@ -8820,10 +8846,12 @@ impl Engine {
         let smooth = self.cfg.smooth;
         let (reassign, floor_db) = (self.cfg.reassign, self.cfg.reassign_floor_db);
         let dim_db = self.cfg.reassign_dim_db;
+        let auto_floor = self.cfg.auto_floor;
         self.lanes().for_each(|a| {
             a.set_smooth(smooth);
             a.set_reassign(reassign, floor_db);
             a.set_reassign_dim(dim_db);
+            a.set_auto_floor(auto_floor);
             a.set_read_hold(true);
         });
         let frame = self.make_spectrum_frame();
@@ -9824,6 +9852,10 @@ impl Engine {
             SetHumFilter { rx, on } => {
                 self.state.rx[rx.index()].hum_filter = on;
                 self.remember_mode_setting(rx, |p| p.hum_filter = Some(on));
+            }
+            SetAfBandpass { rx, preset } => {
+                self.state.rx[rx.index()].af_bandpass = preset;
+                self.remember_mode_setting(rx, |p| p.af_bandpass = Some(preset));
             }
             SetSkFilter { rx, on, tau_s, open_s, close_s, width, after_nr, boost_db } => {
                 let r = &mut self.state.rx[rx.index()];

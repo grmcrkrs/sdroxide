@@ -182,6 +182,12 @@ pub struct RxState {
     /// operator switches it on.
     #[serde(default)]
     pub cw_peak: CwPeak,
+    /// Speaker-audio bandpass preset: gentle high/low-pass shaping of the
+    /// listener audio, SDR#-style, for the voice and broadcast modes. Digital
+    /// modes are never filtered — a decoder wants the passband as it arrived.
+    /// Appended for the usual reason — postcard numbers fields by position.
+    #[serde(default)]
+    pub af_bandpass: AfBandpass,
 }
 
 /// The CW peak filter's setting — see [`RxState::cw_peak`].
@@ -399,6 +405,60 @@ impl RxState {
             sam_sideband: SamSideband::Mrc,
             sam_mrc_tau_s: SAM_MRC_DEFAULT_TAU_S,
             cw_peak: CwPeak::default(),
+            af_bandpass: AfBandpass::default(),
+        }
+    }
+}
+
+/// The receiver speaker-audio bandpass presets (see [`RxState::af_bandpass`]).
+///
+/// High and low edges with gentle slopes — two-pole each, so the filter
+/// shapes without the ringing a brick-wall FIR adds, which is exactly the
+/// harshness this is meant to take out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AfBandpass {
+    /// No shaping: the audio passes as the demodulator made it.
+    #[default]
+    Off,
+    /// Communications voice: 300–2400 Hz.
+    Narrow,
+    /// Full SSB voice: 200–3000 Hz.
+    Voice,
+    /// Broadcast and wide audio: 80–4500 Hz.
+    Wide,
+}
+
+impl AfBandpass {
+    /// (high-pass edge, low-pass edge) in Hz, or `None` when Off.
+    #[must_use]
+    pub fn edges(self) -> Option<(f32, f32)> {
+        match self {
+            AfBandpass::Off => None,
+            AfBandpass::Narrow => Some((300.0, 2400.0)),
+            AfBandpass::Voice => Some((200.0, 3000.0)),
+            AfBandpass::Wide => Some((80.0, 4500.0)),
+        }
+    }
+
+    /// The next preset in the click cycle.
+    #[must_use]
+    pub fn next(self) -> Self {
+        match self {
+            AfBandpass::Off => AfBandpass::Narrow,
+            AfBandpass::Narrow => AfBandpass::Voice,
+            AfBandpass::Voice => AfBandpass::Wide,
+            AfBandpass::Wide => AfBandpass::Off,
+        }
+    }
+
+    /// Short label for the chip.
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            AfBandpass::Off => "BP",
+            AfBandpass::Narrow => "BP-N",
+            AfBandpass::Voice => "BP-V",
+            AfBandpass::Wide => "BP-W",
         }
     }
 }

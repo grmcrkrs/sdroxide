@@ -87,6 +87,12 @@ pub struct ViewState {
     /// REASSIGN's background, dB darker: the cells left in place.
     #[serde(default = "reassign_dim_default")]
     pub reassign_dim_db: f32,
+    /// Auto noise-floor tracking: the waterfall's ground follows the band's
+    /// noise instead of a fixed floor, so the background hash drops to black
+    /// whatever the band does — the SDR# look. On to start with; absent in a
+    /// stored view means on, the look this was added for.
+    #[serde(default = "waterfall_autofloor_default")]
+    pub waterfall_autofloor: bool,
     pub fft_size: u32,
     /// Fraction of the panadapter height used by the spectrum line (rest = waterfall).
     pub spectrum_fraction: f32,
@@ -821,6 +827,7 @@ impl Default for ViewState {
             fit_shift_reassign_db: (0.0, 0.0),
             fit_hand_moved: false,
             waterfall_average: false,
+            waterfall_autofloor: true,
             welch_tc: welch_tc_default(),
             waterfall_reassign: false,
             reassign_dim_db: reassign_dim_default(),
@@ -1145,6 +1152,10 @@ pub const REASSIGN_TC_DEFAULT: f32 = 0.1;
 
 fn reassign_dim_default() -> f32 {
     REASSIGN_DIM_DEFAULT
+}
+
+fn waterfall_autofloor_default() -> bool {
+    true
 }
 
 /// Default for [`ViewState::auto_fit`] — on, so the waterfall reads on the

@@ -1387,5 +1387,11 @@ pub enum Command {
         h: u16,
         grey: bool,
     },
+    /// Speaker-audio bandpass preset on a receiver (see `RxState::af_bandpass`).
+    /// Appended last so no existing postcard discriminant moves.
+    SetAfBandpass {
+        rx: RxId,
+        preset: crate::AfBandpass,
+    },
 
 }

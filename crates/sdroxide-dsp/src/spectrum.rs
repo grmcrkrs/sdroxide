@@ -127,6 +127,15 @@ pub struct SpectrumAnalyzer {
     /// transform landed between them, so a lane can publish at 30 fps while
     /// showing the same numbers for a tenth of a second. Diagnostic only.
     transforms: u64,
+    /// Auto noise-floor tracking, SDR#-style: the frame's floor follows the
+    /// band's measured noise instead of sitting fixed, so the waterfall's
+    /// background hash drops to black whatever the band does. See
+    /// [`Self::set_auto_floor`].
+    auto_floor: bool,
+    /// The tracked floor in dB, NaN until the first measurement.
+    floor_track: f32,
+    /// Strided samples of the view for the floor estimate, reused every frame.
+    floor_buf: Vec<f32>,
 }
 
 /// `10·log10(p)` for a display column, without libm.
@@ -455,6 +464,9 @@ impl SpectrumAnalyzer {
             peak_track: false,
             seq: 0,
             transforms: 0,
+            auto_floor: false,
+            floor_track: f32::NAN,
+            floor_buf: Vec::new(),
             dc_suppress: true,
         };
         analyzer.set_avg_tc(avg_tc_secs, sample_rate);
@@ -666,6 +678,18 @@ impl SpectrumAnalyzer {
     /// starts the row in hand afresh, so a row is never half of each.
     // Why: HDZ 2026-11-06: "die Körnigkeit nervt mich sehr ... diesen
     //      grieseligen Kram finde ich schauerlich".
+    /// Auto noise-floor tracking on or off. On, every emitted frame measures
+    /// the band's noise and lifts the floor it was given so the noise itself
+    /// draws at black — the operator's floor becomes a lower bound, never
+    /// raised past what the band is actually doing. Switching it on starts
+    /// the tracker empty, so the first frames move fast and the rest crawl.
+    pub fn set_auto_floor(&mut self, on: bool) {
+        if on && !self.auto_floor {
+            self.floor_track = f32::NAN;
+        }
+        self.auto_floor = on;
+    }
+
     pub fn set_smooth(&mut self, on: bool) {
         if on != self.smooth {
             self.smooth = on;
@@ -900,6 +924,47 @@ impl SpectrumAnalyzer {
             _ => 0.0,
         };
         let db_floor = (db_floor + shift).min((db_ceil - 5.0).max(db_floor));
+        // Auto floor: the band's own noise, measured as the median power over
+        // a strided sample of the transform — most bins of most bands are
+        // noise, so the median *is* the floor — then tracked fast up and slow
+        // down: a band opening up darkens at once, a quiet patch does not
+        // pull the floor down under a signal that is still being watched.
+        // The operator's floor stays as the lower bound: auto only ever
+        // lifts it, and only by a small margin over the measured noise, so a
+        // floor-set display on a quiet band is exactly what it was.
+        let db_floor = if self.auto_floor && self.primed {
+            let stride = (self.view.len() / 512).max(1);
+            self.floor_buf.clear();
+            self.floor_buf.extend(self.view.iter().step_by(stride).copied());
+            if self.floor_buf.len() > 8 {
+                self.floor_buf.sort_by(|a, b| a.total_cmp(b));
+                let med = self.floor_buf[self.floor_buf.len() / 2];
+                let measured = db10(med + 1e-20);
+                if measured.is_finite() {
+                    const MARGIN_DB: f32 = 2.5;
+                    let target = measured + MARGIN_DB;
+                    self.floor_track = if self.floor_track.is_nan() {
+                        target
+                    } else if target > self.floor_track {
+                        // Fast attack: half the gap per frame.
+                        self.floor_track + (target - self.floor_track) * 0.5
+                    } else {
+                        // Slow release: a slow crawl down, so a signal the
+                        // operator is copying does not lift the floor under
+                        // itself — the tracker only hears noise, and brief
+                        // quiet is not a quieter band.
+                        self.floor_track + (target - self.floor_track) * 0.02
+                    };
+                    db_floor.max(self.floor_track).min(db_ceil - 5.0)
+                } else {
+                    db_floor
+                }
+            } else {
+                db_floor
+            }
+        } else {
+            db_floor
+        };
         let scale = 255.0 / (db_ceil - db_floor).max(1e-3);
 
         let (frac_lo, frac_hi, out_center, out_span) = match viewport {

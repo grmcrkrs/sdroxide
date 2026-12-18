@@ -1862,7 +1862,10 @@ use sdroxide_types::{
 /// v241: THOR image transfer — three new `ServerMsg`s (`ThorPicStart` /
 /// `ThorPicLine` / `ThorPicImage`), appended at the end of the enum so no
 /// existing discriminant moves, and one new `Command::ThorPicTx` likewise.
-pub const PROTO_VERSION: u16 = 241;
+///
+/// v242: `RxState` gains the `af_bandpass` speaker-audio preset and `Command`
+/// the matching `SetAfBandpass`, both appended last in their enums.
+pub const PROTO_VERSION: u16 = 242;
 const VERSION_BYTE: u8 = 0x13;
 
 #[derive(Debug, thiserror::Error)]

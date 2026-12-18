@@ -87,6 +87,8 @@ pub struct ModeProfile {
     pub sk_filter_after_nr: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sk_filter_boost_db: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub af_bandpass: Option<crate::AfBandpass>,
     /// The CW peak filter — see [`crate::RxState::cw_peak`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cw_peak: Option<CwPeak>,
@@ -125,6 +127,7 @@ impl ModeProfile {
             && self.sk_filter_width.is_none()
             && self.sk_filter_after_nr.is_none()
             && self.sk_filter_boost_db.is_none()
+            && self.af_bandpass.is_none()
             && self.cw_peak.is_none()
     }
 
@@ -152,6 +155,7 @@ impl ModeProfile {
             sk_filter_width: self.sk_filter_width.or(base.sk_filter_width),
             sk_filter_after_nr: self.sk_filter_after_nr.or(base.sk_filter_after_nr),
             sk_filter_boost_db: self.sk_filter_boost_db.or(base.sk_filter_boost_db),
+            af_bandpass: self.af_bandpass.or(base.af_bandpass),
             cw_peak: self.cw_peak.or(base.cw_peak),
         }
     }
@@ -229,6 +233,9 @@ impl ModeProfile {
         if self.cw_peak == default.cw_peak {
             self.cw_peak = None;
         }
+        if self.af_bandpass == default.af_bandpass {
+            self.af_bandpass = None;
+        }
     }
 
     /// Whether the live settings of `rx` all match this profile.
@@ -258,6 +265,7 @@ impl ModeProfile {
             && self.sk_filter_after_nr.is_none_or(|v| v == rx.sk_filter_after_nr)
             && self.sk_filter_boost_db.is_none_or(|v| same(v, rx.sk_filter_boost_db))
             && self.cw_peak.is_none_or(|v| v == rx.cw_peak)
+            && self.af_bandpass.is_none_or(|v| v == rx.af_bandpass)
     }
 
     /// Write every field this profile has an opinion about into `rx`.
@@ -331,6 +339,9 @@ impl ModeProfile {
         }
         if let Some(v) = self.cw_peak {
             rx.cw_peak = v.clamped();
+        }
+        if let Some(v) = self.af_bandpass {
+            rx.af_bandpass = v;
         }
     }
 }

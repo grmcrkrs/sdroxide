@@ -648,6 +648,7 @@ impl SdroxideApp {
             // Why: HDZ 2026-11-07: "Gate ohne Regler fix auf 10".
             reassign_floor_db: sdroxide_types::reassign_floor_db_default(),
             reassign_dim_db: self.view.reassign_dim_db,
+            auto_floor: self.view.waterfall_autofloor,
         }
     }
 

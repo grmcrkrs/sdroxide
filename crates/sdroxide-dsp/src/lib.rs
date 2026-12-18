@@ -51,6 +51,7 @@ mod rds;
 mod resample;
 pub mod rifp;
 mod rtty;
+mod rxbp;
 mod sam_mrc;
 mod sbnr;
 mod sk;
@@ -130,6 +131,7 @@ pub use psk::{
 pub use rds::{RDS_MIN_RATE, RdsRx};
 pub use resample::{ComplexResampler, MonoResampler, StereoResampler};
 pub use rifp::{RifpFrame, RifpRx, RifpTx, Tlv as RifpTlv};
+pub use rxbp::RxBandpass;
 pub use rtty::{BaudotRx, RttyRx, RttyTx};
 pub use sbnr::SpecBleachNr;
 pub use sk::{SkFilter, boost as sk_boost};

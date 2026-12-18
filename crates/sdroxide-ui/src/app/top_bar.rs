@@ -4823,6 +4823,22 @@ impl SdroxideApp {
                     boost_db: r.sk_filter_boost_db,
                 });
             }
+            // Speaker-audio bandpass, SDR#-style: gentle biquad edges on the
+            // listener audio for the voice and broadcast modes. One chip
+            // cycling Off → narrow → voice → wide, the label carrying the
+            // preset. Digital modes never pass through it — a decoder wants
+            // the passband as it arrived.
+            {
+                let cur = rx.af_bandpass;
+                if crate::chrome::chip(ui, cur != sdroxide_types::AfBandpass::Off, cur.label())
+                    .on_hover_text(tr!("topbar-af-bandpass-hint"))
+                    .clicked()
+                {
+                    let next = cur.next();
+                    self.state.rx[0].af_bandpass = next; // optimistic echo
+                    cmds.push(Command::SetAfBandpass { rx: RxId::Main, preset: next });
+                }
+            }
         });
 
         // FM-Decrackle: its own row (HDZ 2026-11-10: "baue einen Schalter in NR
@@ -7204,6 +7220,15 @@ impl SdroxideApp {
                         self.view.welch_tc = crate::view::REASSIGN_TC_DEFAULT;
                         self.view.reassign_dim_db = crate::view::REASSIGN_DIM_DEFAULT;
                     }
+                }
+                // AUTOFLR: the noise floor follows the band, so the waterfall
+                // ground drops to black whatever the band does — the SDR#
+                // look. Independent of the pooling choice above.
+                if crate::chrome::chip(ui, self.view.waterfall_autofloor, "AUTOFLR")
+                    .on_hover_text(tr!("topbar-waterfall-autofloor"))
+                    .clicked()
+                {
+                    self.view.waterfall_autofloor = !self.view.waterfall_autofloor;
                 }
             });
             // How long WELCH averages, for the waterfall and the trace alike;
