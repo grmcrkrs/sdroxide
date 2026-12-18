@@ -11,8 +11,9 @@
 //! under backpressure, counted), an unbounded channel for control (never
 //! dropped).
 
-use std::sync::Arc;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -92,7 +93,8 @@ pub struct RadeStats {
 /// with [`RadeWorker::pop_rx`]; mirror that with [`RadeWorker::push_mic`] /
 /// [`RadeWorker::pop_tx`] while transmitting.
 pub struct RadeWorker {
-    rx_in: rtrb::Producer<f32>,
+    rx_in: Arc<Mutex<VecDeque<f32>>>,
+    rx_cap: usize,
     rx_out: rtrb::Consumer<f32>,
     tx_in: rtrb::Producer<f32>,
     tx_out: rtrb::Consumer<f32>,
@@ -115,7 +117,9 @@ impl RadeWorker {
         let enc = VocoderEnc::new()?;
         let dec = VocoderDec::new()?;
 
-        let (rx_in, rx_in_rx) = rtrb::RingBuffer::new((rx_rate * RING_SECS) as usize);
+        let rx_cap = (rx_rate * RING_SECS) as usize;
+        let rx_in = Arc::new(Mutex::new(VecDeque::with_capacity(rx_cap)));
+        let rx_in_rx = rx_in.clone();
         let (rx_out_tx, rx_out) = rtrb::RingBuffer::new((audio_rate * RING_SECS) as usize);
         let (tx_in, tx_in_rx) = rtrb::RingBuffer::new((audio_rate * RING_SECS) as usize);
         let (tx_out_tx, tx_out) = rtrb::RingBuffer::new((audio_rate * RING_SECS) as usize);
@@ -165,7 +169,7 @@ impl RadeWorker {
             .expect("spawn sdroxide-rade thread");
 
         info!(rx_rate, audio_rate, "RADE worker started");
-        Ok(RadeWorker { rx_in, rx_out, tx_in, tx_out, ctl, text_rx, shared, thread: Some(thread) })
+        Ok(RadeWorker { rx_in, rx_cap, rx_out, tx_in, tx_out, ctl, text_rx, shared, thread: Some(thread) })
     }
 
     /// Set the callsign transmitted in the End-of-Over frame. Empty clears it.
@@ -184,7 +188,23 @@ impl RadeWorker {
 
     /// Hand the worker receive audio at the rate given to [`RadeWorker::new`].
     pub fn push_rx(&mut self, audio: &[f32]) {
-        push(&mut self.rx_in, audio, &self.shared);
+        // Realtime semantics: the worker drains everything every few
+        // milliseconds, so finding the ring full means a burst arrived faster
+        // than real time — a clock-domain catch-up dumping backlog. What the
+        // decoder needs then is the newest contiguous audio, not the oldest:
+        // evict from the front until the new chunk fits rather than dropping
+        // the chunk and keeping stale samples.
+        let mut ring = self.rx_in.lock().unwrap_or_else(|e| e.into_inner());
+        let need = audio.len().saturating_sub(self.rx_cap - ring.len());
+        if need > 0 {
+            let evict = need.min(ring.len());
+            ring.drain(..evict);
+            let n = self.shared.dropped.fetch_add(need as u64, Ordering::Relaxed) + need as u64;
+            if n.is_power_of_two() {
+                warn!(dropped = n, "RADE ring overflow, dropping oldest audio");
+            }
+        }
+        ring.extend(audio.iter().copied());
     }
 
     /// Free space in the receive ring, in samples.
@@ -193,7 +213,8 @@ impl RadeWorker {
     /// from a file can use it to avoid outrunning the worker, whose decode is
     /// faster than real time but not instant.
     pub fn rx_free(&self) -> usize {
-        self.rx_in.slots()
+        let ring = self.rx_in.lock().unwrap_or_else(|e| e.into_inner());
+        self.rx_cap - ring.len()
     }
 
     /// Drain decoded speech, appending to `out`. Returns how many samples were
@@ -308,7 +329,7 @@ struct Inner {
     enc: VocoderEnc,
     dec: VocoderDec,
 
-    rx_in: rtrb::Consumer<f32>,
+    rx_in: Arc<Mutex<VecDeque<f32>>>,
     rx_out: rtrb::Producer<f32>,
     tx_in: rtrb::Consumer<f32>,
     tx_out: rtrb::Producer<f32>,
@@ -371,7 +392,7 @@ impl Inner {
         if on {
             // Entering transmit: discard anything still queued for receive so
             // the next over starts clean.
-            while self.rx_in.pop().is_ok() {}
+            self.rx_in.lock().unwrap_or_else(|e| e.into_inner()).clear();
             self.buf8.clear();
             self.reset_rx();
         } else {
@@ -417,8 +438,9 @@ impl Inner {
     fn service_rx(&mut self) {
         // Tap audio -> modem rate.
         self.scratch.clear();
-        while let Ok(s) = self.rx_in.pop() {
-            self.scratch.push(s);
+        {
+            let mut ring = self.rx_in.lock().unwrap_or_else(|e| e.into_inner());
+            self.scratch.extend(ring.drain(..));
         }
         if self.scratch.is_empty() && self.buf8.len() < self.rade.nin() {
             return;
