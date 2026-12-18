@@ -72,6 +72,9 @@ pub struct RadeController {
     status_dirty: bool,
     /// FreeDV data modes: the received-frame log shown on the panel.
     data_log: String,
+    /// Sink for decoded speech drained while sync flickers, so a momentary
+    /// loss of sync cannot ratchet the worker's output ring full.
+    rx_scratch: Vec<f32>,
 }
 
 /// Received data frames kept on the panel.
@@ -115,6 +118,7 @@ impl RadeController {
             last_status,
             status_dirty: true,
             data_log: String::new(),
+            rx_scratch: Vec::new(),
         }
     }
 }
@@ -187,8 +191,13 @@ impl DigiEngine for RadeController {
         }
         // Out of sync there is nothing to play, and substituting silence would
         // mute the receiver while the operator is still tuning. Let the raw
-        // audio through instead.
+        // audio through instead — but still drain the worker's output ring:
+        // speech decoded before sync dropped would otherwise sit in the ring
+        // until it fills, and the overflow is counted as decoder overload when
+        // the decoder is in fact running fine.
         if !w.stats().sync {
+            self.rx_scratch.clear();
+            w.pop_rx(&mut self.rx_scratch);
             return false;
         }
         w.pop_rx(out);

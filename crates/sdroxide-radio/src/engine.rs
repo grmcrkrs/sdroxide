@@ -6435,6 +6435,23 @@ impl Engine {
             self.main_play_rec.clear();
             self.main_play_rec.extend_from_slice(&self.audio_play_rec);
             self.main_play_r_rec.clear();
+            // Digital voice: same substitution the demodulated path makes
+            // below, and — critically — the same consumption. Without it the
+            // worker's decoded speech is never drained in this arrangement,
+            // the output ring fills the moment decoding starts, and the
+            // overflow is misreported as decoder overload.
+            if self.take_voice_audio(out_rate) {
+                let rx0 = &self.state.rx[0];
+                let vol = if rx0.muted { 0.0 } else { rx0.volume * rx0.volume };
+                self.main_play.clear();
+                self.main_play.extend(self.voice_play.iter().map(|s| s * vol));
+                self.main_play_r.clear();
+                self.main_play_rec.clear();
+                self.main_play_r_rec.clear();
+                if want_rec {
+                    self.main_play_rec.extend_from_slice(&self.voice_play);
+                }
+            }
         } else if self.main.is_none() {
             // Nothing demodulated here, and nothing to hear it on: no block
             // left over from before the output went away may stand in for one.
