@@ -28,3 +28,6 @@ received/
 # Screenshots of new features, taken locally for review.
 /screenshots/
 .DS_Store
+build-test*.log
+check-*.log
+test*.done
