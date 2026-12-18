@@ -461,7 +461,7 @@ enum Voice {
 
 fn open_voice(cfg: &DigiConfig, tap_rate: f64) -> Option<Voice> {
     let classic = match cfg.freedv_mode {
-        FreeDvMode::Rade => None,
+        FreeDvMode::Rade | FreeDvMode::RadeV2 => None,
         FreeDvMode::M700D => Some(ClassicMode::M700D),
         FreeDvMode::M700E => Some(ClassicMode::M700E),
         FreeDvMode::M1600 => Some(ClassicMode::M1600),
@@ -472,7 +472,7 @@ fn open_voice(cfg: &DigiConfig, tap_rate: f64) -> Option<Voice> {
         FreeDvMode::DataC13 => Some(ClassicMode::DataC13),
     };
     match classic {
-        None => match RadeWorker::new(tap_rate, OUT_RATE) {
+        None => match RadeWorker::new(tap_rate, OUT_RATE, cfg.freedv_mode == FreeDvMode::RadeV2) {
             Ok(w) => Some(Voice::Rade(w)),
             Err(e) => {
                 error!(?e, "could not start the RADE modem; audio will pass through");

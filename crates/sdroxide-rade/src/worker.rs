@@ -110,10 +110,10 @@ impl RadeWorker {
     /// `rx_rate` is the rate of the audio pushed to [`RadeWorker::push_rx`]
     /// (the engine's demod tap); `audio_rate` is the rate of the decoded speech
     /// and of the microphone audio, i.e. the app's audio rate.
-    pub fn new(rx_rate: f64, audio_rate: f64) -> Result<Self, RadeError> {
+    pub fn new(rx_rate: f64, audio_rate: f64, v2: bool) -> Result<Self, RadeError> {
         // Construct the C state on this thread so a failure is reported to the
         // caller instead of killing the worker at startup.
-        let rade = Rade::open_v1()?;
+        let rade = if v2 { Rade::open_v2()? } else { Rade::open_v1()? };
         let enc = VocoderEnc::new()?;
         let dec = VocoderDec::new()?;
 

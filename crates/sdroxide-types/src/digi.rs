@@ -635,6 +635,8 @@ pub struct CwStatus {
 pub enum FreeDvMode {
     #[default]
     Rade,
+    /// The redesigned RADE modem — same neural vocoder, incompatible waveform.
+    RadeV2,
     M700D,
     M700E,
     M1600,
@@ -647,8 +649,8 @@ pub enum FreeDvMode {
 }
 
 impl FreeDvMode {
-    pub const ALL: [FreeDvMode; 4] =
-        [FreeDvMode::Rade, FreeDvMode::M700D, FreeDvMode::M700E, FreeDvMode::M1600];
+    pub const ALL: [FreeDvMode; 5] =
+        [FreeDvMode::Rade, FreeDvMode::RadeV2, FreeDvMode::M700D, FreeDvMode::M700E, FreeDvMode::M1600];
 
     /// The data modems, offered as a separate receive-only row.
     pub const ALL_DATA: [FreeDvMode; 5] = [
@@ -666,6 +668,7 @@ impl FreeDvMode {
     pub fn label(self) -> &'static str {
         match self {
             FreeDvMode::Rade => "RADE",
+            FreeDvMode::RadeV2 => "RADEV2",
             FreeDvMode::M700D => "700D",
             FreeDvMode::M700E => "700E",
             FreeDvMode::M1600 => "1600",

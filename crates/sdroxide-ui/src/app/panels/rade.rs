@@ -40,6 +40,7 @@ impl SdroxideApp {
                 }
                 resp.on_hover_text(match m {
                     sdroxide_types::FreeDvMode::Rade => "RADE: FreeDV's neural-codec digital voice",
+                    sdroxide_types::FreeDvMode::RadeV2 => "RADE V2: the redesigned neural-codec modem",
                     sdroxide_types::FreeDvMode::M700D => {
                         "Classic FreeDV 700D: OFDM with LDPC, the HF workhorse"
                     }

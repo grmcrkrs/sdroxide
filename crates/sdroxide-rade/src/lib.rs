@@ -127,6 +127,15 @@ impl Rade {
     /// Returns [`RadeError::AlreadyOpen`] if one is already live; drop that one
     /// first.
     pub fn open_v1() -> Result<Self, RadeError> {
+        Self::open(sys::RADE_VERBOSE_0 as i32)
+    }
+
+    /// The RADE V2 waveform — same neural vocoder over a redesigned modem.
+    pub fn open_v2() -> Result<Self, RadeError> {
+        Self::open(sys::RADE_VERBOSE_0 as i32 | sys::RADE_MODE_V2 as i32)
+    }
+
+    fn open(flags: i32) -> Result<Self, RadeError> {
         if OPEN.swap(true, Ordering::AcqRel) {
             return Err(RadeError::AlreadyOpen);
         }
@@ -137,7 +146,7 @@ impl Rade {
         // `c_char` is signed on x86 and unsigned on ARM, so it is spelled out
         // rather than written as `0i8`.
         let mut model = [0 as std::os::raw::c_char; 1];
-        let r = unsafe { sys::rade_open(model.as_mut_ptr(), sys::RADE_VERBOSE_0 as i32) };
+        let r = unsafe { sys::rade_open(model.as_mut_ptr(), flags) };
         if r.is_null() {
             OPEN.store(false, Ordering::Release);
             return Err(RadeError::OpenFailed);

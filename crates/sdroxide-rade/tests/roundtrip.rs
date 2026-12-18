@@ -170,7 +170,7 @@ fn worker_transmits_an_over_that_decodes_back() {
 
     let mut modem = Vec::new();
     {
-        let mut worker = RadeWorker::new(AUDIO_RATE, AUDIO_RATE).expect("worker");
+        let mut worker = RadeWorker::new(AUDIO_RATE, AUDIO_RATE, false).expect("worker");
         // Identify ourselves in the End-of-Over frame, as a real over would.
         worker.set_callsign(TEST_CALL);
         worker.set_tx(true);
@@ -282,7 +282,7 @@ fn worker_survives_chunk_sizes_unrelated_to_nin() {
     };
 
     const AUDIO_RATE: f64 = 48_000.0;
-    let mut worker = RadeWorker::new(MODEM_RATE, AUDIO_RATE).expect("worker");
+    let mut worker = RadeWorker::new(MODEM_RATE, AUDIO_RATE, false).expect("worker");
     let mut speech = Vec::new();
 
     // Deliberately awkward chunk sizes: neither divides `nin`, which sits near
