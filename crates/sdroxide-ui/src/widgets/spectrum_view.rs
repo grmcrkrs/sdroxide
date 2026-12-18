@@ -2184,7 +2184,42 @@ pub fn show_ext(
                 }
                 cmds.push(Command::SetVfo { vfo: state.active_vfo, hz });
             }
-            if scroll.abs() > 0.1 || detents != 0.0 {
+            // Wheel over a manual-notch line reshapes the notch instead of
+            // zooming or tuning: plain wheel widens/narrows it, shift+wheel
+            // shallows or deepens it. The grab zone is the same one the
+            // alt-click uses, so what the pointer means is consistent.
+            let mut notch_wheel = false;
+            if scroll.abs() > 0.1 && !state.rx[0].manual_notches.is_empty() {
+                let hover_hz = view.x_to_freq(pos.x, &rect) - vfo_hz;
+                let tol_hz = f64::from(edge_grab) / f64::from(rect.width()) * view.span();
+                let hit = state.rx[0]
+                    .manual_notches
+                    .as_slice()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| (f64::from(n.freq_hz) - hover_hz).abs() <= tol_hz * 2.0)
+                    .min_by(|(_, a), (_, b)| {
+                        (f64::from(a.freq_hz) - hover_hz)
+                            .abs()
+                            .partial_cmp(&(f64::from(b.freq_hz) - hover_hz).abs())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(i, _)| i);
+                if let Some(idx) = hit {
+                    notch_wheel = true;
+                    fling = None;
+                    let mut notches = state.rx[0].manual_notches.to_vec();
+                    let n = &mut notches[idx];
+                    if shift {
+                        n.depth = (n.depth + scroll / 500.0).clamp(0.1, 1.0);
+                    } else {
+                        n.width_hz = (n.width_hz + scroll).clamp(10.0, 2000.0);
+                    }
+                    state.rx[0].manual_notches = sdroxide_types::ManualNotches::from_vec(notches.clone());
+                    cmds.push(Command::SetManualNotches { rx: RxId::Main, notches });
+                }
+            }
+            if !notch_wheel && (scroll.abs() > 0.1 || detents != 0.0) {
                 // Zooming or wheel-tuning is a fresh command to the dial; a coast
                 // still running would fight it.
                 fling = None;
@@ -2222,7 +2257,47 @@ pub fn show_ext(
                 }
             }
         }
-        if resp.clicked() && !stop_click {
+        // Alt-click answers to the manual notches ahead of click-tune: near an
+        // existing notch line it takes that notch away, anywhere else it
+        // plants one there (100 Hz wide, full depth — the wheel reshapes it
+        // afterwards). The alt key decides which of the two the click meant,
+        // so a notch never fights a tune for the same press.
+        let mut alt_notch_click = false;
+        if resp.clicked() && ui.input(|i| i.modifiers.alt) {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                let click_hz = view.x_to_freq(pos.x, &rect) - vfo_hz;
+                let tol_hz = f64::from(edge_grab) / f64::from(rect.width()) * view.span();
+                let mut notches = state.rx[0].manual_notches.to_vec();
+                let hit = notches
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| (f64::from(n.freq_hz) - click_hz).abs() <= tol_hz * 2.0)
+                    .min_by(|(_, a), (_, b)| {
+                        (f64::from(a.freq_hz) - click_hz)
+                            .abs()
+                            .partial_cmp(&(f64::from(b.freq_hz) - click_hz).abs())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .map(|(i, _)| i);
+                match hit {
+                    Some(i) => {
+                        notches.remove(i);
+                    }
+                    None => {
+                        notches.push(sdroxide_types::NotchPlacement {
+                            freq_hz: click_hz as f32,
+                            width_hz: 100.0,
+                            depth: 1.0,
+                        });
+                    }
+                }
+                // Optimistic echo so the marker appears this frame.
+                state.rx[0].manual_notches = sdroxide_types::ManualNotches::from_vec(notches.clone());
+                cmds.push(Command::SetManualNotches { rx: RxId::Main, notches });
+                alt_notch_click = true;
+            }
+        }
+        if resp.clicked() && !stop_click && !alt_notch_click {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let step = if wheel.click_tune_step_hz > 0.0 {
                     wheel.click_tune_step_hz
@@ -2766,6 +2841,39 @@ pub fn show_ext(
             };
             painter.vline(x, wf_rect.y_range(), Stroke::new(w, wf_color));
         }
+    }
+
+    // --- manual notches ---------------------------------------------------
+    // Operator-placed notch markers (SDR#-style), in the same VFO-relative
+    // coordinates the passband edges use. The line sits at the notch centre;
+    // the wash either side shows its width, and the line's alpha carries the
+    // depth so a gentle notch reads gentler than a full one.
+    for n in state.rx[0].manual_notches.as_slice() {
+        let nx = view.freq_to_x(vfo_hz + f64::from(n.freq_hz), &rect);
+        if !rect.x_range().contains(nx) {
+            continue;
+        }
+        let hw = (f64::from(n.width_hz) / 2.0) / view.span() * f64::from(rect.width());
+        let (wx0, wx1) = ((nx - hw as f32).max(rect.left()), (nx + hw as f32).min(rect.right()));
+        let alpha = (40.0 + 160.0 * n.depth.clamp(0.0, 1.0)) as u8;
+        if wx1 > wx0 {
+            if spec_h > 1.0 {
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(wx0, spec_marks.top()), pos2(wx1, spec_marks.bottom())),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(255, 200, 60, 18),
+                );
+            }
+            painter.rect_filled(
+                Rect::from_min_max(pos2(wx0, wf_rect.top()), pos2(wx1, wf_rect.bottom())),
+                0.0,
+                Color32::from_rgba_unmultiplied(255, 200, 60, 12),
+            );
+        }
+        if spec_h > 1.0 {
+            painter.vline(nx, spec_marks.y_range(), Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 200, 60, alpha)));
+        }
+        painter.vline(nx, wf_rect.y_range(), Stroke::new(1.5, Color32::from_rgba_unmultiplied(255, 200, 60, alpha / 2 + 60)));
     }
 
     // Where the receiver is actually pointed, which in CW read as the signal

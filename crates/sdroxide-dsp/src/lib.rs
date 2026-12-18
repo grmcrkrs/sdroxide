@@ -42,6 +42,7 @@ mod nco;
 mod nnr;
 pub mod noisefloor;
 mod notch;
+pub mod mnotch;
 mod nr;
 mod nr2;
 mod olivia;

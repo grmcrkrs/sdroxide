@@ -1031,6 +1031,10 @@ struct RxChain {
     /// Adaptive auto-notch (constant-tone canceller) on the listener audio.
     notch: AutoNotch,
     notch_on: bool,
+    /// Operator-placed manual notches (SDR#-style) on the listener audio, plus
+    /// the state copy they were built from — rebuilt only when it changes.
+    mnotch: sdroxide_dsp::mnotch::NotchBank,
+    mnotch_state: Vec<sdroxide_types::NotchPlacement>,
     /// The CW peak filter on the listener audio, ahead of the AGC — see
     /// [`sdroxide_types::RxState::cw_peak`].
     peak: CwPeakFilter,
@@ -1128,6 +1132,8 @@ impl RxChain {
             tap_gain: 1.0,
             notch: AutoNotch::default(),
             notch_on: false,
+            mnotch: sdroxide_dsp::mnotch::NotchBank::new(12000.0),
+            mnotch_state: Vec::new(),
             peak: CwPeakFilter::new(),
             peak_on: false,
             hum: None,
@@ -1361,6 +1367,34 @@ impl RxChain {
         if self.notch_on && self.mode.auto_notch_applies() {
             self.notch.set_rate(audio_rate);
             self.notch.process(&mut self.audio_buf);
+        }
+
+        // Manual operator-placed notches. The placement is in Hz relative to
+        // the VFO — the spectrum's own coordinates — so it must be translated
+        // into the demodulated audio's frequency axis: for USB the audio
+        // frequency IS the offset; LSB mirrors it; AM/SAM fold both sidebands
+        // onto the positive axis. CW rides the same sideband math as SSB —
+        // close enough for a tone the operator pointed at.
+        if rx.manual_notches.as_slice() != self.mnotch_state.as_slice() {
+            self.mnotch_state = rx.manual_notches.to_vec();
+            let specs: Vec<sdroxide_dsp::mnotch::NotchSpec> = rx
+                .manual_notches
+                .as_slice()
+                .iter()
+                .map(|n| sdroxide_dsp::mnotch::NotchSpec {
+                    // The operator places the notch on the visible passband,
+                    // so the magnitude of the VFO offset is the audio
+                    // frequency in every voice mode.
+                    freq_hz: f64::from(n.freq_hz.abs()),
+                    width_hz: f64::from(n.width_hz.max(5.0)),
+                    depth: n.depth.clamp(0.0, 1.0),
+                })
+                .collect();
+            self.mnotch.set(&specs);
+        }
+        if !self.mnotch.is_empty() {
+            self.mnotch.set_rate(audio_rate);
+            self.mnotch.process(&mut self.audio_buf);
         }
         if self.nr_level != rx.noise_reduction {
             let (prev, now) = (self.nr_level, rx.noise_reduction);
@@ -9873,6 +9907,12 @@ impl Engine {
             SetAfBandpass { rx, preset } => {
                 self.state.rx[rx.index()].af_bandpass = preset;
                 self.remember_mode_setting(rx, |p| p.af_bandpass = Some(preset));
+            }
+            SetManualNotches { rx, notches } => {
+                // Deliberately not remembered per mode: a notch answers the
+                // heterodyne in the passband right now, not a preference
+                // about the mode.
+                self.state.rx[rx.index()].manual_notches = sdroxide_types::ManualNotches::from_vec(notches);
             }
             SetSkFilter { rx, on, tau_s, open_s, close_s, width, after_nr, boost_db } => {
                 let r = &mut self.state.rx[rx.index()];

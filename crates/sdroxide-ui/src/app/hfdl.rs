@@ -1745,6 +1745,13 @@ fn hfdl_aircraft_row(
                     );
                     ui.label(format!("© {} — planespotters.net", photo.photographer));
                 });
+            } else {
+                // Every row stands the thumbnail's height whether or not its
+                // photo has arrived — a row that grows when the lookup lands
+                // shifts the whole table under the scroll position, and rows
+                // of mixed heights are what made images clip raggedly at the
+                // viewport edge.
+                ui.allocate_space(egui::vec2(0.0, 64.0));
             }
             ui.add(egui::Label::new(text).sense(if plotted {
                 egui::Sense::click()

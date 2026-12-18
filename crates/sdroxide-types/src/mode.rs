@@ -1603,12 +1603,14 @@ impl Mode {
 
     /// Whether the audio auto-notch (ANC) is offered and run in this mode.
     ///
-    /// Not on broadcast audio. The notch is an adaptive line-canceller: it
-    /// removes whatever is predictable across a fraction of a millisecond,
-    /// which on a heterodyne is the whistle and on AM or FM programme — music,
-    /// sustained and full of low notes — is the programme itself. On AM it
-    /// took the audio away with the whistle (issue #434), and DRM's decoded
-    /// audio is the same material.
+    /// Not on the hi-fi broadcast modes. The notch is an adaptive
+    /// line-canceller: it removes whatever is predictable across a fraction of
+    /// a millisecond, which on a heterodyne is the whistle and on FM programme
+    /// — music, sustained and full of low notes — is the programme itself.
+    /// DRM's decoded audio is the same material. AM and SAM *do* offer it,
+    /// operator's choice: shortwave AM is voice-first and heterodyne-riddled,
+    /// and the operator decides when killing the whistle is worth the risk to
+    /// the programme (issue #434 was exactly that tradeoff biting on music).
     ///
     /// **Not on the image and tone modes either.** SSTV, WEFAX, Hell and RF
     /// Paint are *made* of steady tones — the sync pulses, the subcarrier, the
@@ -1618,7 +1620,7 @@ impl Mode {
     /// away to a dead band in the waterfall and the spectrum. The same argument
     /// covers the receive-only image lanes: their content is tone, not voice.
     pub fn auto_notch_applies(self) -> bool {
-        if matches!(self, Mode::Am | Mode::Sam | Mode::Wfm | Mode::Drm | Mode::HdRadio) {
+        if matches!(self, Mode::Wfm | Mode::Drm | Mode::HdRadio) {
             return false;
         }
         if self.is_image() || self.is_wefax() || self.is_hell() || self.is_rf_paint() {
@@ -2890,10 +2892,10 @@ mod auto_notch_tests {
     /// made for.
     #[test]
     fn the_auto_notch_is_not_offered_on_broadcast_audio() {
-        for m in [Mode::Am, Mode::Sam, Mode::Wfm, Mode::Drm] {
+        for m in [Mode::Wfm, Mode::Drm] {
             assert!(!m.auto_notch_applies(), "{m:?}");
         }
-        for m in [Mode::Usb, Mode::Lsb, Mode::Cw, Mode::Nfm, Mode::Dsb] {
+        for m in [Mode::Usb, Mode::Lsb, Mode::Cw, Mode::Nfm, Mode::Dsb, Mode::Am, Mode::Sam] {
             assert!(m.auto_notch_applies(), "{m:?}");
         }
     }

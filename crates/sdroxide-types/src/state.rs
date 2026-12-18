@@ -188,6 +188,70 @@ pub struct RxState {
     /// Appended for the usual reason — postcard numbers fields by position.
     #[serde(default)]
     pub af_bandpass: AfBandpass,
+    /// Operator-placed manual notches (SDR#-style): frequencies in Hz
+    /// *relative to the VFO*, the same convention as `filter_lo`/`filter_hi`,
+    /// so they sit where they were placed on the spectrum. The engine
+    /// converts to the demodulated-audio frequency per mode. Appended last:
+    /// postcard numbers fields by position.
+    #[serde(default)]
+    pub manual_notches: ManualNotches,
+}
+
+/// One operator-placed manual notch, SDR#-style.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct NotchPlacement {
+    /// Centre frequency in Hz relative to the VFO (negative is below it).
+    pub freq_hz: f32,
+    /// Width in Hz at the half-power edges.
+    pub width_hz: f32,
+    /// 0.0 (no effect) to 1.0 (full depth).
+    pub depth: f32,
+}
+
+impl Default for NotchPlacement {
+    fn default() -> Self {
+        NotchPlacement { freq_hz: 0.0, width_hz: 100.0, depth: 1.0 }
+    }
+}
+
+/// The operator's manual notches as a fixed-capacity list: `RxState` is
+/// `Copy` — a `Vec` cannot live in it — and nobody places more than a
+/// handful of notches before the passband is more hole than signal.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ManualNotches {
+    pub list: [NotchPlacement; ManualNotches::MAX],
+    pub len: u8,
+}
+
+impl ManualNotches {
+    pub const MAX: usize = 32;
+
+    pub fn as_slice(&self) -> &[NotchPlacement] {
+        &self.list[..self.len as usize]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn to_vec(&self) -> Vec<NotchPlacement> {
+        self.as_slice().to_vec()
+    }
+
+    /// The collection a UI edits: built back from the edited vector,
+    /// truncating at the capacity.
+    pub fn from_vec(v: Vec<NotchPlacement>) -> Self {
+        let mut list = [NotchPlacement::default(); ManualNotches::MAX];
+        let n = v.len().min(ManualNotches::MAX);
+        list[..n].copy_from_slice(&v[..n]);
+        ManualNotches { list, len: n as u8 }
+    }
+}
+
+impl Default for ManualNotches {
+    fn default() -> Self {
+        ManualNotches { list: [NotchPlacement::default(); ManualNotches::MAX], len: 0 }
+    }
 }
 
 /// The CW peak filter's setting — see [`RxState::cw_peak`].
@@ -406,6 +470,7 @@ impl RxState {
             sam_mrc_tau_s: SAM_MRC_DEFAULT_TAU_S,
             cw_peak: CwPeak::default(),
             af_bandpass: AfBandpass::default(),
+            manual_notches: ManualNotches::default(),
         }
     }
 }

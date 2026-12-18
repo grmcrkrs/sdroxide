@@ -4581,10 +4581,10 @@ pub(in crate::app) fn settings_airspyhf_tab(
 
     ui.add_space(4.0);
     ui.label(RichText::new(tr!("settings-radio-receive-only-no-soapysdr-no")).weak());
-    ui.label(
-        RichText::new(tr!("settings-radio-not-yet-verified-against-real-3"))
-            .color(crate::theme::YELLOW()),
-    );
+    // The "not yet verified" warning this panel used to carry was retired on
+    // field evidence: the HF+ backend has been run daily against real
+    // hardware — original and current firmware alike — without a misbehaving
+    // report, so the caution had outlived what it was cautioning about.
 }
 
 /// Airspy R2 / Mini interface: receiver, rate, and the tuner's gain curves.

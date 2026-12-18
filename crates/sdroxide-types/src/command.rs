@@ -1393,5 +1393,11 @@ pub enum Command {
         rx: RxId,
         preset: crate::AfBandpass,
     },
+    /// Replace the receiver's manual notch list wholesale (see
+    /// `RxState::manual_notches`). Appended last for the usual reason.
+    SetManualNotches {
+        rx: RxId,
+        notches: Vec<crate::NotchPlacement>,
+    },
 
 }
