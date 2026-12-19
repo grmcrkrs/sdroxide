@@ -946,7 +946,7 @@ impl SpectrumAnalyzer {
                     // and the weak signals inside it keep their contrast —
                     // what the operator actually hunts on a waterfall. A floor
                     // above the noise crushed all of that to black with it.
-                    const MARGIN_DB: f32 = -4.0;
+                    const MARGIN_DB: f32 = -9.0;
                     let target = measured + MARGIN_DB;
                     self.floor_track = if self.floor_track.is_nan() {
                         target
@@ -958,7 +958,7 @@ impl SpectrumAnalyzer {
                         // operator is copying does not lift the floor under
                         // itself — the tracker only hears noise, and brief
                         // quiet is not a quieter band.
-                        self.floor_track + (target - self.floor_track) * 0.02
+                        self.floor_track + (target - self.floor_track) * 0.08
                     };
                     db_floor.max(self.floor_track).min(db_ceil - 5.0)
                 } else {
