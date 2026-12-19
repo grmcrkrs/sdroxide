@@ -675,6 +675,56 @@ impl SdroxideApp {
         }
         ui.add_space(2.0);
         let scroll_h = (room - head_h - 4.0).max(60.0);
+        // Row-step scrolling: the wheel never pixel-scrolls this table at all.
+        // Each input frame with wheel movement steps the target one row in the
+        // scroll direction — quick spins accumulate onto the target — and the
+        // actual offset is eased onto the target after the scroll area runs.
+        // Partial-row positions are therefore impossible, which is what the
+        // old snap-settle kept fighting: one detent moved less than a row and
+        // the settle dragged it straight back, so the wheel felt stuck.
+        let tgt_id = egui::Id::new("hfdl-scroll-target");
+        let vp_id = egui::Id::new("hfdl-scroll-viewport");
+        let off_id = egui::Id::new("hfdl-scroll-offset");
+        {
+            // Raw events, not the smooth delta: egui spreads one wheel detent
+            // over several frames of smooth_scroll_delta, so a per-frame step
+            // on that would multiply every notch into several rows.
+            let steps = ui.input(|i| {
+                i.events
+                    .iter()
+                    .filter_map(|e| match e {
+                        egui::Event::MouseWheel { delta, .. } if delta.y.abs() > 0.01 => {
+                            Some(if delta.y > 0.0 { 1i32 } else { -1i32 })
+                        }
+                        _ => None,
+                    })
+                    .sum::<i32>()
+            });
+            let in_view = ui.ctx().data_mut(|d| d.get_persisted::<egui::Rect>(vp_id)).is_some_and(
+                |vp| ui.input(|i| i.pointer.latest_pos().is_some_and(|p| vp.contains(p))),
+            );
+            if steps != 0 && in_view {
+                let base = ui
+                    .ctx()
+                    .data_mut(|d| d.get_persisted::<f32>(tgt_id))
+                    .or_else(|| ui.ctx().data_mut(|d| d.get_persisted::<f32>(off_id)))
+                    .unwrap_or(0.0);
+                let rows = base / AIRCRAFT_ROW_H;
+                // Positive wheel scrolls up: toward the lower offset. Rapid
+                // detents in one direction accumulate onto the target.
+                let target = if steps > 0 {
+                    (rows.ceil() - steps as f32) * AIRCRAFT_ROW_H
+                } else {
+                    (rows.floor() - steps as f32) * AIRCRAFT_ROW_H
+                };
+                ui.ctx().data_mut(|d| d.insert_persisted(tgt_id, target.max(0.0)));
+                // Consume the input so the scroll area itself stays out of
+                // it — the wheel path reads this field inside show().
+                ui.input_mut(|i| {
+                    i.smooth_scroll_delta.y = 0.0;
+                });
+            }
+        }
         // Vertical only. With horizontal scrolling the rows can slide sideways
         // under the pinned header and every column is then a few points out of
         // line — and it is pointless anyway: the columns are sized to fit the
@@ -711,36 +761,30 @@ impl SdroxideApp {
                     }
                 }
             });
-        // Row-snap settle: the pitch is exactly AIRCRAFT_ROW_H by construction,
-        // so whole-row positions are simple multiples. Whenever the operator
-        // is not actively scrolling, the offset is eased onto the nearest one.
         {
-            // The settle only engages once the wheel has been quiet for a
-            // beat: a detent's input lands on single frames, so judging by the
-            // current frame alone the snap fought every small scroll — the
-            // stutter where the wheel seemed to need real aggression. A fifth
-            // of a second after the last input the operator is done, and the
-            // table glides the fraction of a row needed onto the boundary.
-            let scroll_id = egui::Id::new("hfdl-last-scroll");
-            let now = ui.input(|i| i.time);
-            if ui.input(|i| i.smooth_scroll_delta.y.abs() > 0.1) {
-                ui.ctx().data_mut(|d| d.insert_persisted(scroll_id, now));
-            }
-            let quiet = ui
-                .ctx()
-                .data_mut(|d| d.get_persisted::<f64>(scroll_id))
-                .is_none_or(|t| now - t > 0.2);
-            let off = out.state.offset.y;
-            let snapped = (off / AIRCRAFT_ROW_H).round() * AIRCRAFT_ROW_H;
-            if (off - snapped).abs() > 0.5 {
-                let held = ui.input(|i| i.pointer.primary_down() || i.pointer.secondary_down());
-                if quiet && !held {
+            // Ease the offset onto the row-stepped target. When it lands the
+            // target is cleared; while it travels, repaints keep the glide
+            // going. Any direct manipulation — dragging the bar — still wins,
+            // because it moves the offset without a target ever being set.
+            let cur = out.state.offset.y;
+            ui.ctx().data_mut(|d| d.insert_persisted(off_id, cur));
+            if let Some(target) = ui.ctx().data_mut(|d| d.get_persisted::<f32>(tgt_id)) {
+                let gap = target - cur;
+                if gap.abs() < 1.0 {
                     let mut st = out.state;
-                    st.offset.y = off + (snapped - off) * 0.5;
+                    st.offset.y = target;
+                    st.store(ui.ctx(), out.id);
+                    ui.ctx().data_mut(|d| d.remove::<f32>(tgt_id));
+                } else {
+                    let mut st = out.state;
+                    st.offset.y = cur + gap * 0.45;
                     st.store(ui.ctx(), out.id);
                     ui.ctx().request_repaint();
                 }
             }
+            // Remember the viewport rectangle: next frame's wheel input is
+            // only row-stepped while the pointer is inside it.
+            ui.ctx().data_mut(|d| d.insert_persisted(vp_id, out.inner_rect));
         }
         match act {
             AircraftAction::Blink(key, gs) => {
