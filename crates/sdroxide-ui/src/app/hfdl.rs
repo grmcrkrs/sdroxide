@@ -671,6 +671,8 @@ impl SdroxideApp {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let geom = TableGeom { origin_x: ui.cursor().min.x, width: pane_w };
+                let geom_id = egui::Id::new("hfdl-rowgeom");
+                let grid_top = ui.cursor().min.y;
                 egui::Grid::new("hfdl-aircraft-grid")
                     .num_columns(12)
                     .spacing([10.0, 3.0])
@@ -680,7 +682,9 @@ impl SdroxideApp {
                             act = AircraftAction::Sort(c);
                         }
                         ui.end_row();
+                        let header_end = ui.cursor().min.y;
                         let ctx = ui.ctx().clone();
+                        let mut first_row_end = None;
                         for a in hfdl_aircraft_sorted(fleet, col, asc, home) {
                             let plotted =
                                 a.map_key.as_deref().is_some_and(|k| self.hfdl_map.has(k));
@@ -691,6 +695,21 @@ impl SdroxideApp {
                                 act = next;
                             }
                             ui.end_row();
+                            if first_row_end.is_none() {
+                                first_row_end = Some(ui.cursor().min.y);
+                            }
+                        }
+                        // Real row geometry, measured rather than guessed: the
+                        // scroll snap below lives or dies by these two numbers
+                        // matching what the rows actually stand at.
+                        if let Some(row_end) = first_row_end {
+                            let header_h = header_end - grid_top;
+                            let pitch = row_end - header_end;
+                            if pitch > 10.0 {
+                                ui.ctx().data_mut(|d| {
+                                    d.insert_temp(geom_id, (header_h, pitch));
+                                });
+                            }
                         }
                     });
             });
@@ -701,8 +720,11 @@ impl SdroxideApp {
         // half-clipped at the top of the pane. Not a hard lock (dragging the
         // bar or turning the wheel wins every frame); just a settle.
         {
-            let row_h = 67.0; // thumbnail height + grid row spacing
-            let header_h = 22.0;
+            let geom_id = egui::Id::new("hfdl-rowgeom");
+            let (header_h, row_h) = ui
+                .ctx()
+                .data(|d| d.get_temp::<(f32, f32)>(geom_id))
+                .unwrap_or((22.0, 67.0));
             let off = out.state.offset.y;
             let snapped = ((off - header_h) / row_h).round() * row_h + header_h;
             let snapped = snapped.max(0.0);
