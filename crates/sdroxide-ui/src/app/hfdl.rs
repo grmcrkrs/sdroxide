@@ -719,15 +719,26 @@ impl SdroxideApp {
         // so whole-row positions are simple multiples. Whenever the operator
         // is not actively scrolling, the offset is eased onto the nearest one.
         {
+            // The settle only engages once the wheel has been quiet for a
+            // beat: a detent's input lands on single frames, so judging by the
+            // current frame alone the snap fought every small scroll — the
+            // stutter where the wheel seemed to need real aggression. A fifth
+            // of a second after the last input the operator is done, and the
+            // table glides the fraction of a row needed onto the boundary.
+            let scroll_id = egui::Id::new("hfdl-last-scroll");
+            let now = ui.input(|i| i.time);
+            if ui.input(|i| i.smooth_scroll_delta.y.abs() > 0.1) {
+                ui.ctx().data_mut(|d| d.insert_persisted(scroll_id, now));
+            }
+            let quiet = ui
+                .ctx()
+                .data_mut(|d| d.get_persisted::<f64>(scroll_id))
+                .is_none_or(|t| now - t > 0.2);
             let off = out.state.offset.y;
             let snapped = (off / AIRCRAFT_ROW_H).round() * AIRCRAFT_ROW_H;
             if (off - snapped).abs() > 0.5 {
-                let scrolling = ui.input(|i| {
-                    i.smooth_scroll_delta.y.abs() > 0.1
-                        || i.pointer.primary_down()
-                        || i.pointer.secondary_down()
-                });
-                if !scrolling {
+                let held = ui.input(|i| i.pointer.primary_down() || i.pointer.secondary_down());
+                if quiet && !held {
                     let mut st = out.state;
                     st.offset.y = off + (snapped - off) * 0.5;
                     st.store(ui.ctx(), out.id);
@@ -1609,8 +1620,30 @@ const ACW_FIXED: f32 = ACW_ARROW
     + ACW_TRK
     + ACW_SPD;
 
-/// One fixed-width text cell of the aircraft table: exactly `w` wide,
-/// truncated with an ellipsis rather than wrapped or clipped mid-glyph.
+/// One fixed-width cell of the aircraft table: exactly `w` wide and `h` tall,
+/// the text left-aligned and vertically centered in it, truncated with an
+/// ellipsis rather than wrapped or clipped mid-glyph. Every cell of the table
+/// — header and rows alike — is drawn through this one layout, because egui's
+/// sized widgets otherwise center their content: text then sits wherever its
+/// own width puts it, and the columns never line up.
+fn acell_h(
+    ui: &mut egui::Ui,
+    w: f32,
+    h: f32,
+    text: impl Into<String>,
+    size: f32,
+    color: egui::Color32,
+) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(w, h),
+        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        |ui| {
+            ui.add(egui::Label::new(RichText::new(text.into()).size(size).color(color)).truncate())
+        },
+    )
+    .inner
+}
+
 fn acell(
     ui: &mut egui::Ui,
     w: f32,
@@ -1618,17 +1651,14 @@ fn acell(
     size: f32,
     color: egui::Color32,
 ) -> egui::Response {
-    ui.add_sized(
-        egui::vec2(w, AIRCRAFT_ROW_H),
-        egui::Label::new(RichText::new(text.into()).size(size).color(color)).truncate(),
-    )
+    acell_h(ui, w, AIRCRAFT_ROW_H, text, size, color)
 }
 
 /// The table's pinned header, drawn with the same fixed column widths as the
 /// rows so the two never drift. Returns the column clicked to sort by.
 fn hfdl_aircraft_header(ui: &mut egui::Ui, sorted: u8, asc: bool, pane_w: f32) -> Option<u8> {
     let mut clicked = None;
-    ui.add_sized(egui::vec2(ACW_ARROW, 18.0), egui::Label::new(""));
+    ui.allocate_exact_size(egui::vec2(ACW_ARROW, 18.0), egui::Sense::hover());
     for (col, label, w) in [
         (AIRCRAFT_COL_REG, tr!("hfdl-col-reg"), ACW_REG),
         (AIRCRAFT_COL_FLIGHT, tr!("hfdl-col-flight"), ACW_FLIGHT),
@@ -1649,14 +1679,24 @@ fn hfdl_aircraft_header(ui: &mut egui::Ui, sorted: u8, asc: bool, pane_w: f32) -
             " ▼"
         };
         let ink = if col == sorted { crate::theme::CYAN() } else { crate::theme::CYAN_DIM() };
-        let r = ui.add_sized(
-            egui::vec2(w, 18.0),
-            egui::Label::new(
-                RichText::new(format!("{label}{arrow}")).size(AIRCRAFT_HEAD_PT).strong().color(ink),
+        let r = ui
+            .allocate_ui_with_layout(
+                egui::vec2(w, 18.0),
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("{label}{arrow}"))
+                                .size(AIRCRAFT_HEAD_PT)
+                                .strong()
+                                .color(ink),
+                        )
+                        .sense(egui::Sense::click())
+                        .truncate(),
+                    )
+                },
             )
-            .sense(egui::Sense::click())
-            .truncate(),
-        );
+            .inner;
         // The calculated columns say so on hover too: they are not data the
         // aircraft sent.
         let hint = if matches!(col, AIRCRAFT_COL_TRK | AIRCRAFT_COL_SPD) {
@@ -1670,12 +1710,13 @@ fn hfdl_aircraft_header(ui: &mut egui::Ui, sorted: u8, asc: bool, pane_w: f32) -
         }
     }
     let last_w = (pane_w - ACW_FIXED).max(AIRCRAFT_LAST_MIN_W);
-    ui.add_sized(
-        egui::vec2(last_w, 18.0),
-        egui::Label::new(
-            RichText::new(tr!("hfdl-col-last")).size(AIRCRAFT_HEAD_PT).color(crate::theme::CYAN_DIM()),
-        )
-        .truncate(),
+    acell_h(
+        ui,
+        last_w,
+        18.0,
+        tr!("hfdl-col-last").to_string(),
+        AIRCRAFT_HEAD_PT,
+        crate::theme::CYAN_DIM(),
     );
     clicked
 }
@@ -1735,13 +1776,20 @@ fn hfdl_aircraft_row(
     // Log arrow: filter the decode log to this aircraft.
     let filter = a.filter_text();
     let arrow_text = if filter.is_empty() { "" } else { "▸" };
-    let arrow = ui.add_sized(
-        egui::vec2(ACW_ARROW, AIRCRAFT_ROW_H),
-        egui::Label::new(
-            RichText::new(arrow_text).size(AIRCRAFT_NAME_PT).color(crate::theme::CYAN_DIM()),
+    let arrow = ui
+        .allocate_ui_with_layout(
+            egui::vec2(ACW_ARROW, AIRCRAFT_ROW_H),
+            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+            |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(arrow_text).size(AIRCRAFT_NAME_PT).color(crate::theme::CYAN_DIM()),
+                    )
+                    .sense(if filter.is_empty() { egui::Sense::hover() } else { egui::Sense::click() }),
+                )
+            },
         )
-        .sense(if filter.is_empty() { egui::Sense::hover() } else { egui::Sense::click() }),
-    );
+        .inner;
     if !filter.is_empty()
         && arrow
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1775,7 +1823,11 @@ fn hfdl_aircraft_row(
     let r = ui
         .allocate_ui_with_layout(
             egui::vec2(ACW_REG, AIRCRAFT_ROW_H),
-            egui::Layout::left_to_right(egui::Align::Center),
+            if photo.is_some() {
+                egui::Layout::left_to_right(egui::Align::Center)
+            } else {
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight)
+            },
             |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if let Some(photo) = photo {
@@ -1886,23 +1938,11 @@ fn hfdl_aircraft_row(
     let last_w = (pane_w - ACW_FIXED).max(AIRCRAFT_LAST_MIN_W);
     match &a.last_text {
         Some(t) => {
-            ui.add_sized(
-                egui::vec2(last_w, AIRCRAFT_ROW_H),
-                egui::Label::new(
-                    RichText::new(t).size(AIRCRAFT_LAST_PT).color(crate::theme::gray(200)).monospace(),
-                )
-                .truncate(),
-            )
-            .on_hover_text(t.as_str());
+            acell(ui, last_w, t.as_str(), AIRCRAFT_LAST_PT, crate::theme::gray(200))
+                .on_hover_text(t.as_str());
         }
         None => {
-            ui.add_sized(
-                egui::vec2(last_w, AIRCRAFT_ROW_H),
-                egui::Label::new(
-                    RichText::new(&a.last_kind).size(AIRCRAFT_LAST_PT).color(crate::theme::gray(100)),
-                )
-                .truncate(),
-            );
+            acell(ui, last_w, a.last_kind.as_str(), AIRCRAFT_LAST_PT, crate::theme::gray(100));
         }
     }
     action
