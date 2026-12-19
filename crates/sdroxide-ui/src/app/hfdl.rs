@@ -661,7 +661,7 @@ impl SdroxideApp {
         }
         // The width the pane really has, taken before the scroll area, inside
         // which the width is unbounded (it scrolls sideways).
-        let pane_w = ui.available_width() - ui.spacing().scroll.allocated_width();
+        let pane_w = ui.available_width() - ui.spacing().scroll.allocated_width() - 2.0;
         // Fixed-layout table: every column an exact width, every row exactly
         // AIRCRAFT_ROW_H tall, the header pinned outside the scroll area. The
         // row pitch is therefore a constant rather than anything to measure,
@@ -680,7 +680,11 @@ impl SdroxideApp {
         }
         ui.add_space(2.0);
         let scroll_h = (room - head_h - 4.0).max(60.0);
-        let out = egui::ScrollArea::both()
+        // Vertical only. With horizontal scrolling the rows can slide sideways
+        // under the pinned header and every column is then a few points out of
+        // line — and it is pointless anyway: the columns are sized to fit the
+        // pane, the flexible last one taking up the slack.
+        let out = egui::ScrollArea::vertical()
             .id_salt("hfdl-aircraft")
             .max_height(scroll_h)
             .auto_shrink([false, false])
