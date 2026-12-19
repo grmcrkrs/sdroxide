@@ -941,7 +941,12 @@ impl SpectrumAnalyzer {
                 let med = self.floor_buf[self.floor_buf.len() / 2];
                 let measured = db10(med + 1e-20);
                 if measured.is_finite() {
-                    const MARGIN_DB: f32 = 2.5;
+                    // Negative margin: the floor parks a few dB *below* the
+                    // measured noise, so the band's grass stays dim-visible
+                    // and the weak signals inside it keep their contrast —
+                    // what the operator actually hunts on a waterfall. A floor
+                    // above the noise crushed all of that to black with it.
+                    const MARGIN_DB: f32 = -4.0;
                     let target = measured + MARGIN_DB;
                     self.floor_track = if self.floor_track.is_nan() {
                         target

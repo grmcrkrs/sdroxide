@@ -33,7 +33,7 @@ use sdroxide_types::{
 pub const PARK_S: i64 = 120;
 
 /// How long a band is listened to before moving on, with nothing heard.
-pub const DWELL_S: i64 = 100;
+pub const DWELL_S: i64 = 60;
 
 /// One band's channels, as a lane: the dial channel first.
 #[derive(Debug, Clone, PartialEq)]

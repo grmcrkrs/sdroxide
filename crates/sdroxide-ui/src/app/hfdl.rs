@@ -665,7 +665,7 @@ impl SdroxideApp {
         // Sideways too: with the fixed columns and the least the last may have,
         // the table can be wider than a narrow pane, and a cut-off column is
         // worse than a scroll bar.
-        egui::ScrollArea::both()
+        let out = egui::ScrollArea::both()
             .id_salt("hfdl-aircraft")
             .max_height(room)
             .auto_shrink([false, false])
@@ -694,6 +694,32 @@ impl SdroxideApp {
                         }
                     });
             });
+        // Row-snapped scrolling: with every row standing the same height,
+        // the scroll position is eased onto whole-row boundaries whenever the
+        // operator is not actively scrolling, so a row at the viewport edge
+        // is either fully shown or fully gone — never a thumbnail hanging
+        // half-clipped at the top of the pane. Not a hard lock (dragging the
+        // bar or turning the wheel wins every frame); just a settle.
+        {
+            let row_h = 67.0; // thumbnail height + grid row spacing
+            let header_h = 22.0;
+            let off = out.state.offset.y;
+            let snapped = ((off - header_h) / row_h).round() * row_h + header_h;
+            let snapped = snapped.max(0.0);
+            if (off - snapped).abs() > 0.5 {
+                let scrolling = ui.input(|i| {
+                    i.smooth_scroll_delta.y.abs() > 0.1
+                        || i.pointer.primary_down()
+                        || i.pointer.secondary_down()
+                });
+                if !scrolling {
+                    let mut st = out.state;
+                    st.offset.y = off + (snapped - off) * 0.35;
+                    st.store(ui.ctx(), out.id);
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
         match act {
             AircraftAction::Blink(key, gs) => {
                 let t = ui.input(|i| i.time);
