@@ -7,10 +7,8 @@ mod devices;
 mod dial;
 mod elad_source;
 mod fobos_source;
-mod g7250_hybrid_source;
 mod gui_main;
 mod hackrf_source;
-mod hdsdr_source;
 mod hpsdr_source;
 mod hydrasdr_source;
 mod icomnet_source;
@@ -1558,8 +1556,6 @@ fn open_configured_source(
         Backend::SpyServer => open_spyserver_source(radio, cli.center_hz()),
         Backend::SpyServerVfo => open_spyserver_vfo_source(radio, cli.center_hz()),
         Backend::KiwiSdr => open_kiwisdr_source(radio, cli.center_hz()),
-        Backend::Hdsdr => open_hdsdr_source(radio, cli.center_hz()),
-        Backend::G7250Hybrid => open_g7250hybrid_source(radio, cli.center_hz()),
         Backend::Rx888 => open_rx888_source(radio, cli.center_hz()),
         Backend::AirspyHf => open_airspyhf_source(radio, cli.center_hz()),
         Backend::Airspy => open_airspy_source(radio, cli.center_hz()),
@@ -2728,60 +2724,6 @@ fn open_kiwisdr_source(
 /// The gain elements are the receiver's AGC and its manual gain. Both are on
 /// the far side of the link and ahead of the I/Q, which is why the S-meter is
 /// read from the frames instead — see `kiwisdr_source`.
-fn open_hdsdr_source(
-    radio: &RadioConfig,
-    center_hz: f64,
-) -> anyhow::Result<(Box<dyn IqSource>, DeviceCaps)> {
-    let src = hdsdr_source::HdsdrSource::connect(&radio.hdsdr, center_hz)
-        .context("discovering the Xiegu G7250 HDSDR radio")?;
-    let caps = hdsdr_caps(&src);
-    Ok((Box::new(src), caps))
-}
-
-fn hdsdr_caps(src: &hdsdr_source::HdsdrSource) -> DeviceCaps {
-    DeviceCaps {
-        driver: "hdsdr".into(),
-        label: src.describe(),
-        rx_channels: 1,
-        tx_channels: 0,
-        audio_mode: false,
-        freq_ranges_rx: vec![(100_000.0, 56_000_000.0)],
-        sample_rates: vec![src.sample_rate()],
-        ..DeviceCaps::default()
-    }
-}
-
-/// Open the G7250 hybrid: network HDSDR I/Q for receive plus the USB CI-V port
-/// for control. Shares the HDSDR radio config and the CAT block every other
-/// CAT rig uses; the CAT family is forced to G7250 inside the source.
-fn open_g7250hybrid_source(
-    radio: &RadioConfig,
-    center_hz: f64,
-) -> anyhow::Result<(Box<dyn IqSource>, DeviceCaps)> {
-    let src = g7250_hybrid_source::G7250HybridSource::open(
-        &radio.hdsdr,
-        &radio.cat,
-        radio.radio_audio_out.as_deref(),
-        center_hz,
-    )
-    .context("opening the Xiegu G7250 hybrid")?;
-    let caps = DeviceCaps {
-        driver: "g7250hybrid".into(),
-        label: src.describe(),
-        rx_channels: 1,
-        tx_channels: 1,
-        // Transmit is audio into the radio's USB sound card, exactly the
-        // CAT/Audio backend's path — there is no I/Q transmitter here either.
-        tx_audio: true,
-        audio_mode: false,
-        freq_ranges_rx: vec![(100_000.0, 56_000_000.0)],
-        freq_ranges_tx: vec![(1_800_000.0, 56_000_000.0)],
-        sample_rates: vec![src.sample_rate()],
-        ..DeviceCaps::default()
-    };
-    Ok((Box::new(src), caps))
-}
-
 fn kiwisdr_caps(src: &kiwisdr_source::KiwiSdrSource) -> DeviceCaps {
     let (lo, hi) = src.tuning_range();
     DeviceCaps {

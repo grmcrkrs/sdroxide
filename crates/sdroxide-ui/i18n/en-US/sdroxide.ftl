@@ -6956,11 +6956,6 @@ settings-radio-preamp-hover = The ADC's preamplifier — the receiver's second g
 settings-relay-belongs-radio = Belongs to radio
 
 settings-relay-which-radio-tab-sensed-transceiver = Which radio tab the sensed transceiver is. On a station with one radio this is 1 and nothing depends on it.
-settings-radio-hdsdr-address-hint = Optional. Leave empty to discover the G7250 by broadcast, or enter host / host:port to send the discovery there as well.
-settings-radio-hdsdr-address-empty = empty = broadcast discovery
-settings-radio-hdsdr-listen-port = Listen port
-settings-radio-hdsdr-listen-port-hint = UDP port this PC listens on for the radio's I/Q. 0 lets the OS choose one; the radio learns it from the discovery packet.
-settings-radio-hdsdr-note = Receive only. Set the radio's NETWORK mode to HDSDR and give it a static IP on this PC's subnet; the first radio to answer discovery wins.
 topbar-sdrplay-if-low-hint = Low IF (1.620 MHz): no DC spike, LO leakage or image mid-span. Click: zero IF, for rates above 2 Msps.
 topbar-sdrplay-if-zero-hint = Zero IF: DC spike, LO leakage and image mid-span look like signals. Reduce bandwidth to 2 Msps to use low IF, avoiding these artifacts: click.
 topbar-sk-filter-tau-hint = Time constant tau: long = filter curve, short (0.1 s) = syllable gate too
@@ -6990,8 +6985,6 @@ adsb-tune-receiver-1090-000-mhz = Tune the receiver to 1090.000 MHz, the worldwi
 hfdl-crc = CRC { $ok } ok · { $bad } bad
 hfdl-crc-tip = Failed CRC: { $hdr } frame headers (the whole burst is lost; includes noise taken for a burst) and { $msg } messages inside good bursts.
 adsb-aircraft-3 = { $aircraft } aircraft
-backend-hdsdr = Xiegu G7250 HDSDR (network)
-backend-g7250hybrid = Xiegu G7250 Hybrid (network + CAT)
 cat-family-g7250 = Xiegu G7250
 nr-level-bc-low = BCST Low
 nr-level-bc-med = BCST Med

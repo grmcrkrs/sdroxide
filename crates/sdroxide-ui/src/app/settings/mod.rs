@@ -46,7 +46,7 @@ use self::net::{
 use self::profiles::settings_profiles_tab;
 use self::radio::{
     settings_airspy_tab, settings_airspyhf_tab, settings_cat_tab, settings_elad_tab,
-    settings_fobos_tab, settings_hackrf_tab, settings_hdsdr_tab, settings_hpsdr_tab, settings_hydrasdr_tab,
+    settings_fobos_tab, settings_hackrf_tab, settings_hpsdr_tab, settings_hydrasdr_tab,
     settings_icomnet_tab, settings_kiwisdr_tab, settings_lime_tab, settings_perseus_tab,
     settings_pluto_tab, settings_rtlsdr_tab, settings_rtltcp_tab, settings_rx888_tab,
     settings_sdrplay_tab, settings_smartsdr_tab, settings_soapy_devices, settings_soapy_tab,
@@ -806,9 +806,6 @@ fn iface_opts(soapy_supported: bool) -> Vec<sdroxide_types::Backend> {
     // Nothing to install and nothing to enumerate free — the radio is the two
     // device names picked here.
     opts.push(sdroxide_types::Backend::UsbAudio);
-    // Pure Rust UDP discovery + I/Q, in every build variant like TCI/Pluto.
-    opts.push(sdroxide_types::Backend::Hdsdr);
-    opts.push(sdroxide_types::Backend::G7250Hybrid);
     // Case-folded so HackRF lands under H beside HPSDR rather than after
     // it, which a byte-order sort would do.
     opts.sort_by_key(|b| b.label().to_ascii_lowercase());
@@ -2688,27 +2685,6 @@ impl SdroxideApp {
                         io.can_probe,
                         cmds,
                     ),
-                    Backend::Hdsdr => settings_hdsdr_tab(ui, io.radio_edit),
-                    // The hybrid needs both halves of its composition: the
-                    // HDSDR network settings for the I/Q stream and the CAT
-                    // settings for the control port.
-                    Backend::G7250Hybrid => {
-                        settings_hdsdr_tab(ui, io.radio_edit);
-                        settings_cat_tab(
-                            ui,
-                            &self.serial_ports,
-                            io.radio_edit,
-                            self.caps.as_ref(),
-                            &self.state.antenna_rx,
-                            self.state.rx_antenna,
-                            self.radio_audio_devices
-                                .as_ref()
-                                .map(|(i, o)| (i.as_slice(), o.as_slice())),
-                            io.can_probe,
-                            io.apply_iface,
-                            cmds,
-                        );
-                    }
                     // Legacy configs may still carry the removed auto-detect
                     // backend; prompt the user to pick a concrete interface.
                     // Which nobody can do from a remote client — the row above

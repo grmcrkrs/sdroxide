@@ -178,20 +178,16 @@ pub enum Backend {
     /// backends). Receive only. Appended last, for the same reason as
     /// `SmartSdr` above.
     Perseus,
-    /// A Xiegu G7250 in its network HDSDR mode: raw wideband I/Q over UDP,
-    /// discovered on the LAN rather than addressed like a TCP server. Receive
-    /// only here; the vendor driver's transmit path is not implemented.
-    /// Appended last, for the same reason as every variant above.
-    Hdsdr,
-    /// A Xiegu G7250 driven as a hybrid: the network HDSDR stream for wideband
-    /// I/Q receive, and the USB CI-V port for control, in one interface — the
-    /// same composition as the ELAD backend, on the G7250's two links. Appended
-    /// last, for the same reason as every variant above.
-    G7250Hybrid,
 }
 
+// The Xiegu G7250 HDSDR and Hybrid backends are gone: HDSDR mode on the radio
+// is receive-only by design (confirmed with Xiegu), and the hybrid's control
+// half never outperformed the Icom-LAN path — `IcomNet` carries the G7250 now.
+// Their `HdsdrConfig` section stays in `RadioConfig` so older configs and the
+// positional protocol layout are undisturbed.
+
 impl Backend {
-    pub const ALL: [Backend; 26] = [
+    pub const ALL: [Backend; 24] = [
         Backend::Auto,
         Backend::Soapy,
         Backend::Cat,
@@ -216,8 +212,6 @@ impl Backend {
         Backend::Fobos,
         Backend::UsbAudio,
         Backend::Perseus,
-        Backend::Hdsdr,
-        Backend::G7250Hybrid,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -245,8 +239,6 @@ impl Backend {
             Backend::Fobos => "RigExpert Fobos SDR (USB)",
             Backend::UsbAudio => "USB audio radio (sound card)",
             Backend::Perseus => "Microtelecom Perseus (USB)",
-            Backend::Hdsdr => "Xiegu G7250 HDSDR (network)",
-            Backend::G7250Hybrid => "Xiegu G7250 Hybrid (network + CAT)",
             Backend::None => "Not configured",
         }
     }

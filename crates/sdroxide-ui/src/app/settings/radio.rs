@@ -2120,39 +2120,6 @@ pub(in crate::app) fn settings_kiwisdr_tab(
     );
 }
 
-/// Xiegu G7250 network HDSDR: where the radio is, if broadcast is not enough,
-/// and which UDP port this end listens on. Receive only — there is no transmit
-/// path in this backend, so the panel says so rather than offering controls
-/// that would do nothing.
-pub(in crate::app) fn settings_hdsdr_tab(
-    ui: &mut egui::Ui,
-    radio_edit: &mut Option<sdroxide_types::RadioConfig>,
-) {
-    let Some(cfg) = radio_edit.as_mut() else {
-        ui.label(tr!("settings-radio-waiting-configuration-machine-radio-attached"));
-        return;
-    };
-    egui::Grid::new("hdsdr-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-        ui.label(tr!("settings-radio-address"))
-            .on_hover_text(tr!("settings-radio-hdsdr-address-hint"));
-        crate::chrome::field(
-            ui,
-            egui::TextEdit::singleline(&mut cfg.hdsdr.address)
-                .desired_width(240.0)
-                .hint_text(tr!("settings-radio-hdsdr-address-empty")),
-        );
-        ui.end_row();
-
-        ui.label(tr!("settings-radio-hdsdr-listen-port"))
-            .on_hover_text(tr!("settings-radio-hdsdr-listen-port-hint"));
-        ui.add(egui::DragValue::new(&mut cfg.hdsdr.listen_port).range(0..=u16::MAX));
-        ui.end_row();
-
-        ui.label("");
-        ui.label(RichText::new(tr!("settings-radio-hdsdr-note")).weak());
-        ui.end_row();
-    });
-}
 
 pub(in crate::app) fn settings_tci_tab(
     ui: &mut egui::Ui,

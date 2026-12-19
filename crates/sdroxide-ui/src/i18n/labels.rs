@@ -441,8 +441,6 @@ impl Tr for Backend {
             Backend::Fobos => tr!("backend-fobos"),
             Backend::Perseus => tr!("backend-perseus"),
             Backend::UsbAudio => tr!("backend-usb-audio"),
-            Backend::Hdsdr => tr!("backend-hdsdr"),
-            Backend::G7250Hybrid => tr!("backend-g7250hybrid"),
             Backend::None => tr!("backend-none"),
         }
     }

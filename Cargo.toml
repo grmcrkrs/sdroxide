@@ -162,7 +162,6 @@ sdroxide-relay = { path = "crates/sdroxide-relay" }
 sdroxide-hardrock = { path = "crates/sdroxide-hardrock" }
 sdroxide-spyserver = { path = "crates/sdroxide-spyserver" }
 sdroxide-kiwisdr = { path = "crates/sdroxide-kiwisdr" }
-sdroxide-hdsdr = { path = "crates/sdroxide-hdsdr" }
 sdroxide-net = { path = "crates/sdroxide-net" }
 sdroxide-winlink = { path = "crates/sdroxide-winlink" }
 sdroxide-ax25 = { path = "crates/sdroxide-ax25" }
@@ -261,7 +260,6 @@ sdroxide-limerfe.workspace = true
 sdroxide-relay.workspace = true
 sdroxide-spyserver.workspace = true
 sdroxide-kiwisdr.workspace = true
-sdroxide-hdsdr.workspace = true
 sdroxide-ui = { workspace = true, features = ["remote"] }
 # `accesskit` is one of eframe's defaults, and turning the defaults off
 # silently switched it back off: without it the whole widget tree is
