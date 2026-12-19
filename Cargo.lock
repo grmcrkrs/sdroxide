@@ -8562,7 +8562,6 @@ dependencies = [
  "sdroxide-elad",
  "sdroxide-fobos",
  "sdroxide-hackrf",
- "sdroxide-hdsdr",
  "sdroxide-hpsdr",
  "sdroxide-hydrasdr",
  "sdroxide-icomnet",
@@ -8861,18 +8860,6 @@ dependencies = [
  "sdroxide-types",
  "serialport",
  "tracing",
-]
-
-[[package]]
-name = "sdroxide-hdsdr"
-version = "1.8.1"
-dependencies = [
- "crossbeam-channel",
- "rtrb",
- "sdroxide-types",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
