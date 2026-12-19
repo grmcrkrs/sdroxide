@@ -670,13 +670,8 @@ impl SdroxideApp {
         // thumbnail hanging half-clipped. The header staying put also means
         // the column labels never scroll away.
         let head_h = 20.0;
-        {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                if let Some(c) = hfdl_aircraft_header(ui, col, asc, pane_w) {
-                    act = AircraftAction::Sort(c);
-                }
-            });
+        if let Some(c) = hfdl_aircraft_header(ui, col, asc, pane_w) {
+            act = AircraftAction::Sort(c);
         }
         ui.add_space(2.0);
         let scroll_h = (room - head_h - 4.0).max(60.0);
@@ -709,14 +704,11 @@ impl SdroxideApp {
                     let selected = plotted && self.hfdl_map.selected == a.map_key;
                     let photo =
                         self.hfdl_photos.get(&ctx, a.icao.as_deref(), a.registration.as_deref());
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let next =
-                            hfdl_aircraft_row(ui, a, now, home, plotted, selected, pane_w, photo);
-                        if !matches!(next, AircraftAction::None) {
-                            act = next;
-                        }
-                    });
+                    let next =
+                        hfdl_aircraft_row(ui, a, now, home, plotted, selected, pane_w, photo);
+                    if !matches!(next, AircraftAction::None) {
+                        act = next;
+                    }
                 }
             });
         // Row-snap settle: the pitch is exactly AIRCRAFT_ROW_H by construction,
@@ -1602,7 +1594,8 @@ fn hfdl_aircraft_sorted(
 /// drift apart. The last column (the message text) takes what is left.
 const AIRCRAFT_ROW_H: f32 = 68.0;
 const ACW_ARROW: f32 = 22.0;
-const ACW_REG: f32 = 168.0;
+const ACW_IMG: f32 = 100.0;
+const ACW_REG: f32 = 78.0;
 const ACW_FLIGHT: f32 = 62.0;
 const ACW_HEARD: f32 = 54.0;
 const ACW_GS: f32 = 82.0;
@@ -1613,6 +1606,7 @@ const ACW_DIST: f32 = 50.0;
 const ACW_TRK: f32 = 46.0;
 const ACW_SPD: f32 = 44.0;
 const ACW_FIXED: f32 = ACW_ARROW
+    + ACW_IMG
     + ACW_REG
     + ACW_FLIGHT
     + ACW_HEARD
@@ -1624,56 +1618,93 @@ const ACW_FIXED: f32 = ACW_ARROW
     + ACW_TRK
     + ACW_SPD;
 
-/// One fixed-width cell of the aircraft table: exactly `w` wide and `h` tall,
-/// the text left-aligned and vertically centered in it, truncated with an
-/// ellipsis rather than wrapped or clipped mid-glyph. Every cell of the table
-/// — header and rows alike — is drawn through this one layout, because egui's
-/// sized widgets otherwise center their content: text then sits wherever its
-/// own width puts it, and the columns never line up.
-fn acell_h(
+/// The columns' x offsets inside the table strip, cumulative over the fixed
+/// widths. Every cell of the table — header and rows alike — is placed at an
+/// absolute position worked out from this one table, because nothing the
+/// layout engine decides about cursor advancement can then drift the rows
+/// against the header: positions are exact by construction.
+const ACOL_X: [f32; 12] = [
+    0.0,
+    ACW_ARROW,
+    ACW_ARROW + ACW_IMG,
+    ACW_ARROW + ACW_IMG + ACW_REG,
+    ACW_ARROW + ACW_IMG + ACW_REG + ACW_FLIGHT,
+    ACW_ARROW + ACW_IMG + ACW_REG + ACW_FLIGHT + ACW_HEARD,
+    ACW_ARROW + ACW_IMG + ACW_REG + ACW_FLIGHT + ACW_HEARD + ACW_GS,
+    ACW_ARROW + ACW_IMG + ACW_REG + ACW_FLIGHT + ACW_HEARD + ACW_GS + ACW_MHZ,
+    ACW_ARROW + ACW_IMG + ACW_REG + ACW_FLIGHT + ACW_HEARD + ACW_GS + ACW_MHZ + ACW_SNR,
+    ACW_ARROW + ACW_IMG + ACW_REG + ACW_FLIGHT + ACW_HEARD + ACW_GS + ACW_MHZ + ACW_SNR + ACW_MSGS,
+    ACW_ARROW
+        + ACW_IMG
+        + ACW_REG
+        + ACW_FLIGHT
+        + ACW_HEARD
+        + ACW_GS
+        + ACW_MHZ
+        + ACW_SNR
+        + ACW_MSGS
+        + ACW_DIST,
+    ACW_ARROW
+        + ACW_IMG
+        + ACW_REG
+        + ACW_FLIGHT
+        + ACW_HEARD
+        + ACW_GS
+        + ACW_MHZ
+        + ACW_SNR
+        + ACW_MSGS
+        + ACW_DIST
+        + ACW_TRK,
+];
+const ACOL_W: [f32; 12] = [
+    ACW_ARROW, ACW_IMG, ACW_REG, ACW_FLIGHT, ACW_HEARD, ACW_GS, ACW_MHZ, ACW_SNR, ACW_MSGS,
+    ACW_DIST, ACW_TRK, ACW_SPD,
+];
+
+/// Text centered — both ways — inside an absolute cell rectangle, truncated
+/// with an ellipsis rather than wrapped or clipped mid-glyph.
+fn acell_at(
     ui: &mut egui::Ui,
-    w: f32,
-    h: f32,
+    rect: egui::Rect,
     text: impl Into<String>,
     size: f32,
     color: egui::Color32,
 ) -> egui::Response {
-    ui.allocate_ui_with_layout(
-        egui::vec2(w, h),
-        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-        |ui| {
-            ui.add(egui::Label::new(RichText::new(text.into()).size(size).color(color)).truncate())
-        },
+    ui.put(rect, egui::Label::new(RichText::new(text.into()).size(size).color(color)).truncate())
+}
+
+/// The strip for one line of the table, allocated at the pane's full width:
+/// the rectangle every absolute cell position is then measured from.
+fn acraft_strip(ui: &mut egui::Ui, pane_w: f32, h: f32) -> egui::Rect {
+    let total = pane_w.max(ACW_FIXED + AIRCRAFT_LAST_MIN_W);
+    ui.allocate_exact_size(egui::vec2(total, h), egui::Sense::hover()).0
+}
+
+/// The cell rectangle for column `i` within a strip starting at `origin`.
+fn acol_rect(origin: egui::Pos2, i: usize, h: f32) -> egui::Rect {
+    egui::Rect::from_min_size(
+        egui::pos2(origin.x + ACOL_X[i], origin.y),
+        egui::vec2(ACOL_W[i], h),
     )
-    .inner
 }
 
-fn acell(
-    ui: &mut egui::Ui,
-    w: f32,
-    text: impl Into<String>,
-    size: f32,
-    color: egui::Color32,
-) -> egui::Response {
-    acell_h(ui, w, AIRCRAFT_ROW_H, text, size, color)
-}
-
-/// The table's pinned header, drawn with the same fixed column widths as the
-/// rows so the two never drift. Returns the column clicked to sort by.
+/// The table's pinned header, every label centered in the same absolute cell
+/// rectangles the rows use. Returns the column clicked to sort by.
 fn hfdl_aircraft_header(ui: &mut egui::Ui, sorted: u8, asc: bool, pane_w: f32) -> Option<u8> {
     let mut clicked = None;
-    ui.allocate_exact_size(egui::vec2(ACW_ARROW, 18.0), egui::Sense::hover());
-    for (col, label, w) in [
-        (AIRCRAFT_COL_REG, tr!("hfdl-col-reg"), ACW_REG),
-        (AIRCRAFT_COL_FLIGHT, tr!("hfdl-col-flight"), ACW_FLIGHT),
-        (AIRCRAFT_COL_HEARD, tr!("hfdl-col-heard"), ACW_HEARD),
-        (AIRCRAFT_COL_GS, tr!("hfdl-col-station"), ACW_GS),
-        (AIRCRAFT_COL_MHZ, tr!("hfdl-col-mhz"), ACW_MHZ),
-        (AIRCRAFT_COL_SNR, tr!("hfdl-col-snr"), ACW_SNR),
-        (AIRCRAFT_COL_MSGS, tr!("hfdl-col-msgs"), ACW_MSGS),
-        (AIRCRAFT_COL_DIST, tr!("hfdl-col-dist"), ACW_DIST),
-        (AIRCRAFT_COL_TRK, tr!("hfdl-col-calc-trk"), ACW_TRK),
-        (AIRCRAFT_COL_SPD, tr!("hfdl-col-calc-kt"), ACW_SPD),
+    let strip = acraft_strip(ui, pane_w, 18.0);
+    let origin = strip.min;
+    for (i, col, label) in [
+        (2usize, AIRCRAFT_COL_REG, tr!("hfdl-col-reg")),
+        (3, AIRCRAFT_COL_FLIGHT, tr!("hfdl-col-flight")),
+        (4, AIRCRAFT_COL_HEARD, tr!("hfdl-col-heard")),
+        (5, AIRCRAFT_COL_GS, tr!("hfdl-col-station")),
+        (6, AIRCRAFT_COL_MHZ, tr!("hfdl-col-mhz")),
+        (7, AIRCRAFT_COL_SNR, tr!("hfdl-col-snr")),
+        (8, AIRCRAFT_COL_MSGS, tr!("hfdl-col-msgs")),
+        (9, AIRCRAFT_COL_DIST, tr!("hfdl-col-dist")),
+        (10, AIRCRAFT_COL_TRK, tr!("hfdl-col-calc-trk")),
+        (11, AIRCRAFT_COL_SPD, tr!("hfdl-col-calc-kt")),
     ] {
         let arrow = if col != sorted {
             ""
@@ -1683,24 +1714,14 @@ fn hfdl_aircraft_header(ui: &mut egui::Ui, sorted: u8, asc: bool, pane_w: f32) -
             " ▼"
         };
         let ink = if col == sorted { crate::theme::CYAN() } else { crate::theme::CYAN_DIM() };
-        let r = ui
-            .allocate_ui_with_layout(
-                egui::vec2(w, 18.0),
-                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(format!("{label}{arrow}"))
-                                .size(AIRCRAFT_HEAD_PT)
-                                .strong()
-                                .color(ink),
-                        )
-                        .sense(egui::Sense::click())
-                        .truncate(),
-                    )
-                },
+        let r = ui.put(
+            acol_rect(origin, i, 18.0),
+            egui::Label::new(
+                RichText::new(format!("{label}{arrow}")).size(AIRCRAFT_HEAD_PT).strong().color(ink),
             )
-            .inner;
+            .sense(egui::Sense::click())
+            .truncate(),
+        );
         // The calculated columns say so on hover too: they are not data the
         // aircraft sent.
         let hint = if matches!(col, AIRCRAFT_COL_TRK | AIRCRAFT_COL_SPD) {
@@ -1714,10 +1735,12 @@ fn hfdl_aircraft_header(ui: &mut egui::Ui, sorted: u8, asc: bool, pane_w: f32) -
         }
     }
     let last_w = (pane_w - ACW_FIXED).max(AIRCRAFT_LAST_MIN_W);
-    acell_h(
+    acell_at(
         ui,
-        last_w,
-        18.0,
+        egui::Rect::from_min_size(
+            egui::pos2(origin.x + ACOL_X[11] + ACW_SPD, origin.y),
+            egui::vec2(last_w, 18.0),
+        ),
         tr!("hfdl-col-last").to_string(),
         AIRCRAFT_HEAD_PT,
         crate::theme::CYAN_DIM(),
@@ -1759,10 +1782,10 @@ fn hfdl_aircraft_where(a: &HfdlAircraft, now: i64, home: Option<(f64, f64)>) -> 
     Some(out)
 }
 
-/// One aircraft as a row of the table, drawn into fixed-width cells that sum
-/// with the pinned header's — same widths, same order, so the two always line
-/// up. Every cell is exactly AIRCRAFT_ROW_H tall, which is what makes the
-/// scroll pitch an exact constant.
+/// One aircraft as a row of the table, every cell placed at the absolute
+/// position the shared column table gives it — the same rectangles the pinned
+/// header uses, so the two cannot drift. The strip is exactly AIRCRAFT_ROW_H
+/// tall, which is what makes the scroll pitch an exact constant.
 fn hfdl_aircraft_row(
     ui: &mut egui::Ui,
     a: &HfdlAircraft,
@@ -1776,24 +1799,20 @@ fn hfdl_aircraft_row(
     let mut action = AircraftAction::None;
     let dim = crate::theme::gray(130);
     let fine = crate::theme::gray(190);
+    let strip = acraft_strip(ui, pane_w, AIRCRAFT_ROW_H);
+    let origin = strip.min;
 
     // Log arrow: filter the decode log to this aircraft.
     let filter = a.filter_text();
     let arrow_text = if filter.is_empty() { "" } else { "▸" };
-    let arrow = ui
-        .allocate_ui_with_layout(
-            egui::vec2(ACW_ARROW, AIRCRAFT_ROW_H),
-            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-            |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(arrow_text).size(AIRCRAFT_NAME_PT).color(crate::theme::CYAN_DIM()),
-                    )
-                    .sense(if filter.is_empty() { egui::Sense::hover() } else { egui::Sense::click() }),
-                )
-            },
+    let arrow = ui.put(
+        acol_rect(origin, 0, AIRCRAFT_ROW_H),
+        egui::Label::new(
+            RichText::new(arrow_text).size(AIRCRAFT_NAME_PT).color(crate::theme::CYAN_DIM()),
         )
-        .inner;
+        .sense(if filter.is_empty() { egui::Sense::hover() } else { egui::Sense::click() })
+        .truncate(),
+    );
     if !filter.is_empty()
         && arrow
             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1803,9 +1822,24 @@ fn hfdl_aircraft_row(
         action = AircraftAction::Filter(filter);
     }
 
-    // Registration — or the best name there is, dimmer — blinks the plot. The
-    // thumbnail shares this fixed column, beside the name rather than under
-    // it, so the row need never be taller than the picture.
+    // The photograph, centered in its own column: the readable resolution is
+    // the hover blowup.
+    if let Some(photo) = photo {
+        ui.put(
+            acol_rect(origin, 1, AIRCRAFT_ROW_H),
+            egui::Image::new(&photo.texture).fit_to_exact_size(egui::vec2(96.0, 64.0)).corner_radius(2.0),
+        )
+        .on_hover_ui(|ui| {
+            ui.add(
+                egui::Image::new(&photo.texture)
+                    .fit_to_exact_size(egui::vec2(480.0, 320.0))
+                    .corner_radius(3.0),
+            );
+            ui.label(format!("© {} — planespotters.net", photo.photographer));
+        });
+    }
+
+    // Registration — or the best name there is, dimmer — blinks the plot.
     let (reg, reg_known) = match (&a.registration, &a.icao) {
         (Some(r), _) => (r.trim().to_string(), true),
         (None, Some(i)) => (i.clone(), false),
@@ -1824,41 +1858,12 @@ fn hfdl_aircraft_row(
     if a.logged_off {
         text = text.strikethrough();
     }
-    let r = ui
-        .allocate_ui_with_layout(
-            egui::vec2(ACW_REG, AIRCRAFT_ROW_H),
-            if photo.is_some() {
-                egui::Layout::left_to_right(egui::Align::Center)
-            } else {
-                egui::Layout::centered_and_justified(egui::Direction::LeftToRight)
-            },
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(photo) = photo {
-                    // Small inline thumbnail: the readable resolution is the
-                    // hover blowup.
-                    ui.add(
-                        egui::Image::new(&photo.texture)
-                            .fit_to_exact_size(egui::vec2(96.0, 64.0))
-                            .corner_radius(2.0),
-                    )
-                    .on_hover_ui(|ui| {
-                        ui.add(
-                            egui::Image::new(&photo.texture)
-                                .fit_to_exact_size(egui::vec2(480.0, 320.0))
-                                .corner_radius(3.0),
-                        );
-                        ui.label(format!("© {} — planespotters.net", photo.photographer));
-                    });
-                }
-                ui.add(
-                    egui::Label::new(text)
-                        .sense(if plotted { egui::Sense::click() } else { egui::Sense::hover() })
-                        .truncate(),
-                )
-            },
-        )
-        .inner;
+    let r = ui.put(
+        acol_rect(origin, 2, AIRCRAFT_ROW_H),
+        egui::Label::new(text)
+            .sense(if plotted { egui::Sense::click() } else { egui::Sense::hover() })
+            .truncate(),
+    );
     // The hand only where a click does something: an aircraft with no plot has
     // nothing to blink.
     let r = if plotted { r.on_hover_cursor(egui::CursorIcon::PointingHand) } else { r };
@@ -1882,9 +1887,9 @@ fn hfdl_aircraft_row(
         action = AircraftAction::Blink(k.clone(), a.gs_id);
     }
 
-    acell(
+    acell_at(
         ui,
-        ACW_FLIGHT,
+        acol_rect(origin, 3, AIRCRAFT_ROW_H),
         a.flight.as_deref().unwrap_or("").trim(),
         AIRCRAFT_BODY_PT,
         fine,
@@ -1892,21 +1897,27 @@ fn hfdl_aircraft_row(
 
     let (_, _, _, h, mi, sec) = sdroxide_types::utc_ymd_hms(a.last_heard);
     let age = now - a.last_heard;
-    acell(
+    acell_at(
         ui,
-        ACW_HEARD,
+        acol_rect(origin, 4, AIRCRAFT_ROW_H),
         crate::hfdl_map::fmt_age(age),
         AIRCRAFT_BODY_PT,
         if age < 300 { crate::theme::GREEN() } else { dim },
     )
     .on_hover_text(format!("{h:02}:{mi:02}:{sec:02} UTC"));
 
-    acell(ui, ACW_GS, a.gs.as_deref().map_or("", hfdl_short_gs), AIRCRAFT_BODY_PT, fine)
+    acell_at(ui, acol_rect(origin, 5, AIRCRAFT_ROW_H), a.gs.as_deref().map_or("", hfdl_short_gs), AIRCRAFT_BODY_PT, fine)
         .on_hover_text(a.gs.as_deref().unwrap_or(""));
-    acell(ui, ACW_MHZ, format!("{:.3}", a.freq_khz as f32 / 1e3), AIRCRAFT_BODY_PT, dim);
-    acell(
+    acell_at(
         ui,
-        ACW_SNR,
+        acol_rect(origin, 6, AIRCRAFT_ROW_H),
+        format!("{:.3}", a.freq_khz as f32 / 1e3),
+        AIRCRAFT_BODY_PT,
+        dim,
+    );
+    acell_at(
+        ui,
+        acol_rect(origin, 7, AIRCRAFT_ROW_H),
         a.snr_db.map_or(String::new(), |v| format!("{v:.0}")),
         AIRCRAFT_BODY_PT,
         match a.snr_db {
@@ -1915,11 +1926,11 @@ fn hfdl_aircraft_row(
             None => dim,
         },
     );
-    acell(ui, ACW_MSGS, count(u64::from(a.msgs)), AIRCRAFT_BODY_PT, dim);
+    acell_at(ui, acol_rect(origin, 8, AIRCRAFT_ROW_H), count(u64::from(a.msgs)), AIRCRAFT_BODY_PT, dim);
 
-    let dist = acell(
+    let dist = acell_at(
         ui,
-        ACW_DIST,
+        acol_rect(origin, 9, AIRCRAFT_ROW_H),
         hfdl_aircraft_km(a, home).map_or(String::new(), |km| format!("{km:.0}")),
         AIRCRAFT_BODY_PT,
         crate::theme::CYAN_DIM(),
@@ -1931,8 +1942,8 @@ fn hfdl_aircraft_row(
     // Calculated, not reported: marked "≈" in the cell, and the tooltip says
     // how.
     let (trk, kt) = hfdl_calc_cells(a);
-    for (t, w) in [(trk, ACW_TRK), (kt, ACW_SPD)] {
-        acell(ui, w, t, AIRCRAFT_BODY_PT, crate::theme::gray(170))
+    for (t, i) in [(trk, 10usize), (kt, 11)] {
+        acell_at(ui, acol_rect(origin, i, AIRCRAFT_ROW_H), t, AIRCRAFT_BODY_PT, crate::theme::gray(170))
             .on_hover_text(tr!("hfdl-col-calc-hint"));
     }
 
@@ -1940,13 +1951,17 @@ fn hfdl_aircraft_row(
     // aircraft that has sent no ACARS — only what kind of event was last
     // heard from it, dimmer.
     let last_w = (pane_w - ACW_FIXED).max(AIRCRAFT_LAST_MIN_W);
+    let last_rect = egui::Rect::from_min_size(
+        egui::pos2(origin.x + ACOL_X[11] + ACW_SPD, origin.y),
+        egui::vec2(last_w, AIRCRAFT_ROW_H),
+    );
     match &a.last_text {
         Some(t) => {
-            acell(ui, last_w, t.as_str(), AIRCRAFT_LAST_PT, crate::theme::gray(200))
+            acell_at(ui, last_rect, t.as_str(), AIRCRAFT_LAST_PT, crate::theme::gray(200))
                 .on_hover_text(t.as_str());
         }
         None => {
-            acell(ui, last_w, a.last_kind.as_str(), AIRCRAFT_LAST_PT, crate::theme::gray(100));
+            acell_at(ui, last_rect, a.last_kind.as_str(), AIRCRAFT_LAST_PT, crate::theme::gray(100));
         }
     }
     action
