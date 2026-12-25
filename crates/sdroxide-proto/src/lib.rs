@@ -2351,6 +2351,16 @@ pub enum ServerMsg {
     ///
     /// Appended last, for the usual reason.
     CapabilitiesUpdated(DeviceCaps),
+    /// What the HD Radio decoder has made of the digital FM broadcast on the
+    /// main receiver. A snapshot — see [`sdroxide_types::HdRadioStatus`].
+    ///
+    /// Like DRM, the decoding happens where the radio is and only the result
+    /// travels, because the whole decoder sits in a vendored C library that
+    /// never reaches the browser.
+    ///
+    /// Appended last, for the usual reason.
+    Hd(sdroxide_types::HdRadioStatus),
+
 
     /// `RadioEvent::Profiles`: the names of the station's saved profiles
     /// (issue #197), the list the settings dialog's Profiles tab offers. Sent

@@ -912,6 +912,16 @@ pub struct RadioState {
     /// position.
     #[serde(default)]
     pub rx_antenna: bool,
+    /// Why HD Radio cannot be decoded at this station, or `None` when it can.
+    ///
+    /// The decoder is `libnrsc5`, loaded at run time from the machine the
+    /// engine runs on rather than built in (issue #488), so whether the mode
+    /// works is that machine's answer — which is why it travels here, for a
+    /// remote client to grey the mode out and say why, rather than being
+    /// worked out wherever the UI happens to be. The sentence is written to be
+    /// shown as it is. Appended last: postcard numbers fields by position.
+    #[serde(default)]
+    pub hd_radio_unavailable: Option<String>,
     /// The HFDL ground-network decoder: whether it runs, and which channel it
     /// listens on. Live status (level, decode log) is [`crate::HfdlStatus`],
     /// sent separately like [`crate::Qo100Status`] — this field is settings,
@@ -1057,6 +1067,9 @@ impl Default for RadioState {
             vdl2: crate::Vdl2Settings::default(),
             ais: crate::AisSettings::default(),
             rx_antenna: false,
+            // Available until the engine says otherwise: it is the one that
+            // knows, and it says so in the first state it sends.
+            hd_radio_unavailable: None,
             hfdl: crate::HfdlSettings::default(),
             atu: AtuState::default(),
             playback: None,
@@ -1073,8 +1086,10 @@ impl RadioState {
     /// sentence a greyed-out mode shows. No mode is unavailable today: the
     /// one that was (HD Radio) has been removed.
     pub fn mode_unavailable(&self, mode: Mode) -> Option<&str> {
-        let _ = mode;
-        None
+        match mode {
+            Mode::HdRadio => self.hd_radio_unavailable.as_deref(),
+            _ => None,
+        }
     }
 
     /// Frequency of the currently active VFO.

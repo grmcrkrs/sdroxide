@@ -7160,7 +7160,6 @@ settings-radio-hl2-calibration-written = Calibration table written and applied.
 
 settings-radio-hl2-calibration-points = calibration points
 settings-radio-hl2-full-scale-lower = full scale
->>>>>>> v1.9.0
 
 textmodem-thor-send-image = IMG file…
 textmodem-thor-send-image-hint = Pick a picture file — resized to the chosen geometry and queued behind any typed text

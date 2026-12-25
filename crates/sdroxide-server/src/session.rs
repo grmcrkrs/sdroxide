@@ -268,6 +268,7 @@ async fn run_session(
         sonde_status,
         hfdl_status,
         drm,
+        hd,
         relay,
         amp,
         profiles,
@@ -297,6 +298,7 @@ async fn run_session(
             latest.sonde_status.clone(),
             latest.hfdl_status.clone(),
             latest.drm.clone(),
+            latest.hd.clone(),
             latest.relay.clone(),
             latest.amp.clone(),
             latest.profiles.clone(),
@@ -340,6 +342,10 @@ async fn run_session(
     // above: sync and a service label are conditions, not events.
     if let Some(d) = drm {
         let _ = socket.send(msg(&ServerMsg::Drm(d))).await;
+    }
+    // The HD Radio broadcast being decoded, for the same reason again.
+    if let Some(d) = hd {
+        let _ = socket.send(msg(&ServerMsg::Hd(d))).await;
     }
     // The ISM device table and where the decoder is listening. Both are slow
     // conditions — see `Latest::ism_reports`.

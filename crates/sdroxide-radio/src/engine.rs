@@ -25,6 +25,7 @@ use sdroxide_digi::{
     TimeController, TncController, WefaxController, WsprController,
 };
 use sdroxide_drm::DrmDemod;
+use sdroxide_nrsc5::{HdDemod, Mode as HdMode};
 use sdroxide_dsp::rsid::{RsidId, RsidTx};
 use sdroxide_dsp::{
     AdcMeter, Agc, AutoNotch, Binaural, Cessb, CwPeakFilter, DcBlock, Ddc, Decimator, DeepFilterNr,
@@ -572,6 +573,17 @@ const DRM_INTERVAL: Duration = Duration::from_millis(250);
 /// A tenth of what RDS uses: broadcasts sit on a 5 kHz raster on shortwave, so
 /// anything past a couple of kHz is a different transmission, not drift.
 const DRM_RETUNE_HZ: f64 = 2_000.0;
+
+/// How often the HD Radio status is polled. Faster than RDS, like DRM: the
+/// sync and the sideband MER are what an operator watches while tuning one in,
+/// and a half-second lag on those reads as a decoder that is not working.
+const HD_RADIO_INTERVAL: Duration = Duration::from_millis(250);
+
+/// How far the dial has to move before the HD Radio decoder is told to
+/// re-acquire. A commercial FM channel is 200 kHz wide and stations are spaced
+/// at least that far apart on the band, so half of one is comfortably inside
+/// "the same station" and anything past it is somebody else.
+const HD_RADIO_RETUNE_HZ: f64 = 100_000.0;
 
 /// How often the HD Radio status is polled. Faster than RDS, like DRM: the
 /// sync and the sideband MER are what an operator watches while tuning one in,
@@ -1205,6 +1217,13 @@ impl RxChain {
         // `Demodulator::take_drm`.
         self.demod = match rx.mode {
             Mode::Drm => Some(Box::new(DrmDemod::new(self.ddc.out_rate())) as Box<dyn Demodulator>),
+            Mode::HdRadio => {
+                // HD Radio is two decoders on two channel rates, and which one
+                // is wanted is a property of the dial: the FM hybrid or HD on
+                // AM (issue #489).
+                let hd = if hd_radio_is_am(dial_hz) { HdMode::Am } else { HdMode::Fm };
+                Some(Box::new(HdDemod::new(self.ddc.out_rate(), hd)) as Box<dyn Demodulator>)
+            }
             _ => make_demod(rx.mode, self.ddc.out_rate()),
         };
         if let Some(d) = self.demod.as_mut() {
@@ -1671,6 +1690,26 @@ impl RxChain {
     fn reset_drm(&mut self) {
         if let Some(d) = self.demod.as_mut() {
             d.reset_drm();
+        }
+    }
+
+    /// What the HD Radio decoder has made of the broadcast since the last poll,
+    /// or `None` when nothing has moved. Only HD Radio ever answers.
+    fn take_hd_radio(&mut self) -> Option<sdroxide_types::HdRadioStatus> {
+        self.demod.as_mut().and_then(|d| d.take_hd_radio())
+    }
+
+    /// Re-acquire, for the same reason as [`RxChain::reset_rds`].
+    fn reset_hd_radio(&mut self) {
+        if let Some(d) = self.demod.as_mut() {
+            d.reset_hd_radio();
+        }
+    }
+
+    /// Decode a different programme of the HD Radio multiplex, 0-based.
+    fn set_hd_program(&mut self, program: u8) {
+        if let Some(d) = self.demod.as_mut() {
+            d.set_hd_program(program);
         }
     }
 
@@ -3749,6 +3788,7 @@ struct Engine {
     rds_dial_hz: f64,
     /// The same, for the DRM decoder — see [`DRM_RETUNE_HZ`].
     drm_dial_hz: f64,
+    hd_dial_hz: f64,
     /// WSJT-X UDP broadcast: decodes, status and logged QSOs sent out for
     /// GridTracker, JTAlert, N1MM+ and Log4OM. Present while enabled.
     wsjtx: Option<sdroxide_wsjtx::WsjtxUdp>,
@@ -4722,6 +4762,13 @@ fn engine_thread(
     // Published so every UI attached to this engine — including a remote one
     // started by somebody else — can warn about it.
     state.oob_tx = !engine_cfg.tx_ham_only;
+    // Whether this machine has an nrsc5 to decode HD Radio with. Asked here, on
+    // the machine the decoder would run on, so a remote client greys the mode
+    // out for the station's reason rather than its own.
+    state.hd_radio_unavailable = source
+        .mode_unavailable(Mode::HdRadio)
+        .or_else(sdroxide_nrsc5::unavailable_reason)
+        .map(str::to_string);
     // Seeded here, next to the other config-derived state, so the very first
     // broadcast carries the real guard settings and no client ever renders the
     // 0.0 that `TxState::default()` would give it.
@@ -5326,6 +5373,7 @@ fn engine_thread(
         tx_power_held: None,
         rds_dial_hz: 0.0,
         drm_dial_hz: 0.0,
+        hd_dial_hz: 0.0,
         tci_srv: None,
         tci_cfg: TciServerConfig::default(),
         tci_srv_err: None,
@@ -5671,6 +5719,7 @@ fn engine_thread(
     let mut lane_sweeps: u64 = 0;
     let mut next_rds = Instant::now();
     let mut next_drm = Instant::now();
+    let mut next_hd = Instant::now();
     let mut next_session = Instant::now() + SESSION_SAVE_INTERVAL;
 
     // The band-dependent gain ranges, once, before anything is published: the
@@ -6324,6 +6373,12 @@ fn engine_thread(
             // the one whose label and text belong on the panel.
             if let Some(drm) = engine.main.as_mut().and_then(|c| c.take_drm()) {
                 let _ = engine.event_tx.send(RadioEvent::Drm(drm));
+            }
+        }
+        if now >= next_hd {
+            next_hd = now + HD_RADIO_INTERVAL;
+            if let Some(hd) = engine.main.as_mut().and_then(|c| c.take_hd_radio()) {
+                let _ = engine.event_tx.send(RadioEvent::HdRadio(hd));
             }
         }
         if now >= next_session {
@@ -10291,6 +10346,11 @@ impl Engine {
             SetDrmConstellation { channel } => {
                 if let Some(c) = self.main.as_mut() {
                     c.set_drm_constellation(channel);
+                }
+            }
+            SetHdProgram { program } => {
+                if let Some(c) = self.main.as_mut() {
+                    c.set_hd_program(program);
                 }
             }
             SetToneSquelch { rx, tone } => self.state.rx[rx.index()].tone_sql = tone,
@@ -19017,6 +19077,12 @@ impl Engine {
     }
 
     fn refresh_receive_path(&mut self) {
+        let hd_unavailable =
+            self.source.mode_unavailable(Mode::HdRadio).or_else(sdroxide_nrsc5::unavailable_reason);
+        if self.state.hd_radio_unavailable.as_deref() != hd_unavailable {
+            self.state.hd_radio_unavailable = hd_unavailable.map(str::to_string);
+            self.emit_state();
+        }
         let mode = self.state.rx[0].mode;
         if self.receive_mode_seen == Some(mode) {
             return;
@@ -19377,6 +19443,11 @@ impl Engine {
         self.center_trail.clear();
         self.stream_center_hz = self.source.center_hz();
         self.caps = caps;
+        self.state.hd_radio_unavailable = self
+            .source
+            .mode_unavailable(Mode::HdRadio)
+            .or_else(sdroxide_nrsc5::unavailable_reason)
+            .map(str::to_string);
         self.caps.center_is_dial = self.source.center_is_dial();
         self.caps.cw_audio_keyed = self.source.cw_audio_keyed();
         self.caps.commands_squelch = self.source.commands_squelch();
@@ -19689,6 +19760,21 @@ impl Engine {
             self.drm_dial_hz = dial;
             if let Some(c) = self.main.as_mut() {
                 c.reset_drm();
+            }
+        }
+        if (dial - self.hd_dial_hz).abs() > HD_RADIO_RETUNE_HZ {
+            // HD Radio's two variants are different decoders on different
+            // channel rates, and which is wanted is a property of the band the
+            // dial landed in — so a move between them is a rebuild of the
+            // chain, not a restart of the decoder (issue #489).
+            let variant_changed = hd_radio_is_am(self.hd_dial_hz) != hd_radio_is_am(dial);
+            self.hd_dial_hz = dial;
+            let rx = self.state.rx[0];
+            if let Some(c) = self.main.as_mut() {
+                c.reset_hd_radio();
+                if variant_changed && rx.mode == Mode::HdRadio {
+                    c.build_for_mode(&rx, dial);
+                }
             }
         }
         if let Some(c) = self.main.as_mut() {
@@ -21996,6 +22082,18 @@ impl Engine {
     fn lo_guard_hz(&self) -> f64 {
         let offset = self.lo_offset_hz();
         if offset <= 0.0 {
+            return 0.0;
+        }
+        // FM HD Radio needs no guard, and sized from its channel the guard did
+        // harm. That channel is nrsc5's 744 kHz sample rate, so on an RSPdx at
+        // 2 Msps the guard came to 400 kHz and CTR left the dial a fifth of the
+        // window below centre. What it protects is not there: the digital
+        // carriers sit at +/-129 to +/-198 kHz, and the middle of the channel is
+        // the analog FM, which nrsc5 does not decode from — so the DC spike on
+        // the carrier lands in the part nobody reads. HD on AM keeps its guard:
+        // the innermost digital carriers there sit within a few kHz of the
+        // carrier, under the analog audio.
+        if self.state.rx[0].mode == Mode::HdRadio && !hd_radio_is_am(self.state.rx_freq_hz()) {
             return 0.0;
         }
         let channel = self.main.as_ref().map(|c| c.channel_rate()).unwrap_or(48_000.0);

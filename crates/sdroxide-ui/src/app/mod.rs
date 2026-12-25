@@ -31,6 +31,7 @@ pub(in crate::app) mod drm;
 mod duo_power;
 pub(in crate::app) mod frame;
 pub(in crate::app) mod grid_tracker;
+pub(in crate::app) mod hd;
 pub(in crate::app) mod hfdl;
 pub(in crate::app) mod ism;
 pub(in crate::app) mod logbook;
@@ -498,6 +499,7 @@ pub struct SdroxideApp {
     /// decoder. A whole snapshot each time, like DRM.
     show_hd: bool,
     hd: Option<sdroxide_types::HdRadioStatus>,
+    hd_history: std::collections::VecDeque<(f32, f32)>,
     /// Which half of the RDS window is showing.
     rds_tab: rds::RdsTab,
     /// The station picture from the engine's RDS decoder, minus the group log —
@@ -1871,6 +1873,7 @@ impl SdroxideApp {
             drm_history: std::collections::VecDeque::new(),
             show_hd: false,
             hd: None,
+            hd_history: std::collections::VecDeque::new(),
             rds_tab: rds::RdsTab::default(),
             rds: None,
             rds_log: std::collections::VecDeque::new(),

@@ -9145,6 +9145,7 @@ dependencies = [
  "sdroxide-ism",
  "sdroxide-kiss",
  "sdroxide-net",
+ "sdroxide-nrsc5",
  "sdroxide-picup",
  "sdroxide-qo100",
  "sdroxide-relay",
