@@ -1,3 +1,30 @@
+# sdroxide — stimpy420's fork
+
+This is a fork of [dividebysandwich/sdroxide](https://github.com/dividebysandwich/sdroxide),
+tracking upstream releases while carrying additional work:
+
+- **Xiegu G7250 network backend** — full remote control of the Xiegu G7250 over
+  the wfview/Icom-LAN protocol: receive audio and spectrum, dial tracking, and
+  transmit including PTT, ATU and tuning control.
+- **HFDL aircraft table** — a live table of decoded aircraft with photos,
+  fixed-height rows and column-aligned data.
+- **HD Radio prompt** — the receiver spots HD Radio digital sidebands on FM
+  broadcast stations and offers a one-click switch to HD Radio decoding; station
+  text (HD metadata or analog RDS) prints on the panadapter.
+- Assorted receive-chain work: auto-notch in AM/SAM, AF bandpass, waterfall
+  auto-floor tuning, THOR image transfer, and a time-signal decoder.
+
+The fork-specific development was built with [Devin](https://devin.ai).
+All credit for the sdroxide project itself goes to
+[dividebysandwich](https://github.com/dividebysandwich) — upstream is where the
+radio application lives; this fork only extends it. If you are not here for the
+G7250 backend or the additions above, you want upstream.
+
+Windows installers are in the releases when published; build otherwise as
+upstream describes below.
+
+---
+
 # SDR Oxide
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/W7J0271P9Q)
 
