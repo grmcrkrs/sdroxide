@@ -31,3 +31,7 @@ received/
 build-test*.log
 check-*.log
 test*.done
+
+# Build artifacts — never commit installers or test binaries
+*.msi
+/*.exe
