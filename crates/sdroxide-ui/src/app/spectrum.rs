@@ -1632,6 +1632,101 @@ fn focus_hz(mode: Mode, dial_hz: f64, audio_hz: f32, cw_qrg: bool) -> f64 {
     if on_cursor { mode.on_air_hz(dial_hz, audio_hz) } else { dial_hz }
 }
 
+impl SdroxideApp {
+    /// The HD-presence detector: does the tuned FM broadcast station carry the
+    /// two digital sideband blocks of an HD Radio multiplex?
+    ///
+    /// The question is answered from the panadapter spectrum, the same picture
+    /// the operator reads it from. An analog FM station's energy ends within
+    /// roughly ±100 kHz of its carrier; an HD station adds two flat digital
+    /// sideband blocks outside that, reaching from about ±130 kHz to ±200 kHz.
+    /// So the measure is the mean level in those sideband windows against the
+    /// mean level just further out (±230–300 kHz), where neither the analog
+    /// carrier nor the sidebands reach. Both sides must exceed the reference,
+    /// because one-sided energy is a neighbour, not a sideband.
+    ///
+    /// The verdict is a slow average rather than a per-frame yes/no: a loud
+    /// burst of music should not flash the prompt, and losing one frame of a
+    /// marginal station should not hide it again. Rising slower than it falls
+    /// is deliberate — appearing late costs nothing, flickering costs trust.
+    pub(in crate::app) fn hd_detect_note_frame(&mut self, f: &sdroxide_types::SpectrumFrame) {
+        let in_band = self.state.rx[0].mode == Mode::Wfm
+            && (87_500_000.0..=108_500_000.0).contains(&self.state.rx_freq_hz());
+        if !in_band {
+            self.hd_detect_avg = 0.0;
+            return;
+        }
+        let dial = self.state.rx_freq_hz();
+        let hit = match hd_sidebands_present(f, dial) {
+            Some(true) => 1.0,
+            Some(false) => 0.0,
+            // The span is zoomed too tight to see the sidebands at all: the
+            // detector abstains rather than guess, and the average decays out.
+            None => {
+                self.hd_detect_avg *= 0.98;
+                return;
+            }
+        };
+        let alpha = if hit > self.hd_detect_avg { 0.04 } else { 0.15 };
+        self.hd_detect_avg += alpha * (hit - self.hd_detect_avg);
+    }
+
+    /// Whether the HD prompt should show: the detector is confident the tuned
+    /// station is a multiplex. Only meaningful in WFM — in HD mode itself the
+    /// question is already answered.
+    pub(in crate::app) fn hd_detected(&self) -> bool {
+        self.state.rx[0].mode == Mode::Wfm && self.hd_detect_avg > 0.5
+    }
+}
+
+/// Mean bin level over a frequency window of a panadapter frame, in the
+/// frame's own u8 units. `None` when the window does not fall inside the
+/// span with room to mean anything.
+fn hd_window_mean(f: &sdroxide_types::SpectrumFrame, lo_hz: f64, hi_hz: f64) -> Option<f32> {
+    if f.bins.len() < 8 || hi_hz <= lo_hz {
+        return None;
+    }
+    let start_hz = f.center_hz - f.span_hz / 2.0;
+    let bin_w = f.span_hz / f.bins.len() as f64;
+    if bin_w <= 0.0 {
+        return None;
+    }
+    let i0 = ((lo_hz - start_hz) / bin_w).ceil().max(0.0) as usize;
+    let i1 = ((hi_hz - start_hz) / bin_w).floor() as usize;
+    if i1 <= i0 || i0 >= f.bins.len() {
+        return None;
+    }
+    let i1 = i1.min(f.bins.len());
+    // A window poking mostly off the edge of the span is not evidence: the
+    // mean would be taken over too little of it.
+    let want = ((hi_hz - lo_hz) / bin_w) as usize;
+    if i1 - i0 < want / 2 || i1 - i0 < 2 {
+        return None;
+    }
+    let mut sum = 0u32;
+    for &b in &f.bins[i0..i1] {
+        sum += b as u32;
+    }
+    Some(sum as f32 / (i1 - i0) as f32)
+}
+
+/// One frame's answer to the sideband question: `Some(true/false)` when all
+/// four windows are visible in the span, `None` when it is zoomed too tight
+/// to say.
+fn hd_sidebands_present(f: &sdroxide_types::SpectrumFrame, dial_hz: f64) -> Option<bool> {
+    let sb_lo = hd_window_mean(f, dial_hz - 200e3, dial_hz - 130e3)?;
+    let sb_hi = hd_window_mean(f, dial_hz + 130e3, dial_hz + 200e3)?;
+    let rf_lo = hd_window_mean(f, dial_hz - 300e3, dial_hz - 230e3)?;
+    let rf_hi = hd_window_mean(f, dial_hz + 230e3, dial_hz + 300e3)?;
+    // Six dB in the frame's u8 units: the margin a digital sideband, which is
+    // flat noise-like energy at a fixed height, holds over empty spectrum on
+    // any station strong enough to be worth switching for.
+    let span_db = (f.db_ceil - f.db_floor).max(1.0);
+    let thresh = 6.0 / span_db * 255.0;
+    let reference = rf_lo.max(rf_hi);
+    Some(sb_lo > reference + thresh && sb_hi > reference + thresh)
+}
+
 #[cfg(test)]
 mod tests {
     /// One label per name and frequency: three rows of one broadcaster on one

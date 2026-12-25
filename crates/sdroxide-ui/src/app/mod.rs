@@ -500,6 +500,11 @@ pub struct SdroxideApp {
     show_hd: bool,
     hd: Option<sdroxide_types::HdRadioStatus>,
     hd_history: std::collections::VecDeque<(f32, f32)>,
+    /// The HD-presence detector's running verdict: a slow average of whether
+    /// the tuned FM broadcast station shows digital sidebands in the panadapter
+    /// spectrum, so the "HD signal here" prompt neither flickers on a single
+    /// frame nor outstays the station. 0.0 while it cannot apply.
+    hd_detect_avg: f32,
     /// Which half of the RDS window is showing.
     rds_tab: rds::RdsTab,
     /// The station picture from the engine's RDS decoder, minus the group log —
@@ -1874,6 +1879,7 @@ impl SdroxideApp {
             show_hd: false,
             hd: None,
             hd_history: std::collections::VecDeque::new(),
+            hd_detect_avg: 0.0,
             rds_tab: rds::RdsTab::default(),
             rds: None,
             rds_log: std::collections::VecDeque::new(),

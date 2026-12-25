@@ -72,6 +72,95 @@ fn paint_panadapter_clock(ui: &egui::Ui, area: egui::Rect, on: bool) {
     p.galley(rect.center() - galley.size() / 2.0, galley, ink);
 }
 
+/// The station's own text, top-left of the panadapter: what an HD Radio
+/// multiplex or an analog FM station's RDS says about itself, so a listener
+/// sees the name and what is playing without opening a window. Draw-only over
+/// the picture, like the clock opposite it, and stood aside while the pointer
+/// is near. Nothing is drawn until the decoder has text worth reading, so the
+/// strip stays clean on stations that say nothing.
+fn paint_station_text(ui: &egui::Ui, area: egui::Rect, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    let p = ui.painter_at(area);
+    let ink = egui::Color32::LIGHT_GRAY;
+    let font = egui::FontId::proportional(11.0);
+    let line_h = 13.0_f32;
+    let galleys: Vec<_> = lines
+        .iter()
+        .map(|l| p.layout_no_wrap(l.clone(), font.clone(), ink))
+        .collect();
+    let text_w = galleys.iter().map(|g| g.size().x).fold(0.0_f32, f32::max);
+    let text_h = line_h * galleys.len() as f32;
+    let size = egui::vec2(text_w + 12.0, text_h + 7.0);
+    let rect = egui::Rect::from_min_size(egui::pos2(area.left() + 8.0, area.top() + 8.0), size);
+    if ui.ctx().pointer_hover_pos().is_some_and(|p| rect.expand(48.0).contains(p)) {
+        return;
+    }
+    p.rect_filled(rect, 4.0, egui::Color32::from_black_alpha(150));
+    let mut pos = rect.min + egui::vec2(6.0, 3.5);
+    for g in galleys {
+        p.galley(pos, g, ink);
+        pos.y += line_h;
+    }
+}
+
+/// What the station says about itself, gathered for [`paint_station_text`]:
+/// the lines an HD Radio multiplex carries in HD mode, or an analog FM
+/// station's RDS in WFM — name first, then what is playing. Empty when the
+/// mode carries no such text or nothing has been decoded yet.
+fn station_text_lines(app: &SdroxideApp) -> Vec<String> {
+    let mut lines = Vec::new();
+    match app.state.rx[0].mode {
+        Mode::HdRadio => {
+            if let Some(hd) = app.hd.as_ref() {
+                if hd.unavailable.is_some() || !hd.locked {
+                    return lines;
+                }
+                if !hd.station_name.is_empty() {
+                    lines.push(hd.station_name.trim().to_string());
+                }
+                if !hd.station_slogan.is_empty() {
+                    lines.push(hd.station_slogan.trim().to_string());
+                }
+                if !hd.station_message.is_empty() {
+                    lines.push(hd.station_message.trim().to_string());
+                }
+            }
+        }
+        Mode::Wfm => {
+            if let Some(rds) = app.rds.as_ref() {
+                if !rds.sync {
+                    return lines;
+                }
+                let mut name = rds.ps.clone().unwrap_or_default().trim().to_string();
+                if name.is_empty() {
+                    if let Some(pi) = rds.pi {
+                        if let Some(call) = sdroxide_types::pi_callsign(pi) {
+                            name = call;
+                        }
+                    }
+                }
+                if !name.is_empty() {
+                    lines.push(name);
+                }
+                if let Some(rt) = rds.radiotext.as_ref() {
+                    let rt = rt.trim();
+                    if !rt.is_empty() {
+                        // RadioText runs long — the strip is not a ticker, so
+                        // it takes the first breath of it.
+                        let cut: String = rt.chars().take(64).collect();
+                        lines.push(cut);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    lines.retain(|l| !l.is_empty());
+    lines
+}
+
 /// The margin under the top bar: the same 8 pt the bar keeps from the
 /// window's sides (its frame's `inner_margin`), and at the bottom too.
 const BODY_MARGIN: f32 = 8.0;
@@ -1587,6 +1676,46 @@ impl SdroxideApp {
                 cmds,
             );
             paint_panadapter_clock(ui, ui.max_rect(), self.ui_settings.panadapter_clock);
+            let station_lines = station_text_lines(self);
+            paint_station_text(ui, ui.max_rect(), &station_lines);
+            // The HD prompt: the detector says the tuned FM station is a
+            // multiplex, so offer the one click that switches to it. Sits under
+            // the station text when there is any, alone in the corner when not.
+            if self.hd_detected() {
+                let area = ui.max_rect();
+                let top = area.top() + 8.0
+                    + if station_lines.is_empty() {
+                        0.0
+                    } else {
+                        station_lines.len() as f32 * 13.0 + 7.0 + 4.0
+                    };
+                let p = ui.painter_at(area);
+                let font = egui::FontId::proportional(11.0);
+                let text = "HD signal here — click for HD Radio";
+                let galley = p.layout_no_wrap(text.to_string(), font, egui::Color32::LIGHT_GRAY);
+                let size = galley.size() + egui::vec2(12.0, 7.0);
+                let rect = egui::Rect::from_min_size(egui::pos2(area.left() + 8.0, top), size);
+                let resp = ui.interact(rect, egui::Id::new("hd_detect_chip"), egui::Sense::click());
+                let fill = if resp.hovered() {
+                    egui::Color32::from_black_alpha(200)
+                } else {
+                    egui::Color32::from_black_alpha(150)
+                };
+                p.rect_filled(rect, 4.0, fill);
+                p.rect_stroke(
+                    rect,
+                    4.0,
+                    egui::Stroke::new(1.0, egui::Color32::from_gray(90)),
+                    egui::StrokeKind::Inside,
+                );
+                p.galley(rect.center() - galley.size() / 2.0, galley, egui::Color32::LIGHT_GRAY);
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if resp.clicked() {
+                    cmds.push(Command::SetMode { rx: sdroxide_types::RxId::Main, mode: Mode::HdRadio });
+                }
+            }
         });
     }
 
@@ -1815,6 +1944,8 @@ impl SdroxideApp {
                 RadioEvent::Spectrum(mut f) => {
                     // The S/N guide takes every frame, also one superseded below.
                     self.snr_guide_note_frame(&f);
+                    // The HD-presence detector reads the same picture.
+                    self.hd_detect_note_frame(&f);
                     // This runs once per repaint and only the frame it leaves
                     // here is drawn, so anything it replaces mid-pass is a
                     // picture nobody sees. Its *rows* are another matter: the
