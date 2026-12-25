@@ -28,7 +28,7 @@ use sdroxide_types::{
     AgcMode, CatConfig, CatFamily, CwKeying, DigiMode, LineState, Mode, ModeControl, Parity,
     PttMethod, SoundFormat, StopBits, TxTelemetry,
 };
-use tracing::{info, warn};
+use tracing::{info, trace, warn};
 
 /// How long after sdroxide keys or unkeys the rig's own transmit state is
 /// ignored. Covers a read that was already in flight across the edge, and the
@@ -2073,6 +2073,7 @@ impl Exchange {
             }
             Ok(0) => Some(0),
             Ok(n) => {
+                trace!("CAT < {}", Frame(&buf[..n]));
                 self.rx.extend_from_slice(&buf[..n]);
                 self.updates.extend(protocol.parse(&mut self.rx));
                 Some(n)
@@ -2093,6 +2094,24 @@ impl Exchange {
                 None
             }
         }
+    }
+}
+
+/// Bytes on the CAT link as the log shows them: text for the families that
+/// speak text, hex for the ones that do not (CI-V, in-band audio). At `trace`
+/// level, because the poll alone is several lines a second (issue #1032).
+struct Frame<'a>(&'a [u8]);
+
+impl std::fmt::Display for Frame<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = |b: &u8| matches!(b, 0x20..=0x7e | b'\r' | b'\n' | b'\t');
+        if self.0.iter().all(text) {
+            return write!(f, "{}", self.0.escape_ascii());
+        }
+        for (i, b) in self.0.iter().enumerate() {
+            write!(f, "{}{b:02X}", if i == 0 { "" } else { " " })?;
+        }
+        Ok(())
     }
 }
 
@@ -2222,6 +2241,7 @@ fn write_raw(
     if since < FRAME_GAP {
         std::thread::sleep(FRAME_GAP - since);
     }
+    trace!("CAT > {}", Frame(frame));
     let failed = port.write_all(frame).is_err();
     protocol.wrote(frame);
     *last_write = Instant::now();
@@ -2249,6 +2269,7 @@ fn write_frame_within(
     if since < FRAME_GAP {
         std::thread::sleep(FRAME_GAP - since);
     }
+    trace!("CAT > {}", Frame(frame));
     let failed = port.write_all(frame).is_err();
     protocol.wrote(frame);
     *last_write = Instant::now();
@@ -2573,13 +2594,12 @@ fn apply_line(port: &mut dyn Link, forced: LineState, rts: bool) {
 /// it is the app that modulates the picture, through the same sound card and
 /// into the same input, so a rig left in plain USB transmits it off the
 /// microphone (issue #313). It used to be excluded here because `digi_mode`
-/// names only the *upper* pair — and SSTV is one of the two modes whose
-/// sideband follows the band, LSB on 160/80/40 m — which is what `dial_hz`
-/// answers. RADE is the other, and for the same reason: it is digital voice
-/// worked alongside phone, and an over sent on the wrong sideband arrives
-/// inverted and decodes for nobody (issue #317). Without a dial the sideband
-/// cannot be worked out, so the upper pair is assumed, as it was for every
-/// mode before this took a frequency at all.
+/// names only the *upper* pair — and SSTV is the one mode whose sideband
+/// follows the band, LSB on 160/80/40 m — which is what `dial_hz` answers.
+/// (RADE was the other until RADE V2, which FreeDV 3.0 put on USB everywhere;
+/// issue #317 is history.) Without a dial the sideband cannot be worked out,
+/// so the upper pair is assumed, as it was for every mode before this took a
+/// frequency at all.
 fn commanded_mode(cfg: &CatConfig, app_mode: Mode, dial_hz: Option<f64>) -> Option<Mode> {
     let rides_digi_sideband = (app_mode.is_digital() && !app_mode.is_carrier_centered())
         || (app_mode == Mode::Cw && cfg.cw_keying == CwKeying::Audio);
@@ -3987,6 +4007,13 @@ mod tests {
     /// band and restores that band's duplex the moment the dial crosses into
     /// it, which is what left 70 cm and 23 cm stuck on DUP− (issue #192).
     #[test]
+    fn a_logged_frame_is_readable() {
+        assert_eq!(Frame(b"MD02;").to_string(), "MD02;");
+        assert_eq!(Frame(b"f\n").to_string(), "f\\n");
+        assert_eq!(Frame(&[0xFE, 0xFE, 0x94, 0xE0, 0x03, 0xFD]).to_string(), "FE FE 94 E0 03 FD");
+    }
+
+    #[test]
     fn the_duplex_is_re_asserted_on_every_band_change() {
         let mut asserted: Option<f64> = None;
         // Nothing is claimed about a rig that has not said where it is.
@@ -4430,31 +4457,29 @@ mod tests {
         assert_eq!(civ::mode_to_civ(Mode::Digl), civ::mode_to_civ(Mode::Lsb));
     }
 
-    /// Issue #317: RADE is digital voice worked in the phone segments, so it
-    /// keeps phone practice the way SSTV does — LSB on 160, 80 and 40 m, USB on
-    /// 60 m, 30 m and everything above. It reaches the rig through the same
-    /// sound card as every other digital mode, so the choice is still
-    /// `digi_mode`'s; what the band decides is only which pair.
+    /// RADE V2 is USB on every band — FreeDV 3.0 standardised it so — and
+    /// reaches the rig through the same sound card as every other digital
+    /// mode, so it takes `digi_mode`'s upper pair everywhere, 40 m included.
+    /// (RADE V1 kept phone practice's LSB on 160/80/40 m, issue #317.)
     ///
     /// An over sent on the wrong sideband is not merely hard to copy: the
     /// autoencoder's carriers arrive mirrored and the far end decodes nothing
     /// at all.
     #[test]
-    fn rade_rides_the_digi_sideband_on_the_band_it_is_used_on() {
+    fn rade_rides_the_upper_digi_sideband_on_every_band() {
         let cfg = |digi| CatConfig { digi_mode: digi, ..CatConfig::default() };
-        // The FreeDV calling frequencies on the bands worked upper sideband —
-        // 60 m among them, low band or not.
-        for at in [5_357_000.0, 10_130_000.0, 14_236_000.0, 21_313_000.0, 28_330_000.0] {
+        for at in [
+            1_997_000.0,
+            3_622_000.0,
+            5_357_000.0,
+            7_174_000.0,
+            10_130_000.0,
+            14_236_000.0,
+            28_330_000.0,
+        ] {
             let at = Some(at);
             assert_eq!(commanded_mode(&cfg(DigiMode::Data), Mode::Rade, at), Some(Mode::Digu));
             assert_eq!(commanded_mode(&cfg(DigiMode::Usb), Mode::Rade, at), Some(Mode::Usb));
-            assert_eq!(commanded_mode(&cfg(DigiMode::Radio), Mode::Rade, at), None);
-        }
-        // And the three bands where phone is worked the other way up.
-        for at in [1_890_000.0, 3_625_000.0, 7_177_000.0] {
-            let at = Some(at);
-            assert_eq!(commanded_mode(&cfg(DigiMode::Data), Mode::Rade, at), Some(Mode::Digl));
-            assert_eq!(commanded_mode(&cfg(DigiMode::Usb), Mode::Rade, at), Some(Mode::Lsb));
             assert_eq!(commanded_mode(&cfg(DigiMode::Radio), Mode::Rade, at), None);
         }
     }

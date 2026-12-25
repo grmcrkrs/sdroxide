@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Band;
 use crate::limerfe::LimeRfeConfig;
+use crate::meters::PowerMeterCalibration;
 
 /// Which radio backend to drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -178,16 +179,19 @@ pub enum Backend {
     /// backends). Receive only. Appended last, for the same reason as
     /// `SmartSdr` above.
     Perseus,
+    /// The computer's own sound card as a direct-sampling receiver: an
+    /// antenna (VLF/LF, usually through a preamp) on one channel of the line
+    /// input, sampled as a *real* signal from 0 Hz up to half the card's rate.
+    /// No radio in front of it and nothing to tune — the span is fixed at
+    /// 0…fs/2 and the dial moves only inside it. Receive only. Appended last,
+    /// for the same reason as `SmartSdr` above.
+    SoundCard,
 }
 
-// The Xiegu G7250 HDSDR and Hybrid backends are gone: HDSDR mode on the radio
-// is receive-only by design (confirmed with Xiegu), and the hybrid's control
-// half never outperformed the Icom-LAN path — `IcomNet` carries the G7250 now.
-// Their `HdsdrConfig` section stays in `RadioConfig` so older configs and the
 // positional protocol layout are undisturbed.
 
 impl Backend {
-    pub const ALL: [Backend; 24] = [
+    pub const ALL: [Backend; 25] = [
         Backend::Auto,
         Backend::Soapy,
         Backend::Cat,
@@ -212,6 +216,7 @@ impl Backend {
         Backend::Fobos,
         Backend::UsbAudio,
         Backend::Perseus,
+        Backend::SoundCard,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -239,6 +244,7 @@ impl Backend {
             Backend::Fobos => "RigExpert Fobos SDR (USB)",
             Backend::UsbAudio => "USB audio radio (sound card)",
             Backend::Perseus => "Microtelecom Perseus (USB)",
+            Backend::SoundCard => "Sound card receiver (direct sampling, VLF/LF)",
             Backend::None => "Not configured",
         }
     }
@@ -1886,6 +1892,15 @@ pub struct HpsdrConfig {
     /// asserts nothing, which is what a fresh table is made of.
     #[serde(default)]
     pub oc_table: Vec<HpsdrOcRow>,
+    /// Detector-to-watts calibration for the transmit power meter. Empty means
+    /// use the backend's native metering. The calibration type is shared so
+    /// other radio backends can adopt the same measured-power curve.
+    #[serde(default)]
+    pub power_meter: PowerMeterCalibration,
+    /// Interpret HL2 ADC readings as logarithmic detector outputs for SWR.
+    /// Off preserves the native linear-bridge calculation.
+    #[serde(default)]
+    pub logarithmic_swr: bool,
 }
 
 impl Default for HpsdrConfig {
@@ -1898,6 +1913,8 @@ impl Default for HpsdrConfig {
             filter_board: HpsdrFilterBoard::None,
             invert_spectrum: Self::default_invert_spectrum(),
             pa_enable: Self::default_pa_enable(),
+            power_meter: PowerMeterCalibration::default(),
+            logarithmic_swr: false,
             io_rx_input: HpsdrIoRxInput::Radio,
             ppm: 0.0,
             ddc: 0,
@@ -3222,21 +3239,6 @@ impl KiwiConfig {
     }
 }
 
-/// Xiegu G7250 network HDSDR settings. Empty `address` means discover the
-/// radio by broadcast; a `host` or `host:port` sends the discovery there too.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct HdsdrConfig {
-    pub address: String,
-    /// UDP port this end listens on for the radio's I/Q. `0` lets the OS pick,
-    /// which is the default because two sdroxide radios cannot share one port.
-    pub listen_port: u16,
-}
-
-impl HdsdrConfig {
-    /// The radio's fixed HDSDR discovery port. I/Q goes to the port in REPORT.
-    pub const DISCOVERY_PORT: u16 = 50002;
-}
 
 /// One RTL-SDR dongle found on the USB bus. Wasm-safe so it can cross the
 /// `RadioController` trait to the settings UI.
@@ -5556,6 +5558,27 @@ pub struct PlutoConfig {
     /// if receive keeps running through the over.
     #[serde(default)]
     pub aux: PlutoAuxConfig,
+    /// Offer the transmitter at all.
+    ///
+    /// On by default, unlike [`HackRfConfig::tx_enabled`]: a Pluto is a
+    /// transceiver by design and every existing `radio.json` has been
+    /// transmit-capable, so a missing field must keep it that way. Off is for a
+    /// Pluto used as a receiver — at a VHF aerial, or as an ADS-B front end —
+    /// where the transmit strip is clutter and a stray PTT a risk. With this off
+    /// the backend publishes no transmit channel, so the engine's own
+    /// capability check refuses to key and the window shows no transmit
+    /// controls. Applies on reconnect.
+    pub tx_enabled: bool,
+    /// Silence the speakers for the length of an over that [`Self::full_duplex`]
+    /// keeps receiving through. Only the speakers: the panadapter, the
+    /// waterfall and the digital-mode decoders still get the receiver, so a
+    /// QO-100 station still sees its own downlink and decodes its own FT8.
+    ///
+    /// Off by default, because hearing the downlink through the over is what
+    /// full duplex is usually turned on for. Nothing to do in half duplex,
+    /// where receive is not read during an over at all.
+    #[serde(default)]
+    pub mute_on_tx: bool,
 }
 
 impl Default for PlutoConfig {
@@ -5571,12 +5594,14 @@ impl Default for PlutoConfig {
             rx_gain_db: 40.0,
             agc: PlutoAgc::SlowAttack,
             tx_gain_db: -20.0,
+            tx_enabled: true,
             rx_port: String::new(),
             tx_port: String::new(),
             ppm: 0.0,
             buffer_samples: 32768,
             rx: 0,
             full_duplex: false,
+            mute_on_tx: false,
             duplex: PlutoDuplex::default(),
             ptt_gpo: PlutoPtt::default(),
             aux: PlutoAuxConfig::default(),
@@ -7495,6 +7520,77 @@ impl PerseusDevice {
     }
 }
 
+/// Which channel of the line input carries the antenna on a
+/// [`Backend::SoundCard`] receiver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SoundCardChannel {
+    #[default]
+    Left,
+    Right,
+}
+
+impl SoundCardChannel {
+    pub const ALL: [SoundCardChannel; 2] = [SoundCardChannel::Left, SoundCardChannel::Right];
+    pub fn label(self) -> &'static str {
+        match self {
+            SoundCardChannel::Left => "Left",
+            SoundCardChannel::Right => "Right",
+        }
+    }
+}
+
+/// The sound card as a direct-sampling receiver ([`Backend::SoundCard`]): the
+/// input device is [`RadioConfig::radio_audio_in`], and this carries the rest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundCardConfig {
+    /// The card's capture rate. The receiver covers 0…rate/2, so 192 kHz
+    /// reaches 96 kHz (all of VLF and the bottom of LF); a card that will not
+    /// run at the rate asked for opens at the nearest one it offers.
+    pub rate_hz: u32,
+    /// The input channel the antenna is wired to.
+    pub channel: SoundCardChannel,
+    /// How far the card's rate is divided down: 2 gives the whole 0…rate/2
+    /// at a fixed centre; 4 and 8 give a half or a quarter of it, a narrower
+    /// span (finer FFT bins, less to process) that is tuned around inside
+    /// 0…rate/2. Appended after `channel` for the wire format.
+    pub decim: u32,
+}
+
+impl SoundCardConfig {
+    pub const RATES: [u32; 4] = [48_000, 96_000, 192_000, 384_000];
+    pub const DECIMS: [u32; 3] = [2, 4, 8];
+
+    /// The factors a card at `rate_hz` may use: /2 always, because it is what
+    /// turns the real signal into a complex one, and more only while the span
+    /// stays at least [`crate::MIN_DECIMATED_RATE_HZ`] wide — the floor the
+    /// engine's own decimation keeps, below which the receiver's ~48 kHz
+    /// channel no longer fits.
+    pub fn decims_for(rate_hz: u32) -> Vec<u32> {
+        Self::DECIMS
+            .into_iter()
+            .filter(|&d| d == 2 || f64::from(rate_hz / d) >= crate::MIN_DECIMATED_RATE_HZ)
+            .collect()
+    }
+
+    /// The factor a card at `rate_hz` runs with: [`Self::decim`] if that rate
+    /// allows it, otherwise the largest one it does.
+    pub fn decim_for(&self, rate_hz: u32) -> u32 {
+        let allowed = Self::decims_for(rate_hz);
+        if allowed.contains(&self.decim) {
+            self.decim
+        } else {
+            allowed.into_iter().filter(|&d| d <= self.decim).max().unwrap_or(2)
+        }
+    }
+}
+
+impl Default for SoundCardConfig {
+    fn default() -> Self {
+        SoundCardConfig { rate_hz: 192_000, channel: SoundCardChannel::Left, decim: 2 }
+    }
+}
+
 /// Microtelecom Perseus (USB) backend configuration. Receive only, through the
 /// vendor's `libperseus-sdr` — LGPL-2.1-or-later, found with dlopen at runtime
 /// the way the SDRplay, LimeSDR and Fobos backends find theirs, so this crate
@@ -7836,9 +7932,11 @@ pub struct RadioConfig {
     /// `Command::SetRadioConfig` **whole**, so a peer one field short reads the
     /// tail of every one of them out of step (`PROTO_VERSION` 226).
     pub perseus: PerseusConfig,
-    /// Xiegu G7250 network HDSDR. Appended after `dwell_recentre_off`, for the
-    /// same positional-layout reason as every field above it.
-    pub hdsdr: HdsdrConfig,
+    /// The sound card as a direct-sampling receiver ([`Backend::SoundCard`]).
+    /// Appended last for the same reason as `perseus` above
+    /// (`PROTO_VERSION` 245).
+    pub soundcard: SoundCardConfig,
+
 }
 
 impl RadioConfig {
@@ -7982,6 +8080,23 @@ impl RadioConfig {
 
 #[cfg(test)]
 mod tests {
+    use super::SoundCardConfig;
+
+    /// Proves: past /2 a sound card is divided down only while the span stays
+    /// at least one receiver channel (48 kHz) wide, and a factor the rate does
+    /// not allow falls back to the largest one it does.
+    #[test]
+    fn a_sound_card_is_not_divided_below_one_channel() {
+        assert_eq!(SoundCardConfig::decims_for(48_000), [2]);
+        assert_eq!(SoundCardConfig::decims_for(96_000), [2]);
+        assert_eq!(SoundCardConfig::decims_for(192_000), [2, 4]);
+        assert_eq!(SoundCardConfig::decims_for(384_000), [2, 4, 8]);
+        let cfg = |decim| SoundCardConfig { decim, ..SoundCardConfig::default() };
+        assert_eq!(cfg(4).decim_for(48_000), 2);
+        assert_eq!(cfg(8).decim_for(192_000), 4);
+        assert_eq!(cfg(8).decim_for(384_000), 8);
+    }
+
     use super::*;
 
     /// The SoapySDR block's defaults must mean "change nothing", because it
@@ -8327,6 +8442,14 @@ mod tests {
         assert!(!off.invert_spectrum);
     }
 
+    #[test]
+    fn older_hpsdr_config_gets_an_empty_power_meter_calibration() {
+        let cfg: HpsdrConfig =
+            serde_json::from_str(r#"{"sample_rate_hz": 384000.0}"#).expect("parses");
+        assert_eq!(cfg.power_meter, PowerMeterCalibration::default());
+        assert!(cfg.power_meter.points.is_empty());
+    }
+
     /// A `radio.json` written before the overload loop existed loads with it off
     /// and the whole gain range available to it, which is exactly how the
     /// station behaved before (issue #362).
@@ -8462,7 +8585,18 @@ mod tests {
             let cfg: RadioConfig = serde_json::from_str(json).expect("parses");
             assert_eq!(cfg.pluto.target(), PlutoConfig::DEFAULT_ADDRESS, "after loading {json}");
             assert_eq!(cfg.pluto.agc, PlutoAgc::SlowAttack);
+            // Written before the transmitter could be switched off: it stays on.
+            assert!(cfg.pluto.tx_enabled, "a Pluto keeps its transmitter after loading {json}");
         }
+        // A Pluto block that predates the switch keeps it on too, and one that
+        // switches it off reads back off.
+        let older: RadioConfig =
+            serde_json::from_str(r#"{"pluto": {"tx_gain_db": -30.0}}"#).expect("parses");
+        assert!(older.pluto.tx_enabled);
+        let rx_only: RadioConfig =
+            serde_json::from_str(r#"{"pluto": {"tx_enabled": false}}"#).expect("parses");
+        assert!(!rx_only.pluto.tx_enabled);
+        assert_eq!(rx_only.pluto.tx_gain_db, -20.0, "the rest of the block keeps its defaults");
         // And the new variant round-trips by name, which is how `Backend` is
         // stored — appending it must not have renumbered anything.
         let pluto: RadioConfig = serde_json::from_str(r#"{"backend": "Pluto"}"#).expect("parses");

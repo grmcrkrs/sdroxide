@@ -745,21 +745,30 @@ fn spot_color(spot: &SkimmerSpot, hovered: bool) -> Color32 {
     }
 }
 
+/// What a box shows first, in green: the callsign, or "RSID" for an RSID box.
+fn spot_head(spot: &SkimmerSpot) -> Option<String> {
+    match spot.kind {
+        SkimmerKind::Rsid => Some(SkimmerKind::Rsid.label().to_string()),
+        _ => spot.callsign.clone(),
+    }
+}
+
 /// The on-screen width a box needs to hold its content, capped at
 /// [`SPOT_BOX_W`]. In `callsign_only` mode (FT8) that is just the callsign;
 /// otherwise (CW) the callsign plus the current message tail, so the box hugs
 /// its text and the tail only starts scrolling once the box is genuinely full.
 fn spot_content_width(p: &egui::Painter, spot: &SkimmerSpot, callsign_only: bool) -> f32 {
+    let callsign_only = callsign_only && spot.kind != SkimmerKind::Rsid;
     let fs = crate::theme::skimmer_font_scale();
     let mut w = 2.0 * SPOT_PAD;
-    if let Some(call) = &spot.callsign {
+    if let Some(call) = &spot_head(spot) {
         w += p
             .layout_no_wrap(call.clone(), FontId::monospace(SPOT_CALL_PT * fs), Color32::WHITE)
             .size()
             .x;
     }
     if !callsign_only {
-        if spot.callsign.is_some() {
+        if spot_head(spot).is_some() {
             w += 6.0;
         }
         let text = if spot.text.is_empty() { "…" } else { spot.text.as_str() };
@@ -853,6 +862,9 @@ fn draw_spot_box(
     alpha: f32,
     callsign_only: bool,
 ) {
+    // An RSID box has no callsign, only the mode name, so it is always drawn
+    // with its text, also in the digital modes.
+    let callsign_only = callsign_only && spot.kind != SkimmerKind::Rsid;
     let rect = b.rect;
     p.rect_filled(rect, 2.0, fade(Color32::from_rgba_unmultiplied(5, 11, 18, 225), alpha));
     let border = spot_color(spot, hovered);
@@ -883,7 +895,7 @@ fn draw_spot_box(
     }
 
     let mut x = rect.left() + pad;
-    if let Some(call) = &spot.callsign {
+    if let Some(call) = &spot_head(spot) {
         let cc = fade(crate::theme::scope().good, alpha);
         let g = p.layout_no_wrap(call.clone(), FontId::monospace(SPOT_CALL_PT * fs), cc);
         p.galley(pos2(x, cy - g.size().y * 0.5), g.clone(), cc);
@@ -1553,6 +1565,10 @@ pub struct AudioCursor {
     /// the two paths agree about where the middle of the window is.
     pub center_on_cursor: bool,
 }
+
+/// Where a click on an RSID spot is left for the app: the mode name and the
+/// frequency, as `(String, f64)` in egui's temporary data.
+pub const RSID_CLICK_ID: &str = "sdroxide-rsid-click";
 
 /// The panadapter: spectrum trace, frequency scale and waterfall, with the
 /// tuning, filter and spot interactions on them.
@@ -2376,7 +2392,7 @@ pub fn show_ext(
                         // An aircraft's label on its carrier trace: a label and
                         // nothing else. Tuning onto it would move the decoder's
                         // window off 1090 MHz and lose every other aircraft.
-                    } else if click_sets_offset {
+                    } else if click_sets_offset && spot.kind != SkimmerKind::Rsid {
                         // FT8 station box. Moving our transmit onto the station
                         // is what Auto TX FRQ exists to avoid — they transmit in
                         // the period opposite ours, so their frequency says
@@ -2435,6 +2451,17 @@ pub fn show_ext(
                                     cmds.push(Command::SetMode { rx: RxId::Main, mode: m });
                                 }
                                 cmds.push(Command::SetDigiAudioFreq(af as f32));
+                            }
+                            SkimmerKind::Rsid => {
+                                // The burst names a mode and its settings. The
+                                // settings live in the digital-mode config, which
+                                // the app holds, so the app does the switch.
+                                ui.ctx().data_mut(|d| {
+                                    d.insert_temp(
+                                        egui::Id::new(RSID_CLICK_ID),
+                                        (spot.text.clone(), spot_hz),
+                                    )
+                                });
                             }
                         }
                     }
@@ -3424,7 +3451,15 @@ pub fn show_ext(
     if let (Some(start_hz), Some(p)) = (measuring, resp.interact_pointer_pos()) {
         // Active drag: full opacity, tracking the pointer.
         let end_hz = view.x_to_freq(p.x, &rect);
-        draw_bw_measure(&painter, |hz| view.freq_to_x(hz, &rect), &rect, start_hz, end_hz, 1.0);
+        draw_bw_measure(
+            &painter,
+            |hz| view.freq_to_x(hz, &rect),
+            &rect,
+            start_hz,
+            end_hz,
+            1.0,
+            view.view_hi_hz,
+        );
     } else if let Some((start_hz, end_hz, t0)) = bw_fade {
         // After release: fade the frozen span out over BW_FADE_SECS, anchored to
         // its frequencies (so it tracks the view if you pan meanwhile).
@@ -3438,6 +3473,7 @@ pub fn show_ext(
                 start_hz,
                 end_hz,
                 alpha,
+                view.view_hi_hz,
             );
             crate::repaint::animate(ui.ctx()); // keep animating the fade to completion
         } else {
@@ -3473,6 +3509,7 @@ pub(crate) fn draw_bw_measure(
     start_hz: f64,
     end_hz: f64,
     alpha: f32,
+    view_hi_hz: f64,
 ) {
     let a = alpha.clamp(0.0, 1.0);
     let base = crate::theme::scope().warn;
@@ -3503,8 +3540,8 @@ pub(crate) fn draw_bw_measure(
     // Start / end frequency labels at their markers. When the markers are close
     // the two labels would overlap, so push them symmetrically apart (keeping the
     // pair on-screen) so both stay readable.
-    let s_text = fmt_mhz(start_hz);
-    let e_text = fmt_mhz(end_hz);
+    let s_text = fmt_mhz(start_hz, view_hi_hz);
+    let e_text = fmt_mhz(end_hz, view_hi_hz);
     let font = FontId::monospace(10.5 * crate::theme::panadapter_font_scale());
     let sw = p.layout_no_wrap(s_text.clone(), font.clone(), color).size().x + 8.0;
     let ew = p.layout_no_wrap(e_text.clone(), font, color).size().x + 8.0;
@@ -3585,9 +3622,10 @@ fn zoom_about(view: &mut ViewState, x: f32, rect: &Rect, factor: f64, dev_span: 
     view.view_hi_hz = fpos + (view.view_hi_hz - fpos) * k;
 }
 
-/// A frequency in Hz as `xx.xxxxx MHz`.
-fn fmt_mhz(hz: f64) -> String {
-    format!("{e6:.5} MHz", e6 = hz / 1e6)
+/// A frequency in Hz as `xx.xxxxx MHz` (kHz on a view below 1 MHz — see
+/// [`super::fmt_freq`]).
+fn fmt_mhz(hz: f64, view_hi_hz: f64) -> String {
+    super::fmt_freq(hz, 5, view_hi_hz)
 }
 
 /// Draw `text` in a small box centred on `cx`, top at `y`, clamped to `rect`,
@@ -3727,7 +3765,7 @@ fn click_tune_label(
         } else {
             (hz / CLICK_TUNE_STEP).round() * CLICK_TUNE_STEP
         };
-        format!("{e6:.5} MHz", e6 = tuned / 1e6)
+        super::fmt_freq(tuned, 5, view.view_hi_hz)
     }
 }
 
@@ -3821,6 +3859,17 @@ fn draw_scale(painter: &egui::Painter, view: &ViewState, rect: &Rect) {
             Stroke::new(1.0, crate::theme::scope_gray(80)),
         );
     }
+    // A view entirely below 1 MHz — a VLF/LF receiver — is labelled in kHz,
+    // to as many decimals as the step needs; everything else keeps the
+    // unit-less MHz the axis has always had.
+    let khz_axis = view.view_hi_hz < 1_000_000.0;
+    let khz_dec = if step >= 1000.0 {
+        0
+    } else if step >= 100.0 {
+        1
+    } else {
+        2
+    };
     for hz in gridlines_at(view.view_lo_hz, view.view_hi_hz, step) {
         let x = view.freq_to_x(hz, rect);
         painter.vline(
@@ -3831,7 +3880,11 @@ fn draw_scale(painter: &egui::Painter, view: &ViewState, rect: &Rect) {
         painter.text(
             pos2(x, rect.center().y + 2.0),
             Align2::CENTER_CENTER,
-            format!("{:.4}", hz / 1e6),
+            if khz_axis {
+                format!("{:.*} kHz", khz_dec, hz / 1e3)
+            } else {
+                format!("{:.4}", hz / 1e6)
+            },
             FontId::monospace(10.0 * crate::theme::panadapter_font_scale()),
             crate::theme::scope_gray(190),
         );

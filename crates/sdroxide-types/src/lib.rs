@@ -63,6 +63,7 @@ mod repeater;
 mod rifp;
 mod rigctld;
 mod rotator;
+mod rsid;
 mod satcfg;
 mod satlock;
 mod scanner;
@@ -74,6 +75,7 @@ mod spectrum;
 mod speech;
 mod spot;
 mod sstv;
+pub mod standard_memories;
 mod state;
 mod station;
 mod tciserver;
@@ -150,7 +152,7 @@ pub use controller::{AudioDevices, PeerRadio, RadioController, RadioEvent};
 pub use digi::{
     ACARS_MESSAGE_MAX, AcarsMessage, AcarsStatus, CONTEST_SERIAL_MAX, ClockHealth, ContestMode,
     CwMacro, CwStatus, Decode, DecodeSort, DigiConfig, DigiStatus, DominoMode, DxpedMode,
-    FOX_MAX_SLOTS, FOX_ZONE_MAX_HZ, FoxCaller, FreeDvMode, FsqHeard, FsqMsg, Ft8Depth,
+    FOX_MAX_SLOTS, FOX_ZONE_MAX_HZ, FoxCaller, FsqHeard, FsqMsg, Ft8Depth,
     HOUND_ZONE_MAX_HZ, HellVariant, MfskMode, Mt63Mode, NAVTEX_MESSAGE_MAX, NAVTEX_TONE_HZ,
     NavtexMessage, NavtexStatus, PACKET_HEARD_MAX, PACKET_TERM_LINE_MAX, PACKET_TERM_MAX,
     PacketBaud, PacketHeard, PacketLink, PacketLinkOwner, PacketStatus, PacketTermKind,
@@ -217,7 +219,10 @@ pub use limerfe::{
     resolve as rfe_resolve, rx_port_check, tx_port_check,
 };
 pub use memory::{BandStackEntry, MemoryChannel, MemoryFolder, MemorySort, RttyMemory};
-pub use meters::{Meters, OVERLOAD_FRACTION, PsMeter, TxMeters, TxTelemetry};
+pub use meters::{
+    Meters, OVERLOAD_FRACTION, POWER_METER_FULL_SCALES_W, PowerCalibrationPoint,
+    PowerMeterCalibration, PsMeter, TxMeters, TxTelemetry,
+};
 pub use mode::{
     AgcMode, CustomFilterPreset, Mode, NrEngine, NrLevel, NrStrength, SlotTiming,
     filter_presets_with,
@@ -262,7 +267,7 @@ pub use radio::{
     DIVERSITY_MAX_TAPS, DigiMode, DiversityMode, ELAD_ATTENUATOR_DB, ELAD_CAT_BAUDS,
     ELAD_DEFAULT_CAT_BAUD, ELAD_DEFAULT_RATE_HZ, ELAD_SAMPLE_RATES, EladAntenna, EladConfig,
     EladDevice, EladTxInput, ExternalPtt, FREQ_RANGE_MAX_HZ, FobosConfig, FobosDevice, FobosPort,
-    HackRfConfig, HackRfDevice, HdsdrConfig, HpsdrConfig, HpsdrDevice, HpsdrFilterBoard, HpsdrIoRxInput,
+    HackRfConfig, HackRfDevice, HpsdrConfig, HpsdrDevice, HpsdrFilterBoard, HpsdrIoRxInput,
     HpsdrOcPlan, HpsdrOcRow, HydraSdrConfig, HydraSdrDevice, HydraSdrGain, HydraSdrPort, IcomModel,
     IcomNetConfig, IcomRxSource, IcomScopeSpan, IfModeClass, KenwoodSend, KiwiConfig,
     LimeAuxConfig, LimeAuxRole, LimeConfig, LimeDevice, LineState, MAX_TRANSVERTERS, ModeControl,
@@ -272,10 +277,10 @@ pub use radio::{
     RtlSdrAgc, RtlSdrConfig, RtlSdrDevice, RtlSdrHfMode, RtlTcpConfig, Rx888Config, Rx888Device,
     RxSite, SdrPlayAgc, SdrPlayConfig, SdrPlayDevice, SdrPlayDuo, SdrPlayDuoRole, SdrPlayDuoTuner,
     SdrPlayHdrBw, SdrPlayModel, SerialConfig, SmartSdrConfig, SmartSdrDevice, SoapyConfig,
-    SoapyDeviceInfo, SoundFormat, SpyServerConfig, SpyServerFormat, StopBits, TRUSDX_RX_RATE_HZ,
-    TRUSDX_TX_RATE_HZ, TciConfig, TrUsdxAudio, Transverter, cat_iq_offset_max_hz,
-    converter_preset_name, diversity_cost_note, elad_cat_baud, format_freq_ranges,
-    hackrf_serial_matches, hpsdr_alex_oc, hpsdr_n2adr_oc, parse_freq_ranges,
+    SoapyDeviceInfo, SoundCardChannel, SoundCardConfig, SoundFormat, SpyServerConfig,
+    SpyServerFormat, StopBits, TRUSDX_RX_RATE_HZ, TRUSDX_TX_RATE_HZ, TciConfig, TrUsdxAudio,
+    Transverter, cat_iq_offset_max_hz, converter_preset_name, diversity_cost_note, elad_cat_baud,
+    format_freq_ranges, hackrf_serial_matches, hpsdr_alex_oc, hpsdr_n2adr_oc, parse_freq_ranges,
 };
 pub use rds::{
     RdsClock, RdsData, RdsGroupLog, RdsStandard, RdsStats, RtPlus, af_code_hz, pi_callsign,
@@ -297,6 +302,7 @@ pub use rifp::{
 };
 pub use rigctld::RigctldConfig;
 pub use rotator::{RotatorConfig, RotatorProtocol};
+pub use rsid::{rsid_apply, rsid_name, rsid_names};
 pub use satcfg::{
     CELESTRAK_GROUPS, CelestrakGroup, CustomTle, OrbitRings, Passband, SatConfig, SatFreqs,
     SatLink, TleSubStatus, TleSubscription, fmt_mhz as fmt_sat_mhz, parse_tle_block,
@@ -348,9 +354,10 @@ pub use tx_voice::{
 };
 pub use ui::{
     AmpDocked, BandplanKind, ChromeStyle, DetachableModule, DetachedState, DetachedWindow,
-    FontSize, LayoutMode, RADIO_OFF_NOTICE, SmeterStyle, Solar3dWindow, SpectrumDetail, Speed,
-    TOOLTIP_DELAY_DEFAULT_S, TOOLTIP_DELAY_RANGE_S, TOOLTIP_GRACE_DEFAULT_S, TOOLTIP_GRACE_RANGE_S,
-    UiLanguage, UiSettings, UiTheme, WORKSPACE_MAX, Workspace, notice_to_show,
+    FontSize, LayoutMode, RADIO_OFF_NOTICE, RX_RANGE_BACK_TO, RX_RANGE_REFUSAL, SmeterStyle,
+    Solar3dWindow, SpectrumDetail, Speed, TOOLTIP_DELAY_DEFAULT_S, TOOLTIP_DELAY_RANGE_S,
+    TOOLTIP_GRACE_DEFAULT_S, TOOLTIP_GRACE_RANGE_S, UiLanguage, UiSettings, UiTheme, WORKSPACE_MAX,
+    Workspace, is_rx_range_refusal, notice_to_show,
 };
 pub use utility_rtty::{UTILITY_RTTY_STATIONS, UtilityRttyStation};
 pub use vdl2::{
@@ -373,7 +380,7 @@ pub use winlink::{
     DEFAULT_CMS_ADDRESS, MAIL_PAGE_MAX, MailAttachment, MailDraft, MailEntry, MailFolder,
     MailListing, MailMessage, WinlinkConfig, WinlinkGateway, WinlinkLane, WinlinkStatus,
 };
-pub use wsjtx::{CwTextConfig, N1mmConfig, WsjtxConfig};
+pub use wsjtx::{CwTextConfig, Map65Config, N1mmConfig, WsjtxConfig};
 pub use wspr::{
     BURST_S as WSPR_BURST_S, DEFAULT_TX_HZ as WSPR_DEFAULT_TX_HZ, POWERS_DBM as WSPR_POWERS_DBM,
     POWERS_W as WSPR_POWERS_W, SLOT_S as WSPR_SLOT_S, TX_OFFSET_S as WSPR_TX_OFFSET_S,

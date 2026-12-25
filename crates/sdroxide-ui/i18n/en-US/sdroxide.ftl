@@ -365,6 +365,7 @@ settings-configuration-used-removed-auto-detect = This configuration used the re
 settings-radio-has-no-interface-yet = This radio has no interface yet — pick one above and press Apply / reconnect.
 settings-radio-has-no-interface-yet-2 = This radio has no interface yet. One can be picked above once the machine the radio is attached to has answered.
 settings-apply-reconnect = Apply / reconnect
+settings-apply-pending = Changed here, not yet applied to the running radio.
 settings-switch-interface-now-no-restart = Switch to this interface now — no restart needed
 settings-switch-server-s-radio-interface = Switch the server's radio to this interface now — no restart needed. The old one keeps running if the new one cannot be opened.
 settings-switches-live-radio-without-restarting = Switches the live radio without restarting.
@@ -524,9 +525,10 @@ settings-region-note = Where the station is. Sets every band plan: the band edge
     }. Takes effect at once, and applies to every radio at this station.
 settings-country = Country
 settings-country-off = — (no channel plans)
-settings-country-system = Like this computer: { $country }
+settings-country-system = By callsign: { $country }
+settings-country-austria = Austria
 settings-country-germany = Germany
-settings-country-note = Which licence-free channels the waterfall shows; national law sets these, not the IARU region. Germany: CB channels 1–80 (41–80 FM only, data channels in amber), Freenet 149.025–149.1125 MHz and PMR446 446.00625–446.19375 MHz, each as a block on the band-plan strip with channel tiles above it. Applies to this screen; by default it follows the country the computer is set to.
+settings-country-note = Which licence-free channels the waterfall shows; national law sets these, not the IARU region. Germany: CB channels 1–80 (41–80 FM only, data channels in amber), Freenet 149.025–149.1125 MHz and PMR446 446.00625–446.19375 MHz, each as a block on the band-plan strip with channel tiles above it. Austria: the 40 CEPT CB channels and PMR446. Applies to this screen; by default it follows your callsign, and without one the country the computer is set to.
 settings-rx-grid-reported = Receptions through this radio are reported from { $grid }, not from your own locator.
 settings-rx-grid-invalid = { $grid } is not a Maidenhead locator, so nothing this radio hears is reported. Four or six characters: two letters, two digits, and optionally two more letters.
 settings-bypassed = bypassed
@@ -728,7 +730,7 @@ settings-net-tls-wss = TLS (wss://)
 settings-net-not-yet-implemented-freedv-gui = Not yet implemented — FreeDV GUI uses plain ws:// too.
 settings-net-reporting = Reporting
 settings-net-report-stations-i-decode = Report stations I decode
-settings-net-sends-rx-report-each-callsign = Sends an rx_report for each callsign recovered from a RADE End-of-Over frame.
+settings-net-sends-rx-report-each-rade-callsign = Sends an rx_report for each callsign recovered from a RADE station's text channel, and keeps saying it is heard while the signal stays in sync.
 settings-net-show-other-reporter-stations-spots = Show other reporter stations as spots
 settings-net-adds-them-panadapter-overlay-world = Adds them to the panadapter overlay, world map and SPOTS window under the FREEDV filter.
 settings-net-set-your-callsign-grid-general-2 = ⚠ Set your callsign and grid on the General tab. Without both, the connection is view-only: you will see other stations but will not appear yourself.
@@ -910,7 +912,7 @@ settings-relay-tx = TX
 settings-relay-outputs-asserted = Selected contacts
 settings-relay-other = Other
 settings-relay-everywhere-outside-amateur-bands-short = Everywhere outside the amateur bands — short-wave listening, and anything a transverter's dial lands on that no band covers.
-settings-relay-apply = {" "}APPLY{" "}
+settings-relay-apply = {" "}APPLY RELAY{" "}
 settings-relay-persist-re-open-switch = Persist and (re)open the switch
 
 ## Settings window, Remote (src/app/settings/remote.rs)
@@ -955,6 +957,14 @@ settings-servers-decoded-cw-over-udp = Decoded CW over UDP
 settings-servers-cw-panel-s-copy-plain = The CW panel's copy as plain text, one UDP datagram per piece as it settles — for a station controller, a logger's CW window or a script. No protocol: a listener just appends what arrives (try nc -ul 9999). Only settled text is sent, never the tail the decoder is still revising. Each radio has its own switch.
 settings-servers-t-127-0-0-1-reaches-3 = 127.0.0.1 reaches programs on this machine; a LAN address or this subnet's broadcast address reaches others.
 settings-servers-t-9999-default = 9999 by default
+settings-servers-map65 = I/Q for MAP65 and QMAP
+settings-servers-map65-about = A 96 kHz slice of the band as I/Q, for the wideband JT65 and Q65 decoders used for EME. In MAP65 or QMAP, select network input at 96 kHz and the same port. Needs a receiver that delivers I/Q. Each radio has its own switch.
+settings-servers-map65-port-tip = 50004 is the default of MAP65 and QMAP. It must match the UDP port in their setup.
+settings-servers-map65-center = Centre
+settings-servers-map65-center-dial = follow dial
+settings-servers-map65-center-tip = The middle of the 96 kHz window, for example 144125 kHz. At 0 the window follows the dial, moving only when the dial comes near its edge.
+settings-servers-map65-level = Level
+settings-servers-map65-level-tip = Adjust until MAP65 or QMAP shows about 30 dB of receiver noise with no signals.
 settings-servers-apply = {" "}APPLY{" "}
 settings-servers-persist-re-open-broadcast-sockets = Persist and (re)open the broadcast sockets
 settings-servers-hamlib-rigctld-server = Hamlib rigctld server
@@ -1002,6 +1012,11 @@ settings-servers-tci-radio-state-off = TCI off
 settings-servers-tci-radio-state-failed = TCI port { $port } failed to bind
 settings-servers-tci-radio-own-tip = TCI server of this radio, edited below
 settings-servers-tci-radio-other-tip = Switch to radio; dialog follows on Servers
+settings-servers-rigctld-radio-state-on = rigctld on, port { $port }
+settings-servers-rigctld-radio-state-off = rigctld off
+settings-servers-rigctld-radio-state-failed = rigctld port { $port } failed to bind
+settings-servers-rigctld-radio-own-tip = rigctld server of this radio, edited below
+settings-servers-rigctld-port-taken = ⚠ Port { $port } is also the rigctld port of { $radios } — only one server can bind it. Switch that radio's server off, or give this one another port.
 settings-servers-tci-port-taken = ⚠ Port { $port } is also the TCI port of { $radios } — only one server can bind it. Free: { $free }.
 settings-servers-tci-not-applied = ⚠ Not applied — the server still runs as before. Press APPLY, or close Settings to discard.
 settings-servers-device-name = Device name
@@ -1442,6 +1457,10 @@ settings-radio-filter-board = Filter board
 settings-radio-accessory-board-hermes-lite-2 = Accessory board on the Hermes-Lite 2's J16 header (or the open-collector outputs of any other openHPSDR board — Protocol 2 included). "N2ADR" picks one relay per band; "Alex / Hermes band code" puts the band number on outputs 1-4, which is what an ANAN's Alex board, a Zeus SDR, a HiQSDR and Quisk expect. "Custom" opens a table below where you state the seven outputs yourself, band by band, on receive and on transmit — for an antenna switch, an amplifier's band decoder or anything else neither preset fits; either preset can be poured into it as a starting point. Leave this at "None" unless something really is fitted: those seven pins are general-purpose open-collector outputs, and operators also wire them to amplifier PTT, antenna relays and transverter switching. Driving them from band data would start operating whatever is connected. Applies on Apply / reconnect.
 settings-radio-io-board-rx-input = IO board RX input
 settings-radio-where-n2adr-hl2ioboard-takes-receive = Where an N2ADR HL2IOBoard takes its receive signal from. The board itself is found automatically and needs no setting; this one exists only for operators who have wired its own SMA jacks. Leave it at "Radio's own input" otherwise — selecting the IO board's J9 with nothing connected to it leaves the receiver deaf. Applies on Apply / reconnect. Whenever the IO board is detected, all three inputs appear on the ANT control, even with "Radio's own input" selected, and are remembered per band.
+# Current raw detector values, shown while the transmitter is keyed. These are
+# ADC readings used to build the power calibration curve, not watts.
+settings-radio-live-power-detector-readings = Live detector ADC readings
+settings-radio-key-transmitter-to-obtain-readings = Key the transmitter to obtain readings
 settings-radio-power-amplifier = Power amplifier
 settings-radio-use-hermes-lite-2-s = Use the Hermes-Lite 2's onboard PA
 settings-radio-default-what-you-want-unless = On by default, and what you want unless an external amplifier is driven from the board's low-power RF1 output. With it off the radio still keys — the T/R relay throws and any accessory board follows — but the antenna jack makes no power at all, and the relay is deliberately held in receive. Ignored on boards other than a Hermes-Lite.
@@ -1617,7 +1636,7 @@ settings-radio-receiver-address = Receiver address
 settings-radio-where-receiver-serves-web-page =
     Where the receiver serves its web page: an address, or an address and port. The port defaults to 8073, which is a KiwiSDR's own.
 
-    Note that a receiver reached through the project's proxy (something.proxy.kiwisdr.com — nearly half the public ones) answers on port 80 instead, so give it explicitly. Picking a receiver from "Public SDRs" fills this in correctly.
+    Receivers behind the KiwiSDR project's proxy (something.proxy.kiwisdr.com) are refused: the project bans the address of apps that connect through it. Picking a receiver from "Public SDRs" fills this in correctly.
 
     Takes effect on Apply.
 settings-radio-host-host-port-e-g-3 = host or host:port, e.g. kiwi.example.org:8073
@@ -1730,6 +1749,13 @@ settings-radio-leave-off-pluto-reached-over =
     An over needs twice the sample rate's worth of link — 2.5 Msps is 10 MB/s each way — so lower the rate if the log starts saying the link is not carrying it. The panadapter still shows the transmitted signal during an over; it is the audio that keeps coming.
 
     Takes effect on Apply.
+settings-radio-pluto-mute-on-tx = Mute on transmit
+settings-radio-pluto-mute-on-tx-check = Silence the speakers during an over
+settings-radio-pluto-mute-on-tx-hover = With Full duplex on, the receiver keeps playing through your own transmission. Tick this to silence the speakers for the length of an over while everything else keeps receiving: the panadapter, the waterfall and the digital-mode decoders still get the downlink, so you still see your own signal and decode your own FT8.
+
+    Only available with Full duplex: without it receive stops during an over and there is nothing to silence.
+
+    Takes effect on Apply.
 settings-radio-duplex = Duplex
 settings-radio-whether-ad9361-runs-both-directions =
     Whether the AD9361 runs both directions at once (FDD, which is how a Pluto boots and what sdroxide has always left it in) or one at a time (TDD).
@@ -1752,7 +1778,6 @@ settings-radio-how-much-device-holds-before =
 
     Takes effect on Apply.
 settings-radio-samples = {" "}samples
-settings-radio-rx-tx-port = RX / TX port
 settings-radio-ad9361-s-rf-port-select = The AD9361's rf_port_select. A stock Pluto wires one of each, so leave these empty unless you have a board that does not. Takes effect on Apply.
 settings-radio-opens-radio-reads-what-says = Opens the radio, reads what it says about itself, and reports the tuning range this particular board has. Does not start a stream.
 settings-radio-copies-last-session-s-protocol = Copies the last session's protocol trace to the clipboard, for a bug report.
@@ -2186,6 +2211,8 @@ topbar-counted-steps-not-decibels-what =
 topbar-gain = Gain
 topbar-tuner-agc-owns-gain = Tuner AGC sets this stage; Manual in Settings → Radio.
 topbar-hackrf-amp-hint = HackRF RF amplifier, about +11 dB. Lit = on.
+topbar-pluto-agc-hint = AD9361 gain control: MAN = manual gain, SLOW = slow loop, FAST = fast loop.
+    Click steps MAN → SLOW → FAST.
 topbar-rx888-vga-range-hint = VGA range (AD8370): AUTO by request, LOW up to ~+17 dB, HIGH with pre-amp from ~−8 dB.
 topbar-rx888-tuner-hint =
     R828D tuner gain, dB; VHF input
@@ -2350,9 +2377,10 @@ topbar-transmit-audio-how-hard-mode =
 
     Kept per mode — FT8, RTTY, PSK and MCW each keep their own.
 topbar-tx-audio = TX audio
-topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY skimmers — decode signals across the band and mark them on the waterfall
+topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY / RSID skimmers — decode signals across the band and mark them on the waterfall
 topbar-skimmers = SKIMMERS
 topbar-run-skimmer = Run this skimmer
+topbar-run-rsid = Find RSID bursts (fldigi mode IDs) across the visible band.
 topbar-minimum-snr-decoded-signal-needs = Minimum SNR a decoded signal needs to be spotted
 topbar-needs-wideband-iq-source = needs a wideband IQ source
 topbar-cw-decoder = CW DECODER
@@ -2450,11 +2478,12 @@ topbar-recent-empty =
 topbar-mode = MODE
 topbar-recent-more = { $n } MORE
 topbar-recent-less = LESS
-topbar-mode-tab-voice = Voice
+topbar-mode-tab-voice = Voice / CW
 topbar-mode-tab-broadcast = Broadcast
 topbar-mode-tab-keyboard = Keyboard
 topbar-mode-tab-weak = Weak signal
 topbar-mode-tab-utility = Utility
+topbar-mode-tab-all = All
 topbar-mode-legend-tx = transmits
 topbar-mode-legend-rx = receive only
 # Small headings in the band/mode menu: MODE tabs and the groups inside them.
@@ -3154,6 +3183,8 @@ setup-tx-period = TX period
 setup-even = Even
 setup-odd = Odd
 setup-auto-sequence = Auto-sequence
+setup-hold-dx-busy = Hold while DX is busy
+setup-hold-dx-busy-hover = Stop calling a station heard working someone else and wait for its next CQ. Off: keep sending regardless.
 setup-decode-depth = Decode depth
 setup-fast = Fast
 setup-normal = Normal
@@ -3416,6 +3447,8 @@ windows-read-channel-list-chirp-csv =
 
     Each channel brings its frequency, mode, repeater shift and CTCSS or DCS tone with it. Channels already on this list — same frequency, same mode — are skipped, so re-importing an updated directory adds what is new rather than doubling what is not.
 windows-chirp-csv = CHIRP CSV
+windows-standard-memories = HF SET
+windows-standard-memories-tip = Add the usual HF amateur frequencies: CW, SSB, FT8, FT4, JS8, WSPR, PSK, RTTY and SSTV, in a folder per band, for your IARU region. What is on the list already stays as it is.
 windows-export = EXPORT
 windows-write-list-out-chirp-csv = Write this list out as a CHIRP CSV file, to load into a handheld or to keep as a backup.
 windows-clear = CLEAR
@@ -3881,6 +3914,8 @@ cw-cw-messages = CW MESSAGES
 cw-clear-rx = {" "}CLEAR RX{" "}
 cw-empty-receive-window-straight-key = Empty the receive window and the straight key's read-back. Nothing that is on the air stops.
 cw-lock = LOCK
+cw-decoder-chip = DECODE
+cw-decoder-chip-tip = Copy the Morse at the cursor. Off: no receive window, and the decoder takes no processor time. Sending and the CW skimmer go on as they are.
 cw-decode-speed-set-here-instead = Decode at the speed set here instead of reading it off the signal. Helps a signal too weak for the speed search to settle.
 cw-farnsworth-send-characters-full-speed = Farnsworth: send the characters at full speed and stretch only the gaps between them, so they are heard at the right rhythm but arrive slowly enough to write down.
 cw-off-normal-spacing = Off — normal spacing
@@ -5089,21 +5124,26 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 digital voice
+rade-freedv-digital-voice = FreeDV RADEV2 digital voice
 rade-tx = ● TX
 rade-mute-analog = MUTE ANALOG
 rade-mute-demodulated-audio-so-only = Mute the demodulated audio, so only decoded speech is heard. The raw signal is otherwise passed through whenever the modem has nothing to play — that hiss is how you find an over before it syncs, so leave this off while tuning.
 rade-sync = SYNC
 rade-how-far-received-signal-sits = How far the received signal sits from where the modem expects it. Large values still decode — the acquisition loop tracks them — but nudging the dial to bring this near zero gives the best margin.
 rade-snr = SNR —
-rade-callsign-station-put-end-over =
-    The callsign the station put in its End-of-Over frame — the only point in a RADE over at which one is sent. It is also what is reported to FreeDV Reporter, so a station you hear appears on qso.freedv.org as heard by you.
+rade-callsign-station-streams =
+    The callsign the station streams alongside its speech — the only way a RADE station names itself. It repeats every 4.5 s (longer for a compound call, up to 32 characters), so it appears a few seconds into an over, sooner on a strong signal. It is also what is reported to FreeDV Reporter, so a station you hear appears on qso.freedv.org as heard by you.
 
     Held for a minute after the signal goes, and dropped when you start an over of your own: it names the station on frequency, not every station the receiver has ever heard.
 rade-stop-talking = STOP TALKING
 rade-talk-ptt = TALK (PTT)
-rade-open-close-rade-over-modem = Open or close a RADE over. The modem needs ~120 ms of speech before the first frame goes out, and sends an end-of-over frame when you stop, so transmit runs on a little past the button.
-rade-rade-v1-occupies-roughly-1060 = RADE V1 occupies roughly 1060–1880 Hz of the passband — upper sideband, or lower on 160, 80 and 40 m, where RADE keeps phone practice and sdroxide switches for you. Put the signal inside the shaded band on the waterfall; the modem finds it from there.
+rade-open-close-rade-over-modem = Open or close a RADE over. The modem needs ~40 ms of speech before the first frame goes out, and sends an end-of-over frame when you stop, so transmit runs on a little past the button. Your callsign goes out with every frame of the over.
+rade-occupies-roughly-1060 = RADE V2 occupies roughly 1060–1880 Hz of the passband, upper sideband on every band — FreeDV 3.0's standard; it does not interoperate with RADE V1 (FreeDV 2.x). Put the signal inside the shaded band on the waterfall: the modem pulls in ±30 Hz, and the tuning arrows say which way to go when it is further off.
+rade-mistune-high = TOO HIGH — TUNE UP >>>
+rade-mistune-low = <<< TOO LOW — TUNE DOWN
+rade-mistune-tip = A RADE signal is there but too far off frequency to sync: the modem corrects only ±31 Hz. Move the dial the way the arrows point until it locks.
+rade-clock-ppm = clock { $ppm } ppm
+rade-clock-tip = Combined sample-clock offset of the two stations' sound cards or radios, estimated over the over (it takes ~30 s to settle). RADE V2 copes with ±250 ppm; beyond ±125 ppm one end's hardware is out of spec and costs some margin.
 
 ## frame (src/app/frame.rs)
 
@@ -6136,6 +6176,19 @@ backend-lime = LimeSDR + LimeRFE (LimeSuite)
 backend-hydra-sdr = HydraSDR RFOne (USB)
 backend-fobos = RigExpert Fobos SDR (USB)
 backend-usb-audio = USB audio radio (sound card)
+backend-sound-card = Sound card receiver (direct sampling, VLF/LF)
+sound-card-channel-left = Left
+sound-card-channel-right = Right
+settings-soundcard-input = Antenna input
+settings-soundcard-input-hover = The sound card the antenna (or its preamp) is plugged into — its line input, not a microphone input with AGC.
+settings-soundcard-channel = Channel
+settings-soundcard-rate = Sample rate
+settings-soundcard-rate-hover = The receiver covers 0 Hz up to half this rate. A card that will not run at it opens at the nearest rate it offers.
+settings-soundcard-decim = Decimation
+settings-soundcard-decim-hover = /2 shows all of 0 to half the sample rate at a fixed centre. /4 and /8 show a half or a quarter of it — finer resolution, less CPU — and the span follows the dial across 0 to half the sample rate. They are offered only where the span stays at least 48 kHz wide (192 kHz and up), the narrowest the receiver works with.
+settings-soundcard-decim-fixed = /2  ({ $span } kHz, fixed)
+settings-soundcard-decim-tunable = /{ $decim }  ({ $span } kHz, tunable)
+settings-soundcard-note = At /2 the span is fixed at 0 to half the sample rate — click or type a frequency inside it (e.g. 20.9 kHz, 77.5 kHz). At /4 and /8 it moves with the dial. Receive only.
 backend-none = Not configured
 cat-family-xiegu = Xiegu
 cat-family-icom = Icom
@@ -6791,6 +6844,8 @@ textmodem-mt63-not-offered-hint = MT63-1K and the 500 Hz long interleave read wi
 ## Keyboard modes: MFSK (src/app/panels/text_modem.rs)
 textmodem-mfsk-hint = { $label } — { $baud } baud, { $tones } tones, { $bw } Hz wide{ $caveat }
 textmodem-mfsk-reverse-hint = Invert the tone order. A station received on the opposite sideband to the one it was sent on arrives mirrored about its centre and reads as noise until this is on.
+textmodem-txid-hint = Send an RSID burst before each transmission, so fldigi and other programs can find the mode.
+textmodem-txid-no-code = Send an RSID burst before each transmission. This setting has no RSID code, so none is sent now.
 
 ## Keyboard modes: DominoEX (src/app/panels/text_modem.rs)
 textmodem-domino-hint = { $name } — { $baud } baud, 18 tones, incremental frequency keying with no forward error correction
@@ -7063,5 +7118,50 @@ topbar-apf-hint = Centred on the CW pitch and follows it. Ahead of the AGC; the 
 topbar-apf-rig-audio-hover = CW peak filter — not on this radio: what you hear is the rig's own audio, and the filter works on audio demodulated here
 topbar-apf-on = on
 topbar-apf-remembered = Remembered for { $mode } — each mode keeps its own.
+
+# Hermes-Lite 2 transmit power calibration. Other languages fall back to en-US.
+settings-radio-hl2-transmit-power-calibration = Transmit power calibration
+settings-radio-hl2-calibration-intro = The calibration is made from forward detector readings and measured RF output power.
+settings-radio-hl2-use-logarithmic-detectors = Use logarithmic detectors for SWR
+settings-radio-hl2-log-swr-help = Enable when using an external bridge with logarithmic forward and reverse power detectors, such as AD8307-based detectors. Leave disabled when using a conventional linear detector bridge.
+settings-radio-hl2-log-swr-apply-note = This setting takes effect when you select Apply / reconnect; the radio must reconnect to use the new SWR calculation.
+settings-radio-hl2-not-calibrated = Not calibrated
+settings-radio-hl2-calibration-stored = Calibration stored
+settings-radio-hl2-start-calibration = Start calibration
+settings-radio-hl2-zero-reference-instructions = Set TX output to zero watts, key the transmitter, let the FWD detector settle, then record the zero-watt reference.
+settings-radio-hl2-forward-detector = FWD detector
+settings-radio-hl2-power-watts = Power (W)
+settings-radio-hl2-wizard-procedure = Use the CW key and keep the transmitter keyed while taking readings. First record the detector baseline with zero RF output; then increase TX Power for each measured point.
+settings-radio-hl2-zero-watt-reference = Zero-watt reference
+settings-radio-hl2-detector-unavailable-key-tx = Unavailable — key TX to obtain a reading
+settings-radio-hl2-record-zero-reference = Record zero reference
+settings-radio-hl2-zero-reference-recorded = Zero-watt reference recorded at detector reading
+settings-radio-hl2-zero-reference-next-step = Set the lowest useful TX Power, measure RF output with TinySA, and record the first power point.
+settings-radio-hl2-measured-power-unit = Measured power unit
+settings-radio-hl2-dbm-50-ohm = dBm (50 Ω)
+settings-radio-hl2-watts = Watts
+settings-radio-hl2-full-scale = Full scale
+settings-radio-hl2-tinysa-power-dbm = TinySA power (dBm, 50 Ω)
+settings-radio-hl2-measured-power-watts = Measured power (W)
+settings-radio-hl2-dbm-placeholder = -10.0
+settings-radio-hl2-watts-placeholder = 0.1
+settings-radio-hl2-record = Record
+settings-radio-hl2-record-zero-first = Record the zero-watt detector reference before recording measured power.
+settings-radio-hl2-positive-finite-power = Enter a positive, finite measured power.
+settings-radio-hl2-point-must-increase = This point must have a higher FWD reading and no lower power than the previous point.
+settings-radio-hl2-over-125-percent = Measured power exceeds 125% of the selected full-scale range.
+settings-radio-hl2-recorded-point = Recorded point
+settings-radio-hl2-next-point = Advance the TX Power slider, measure again, and record the next point.
+settings-radio-hl2-power-finite = The measured power must be a finite number.
+settings-radio-hl2-enter-power-first = Enter the measured power before recording.
+settings-radio-hl2-cancel = Cancel
+settings-radio-hl2-write-table = Write Table
+settings-radio-hl2-calibration-written = Calibration table written and applied.
+
+settings-radio-hl2-calibration-points = calibration points
+settings-radio-hl2-full-scale-lower = full scale
+>>>>>>> v1.9.0
+
 textmodem-thor-send-image = IMG file…
 textmodem-thor-send-image-hint = Pick a picture file — resized to the chosen geometry and queued behind any typed text
+

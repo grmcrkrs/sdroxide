@@ -72,6 +72,11 @@ pub struct RigState {
     /// demodulated audio, where the filter does not run, which then has no
     /// `APF` at all.
     pub cw_peak: Option<CwPeak>,
+    /// Whether the scanner (MEM, RANGE or PANO) is running, reported as the
+    /// read-only `SCANNING` function. A scan steps the dial; a client that
+    /// follows the dial can tell those steps from the operator tuning, and
+    /// leave them alone, instead of echoing one back and stopping the scan.
+    pub scanning: bool,
     /// Whether this radio can transmit at all. False empties the TX range list
     /// in `\dump_state`, which makes Hamlib itself refuse to key.
     pub can_tx: bool,
@@ -113,6 +118,7 @@ impl Default for RigState {
             can_decimate: false,
             rf_gain: None,
             cw_peak: None,
+            scanning: false,
             can_tx: false,
             rx_ranges: Vec::new(),
             tx_ranges: Vec::new(),
@@ -327,9 +333,9 @@ pub fn apf_width_for(level: f64) -> f32 {
 /// that matters. RIFP is the exception — its CPFSK profile keys the carrier —
 /// so it reports `PKTFM`.
 ///
-/// From the mode alone, so it cannot see the two whose sideband follows the
-/// band (`Mode::sideband_follows_band`): SSTV and RADE on 160/80/40 m really
-/// are on the lower sideband and are still reported here as `PKTUSB`. What the
+/// From the mode alone, so it cannot see the one whose sideband follows the
+/// band (`Mode::sideband_follows_band`): SSTV on 160/80/40 m really is on the
+/// lower sideband and is still reported here as `PKTUSB`. What the
 /// radio does is unaffected — the sideband is decided in the engine and at the
 /// rig's own control layer — and the no-op rule in `set_mode` compares against
 /// whatever this says, so a client echoing the mode back still changes nothing.

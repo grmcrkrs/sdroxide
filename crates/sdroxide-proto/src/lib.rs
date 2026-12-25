@@ -1859,13 +1859,61 @@ use sdroxide_types::{
 ///
 /// v240: `RelayChannel` gains opt-in `band_routed` selection for on-air roles.
 ///
-/// v241: THOR image transfer — three new `ServerMsg`s (`ThorPicStart` /
-/// `ThorPicLine` / `ThorPicImage`), appended at the end of the enum so no
-/// existing discriminant moves, and one new `Command::ThorPicTx` likewise.
+/// v241: `DigiConfig.hold_when_dx_busy`, appended, switches off the FT8/FT4
+/// stand-down when the station we call is heard working someone else.
 ///
-/// v242: `RxState` gains the `af_bandpass` speaker-audio preset and `Command`
-/// the matching `SetAfBandpass`, both appended last in their enums.
-pub const PROTO_VERSION: u16 = 242;
+/// v242: `PlutoConfig` gains `tx_enabled` at its tail. It rides in
+/// `RadioConfig`, which travels whole in `ServerMsg::RadioConfig` and
+/// `Command::SetRadioConfig`, so a v241 peer reads the config out of step.
+///
+/// v243: a full-duplex PlutoSDR can mute the speakers through an over.
+/// [`sdroxide_types::PlutoConfig`] gains `mute_on_tx` at its tail, so a v242
+/// peer reads the radio configuration, which rides both a command and an
+/// event, out of step.
+///
+/// v244: RSID. `SkimmerKind` gains `Rsid` at its end, `SkimmerSettings` gains
+/// `rsid` and `DigiConfig` gains `rsid_tx` at their tails. A v243 peer cannot
+/// read an RSID spot, and reads the settings and the state out of step.
+///
+/// v245: RADE V2. [`sdroxide_types::RadeStatus`] gains `mistune` (the
+/// receiver's tune-up/tune-down indicator) and `clock_offset_ppm` at its tail.
+/// It rides `DigiStatus`, so a v244 peer reads the digital status out of step.
+///
+/// v246: [`sdroxide_types::Backend`] gains `SoundCard`, the computer's sound
+/// card as a direct-sampling (real, 0…fs/2) receiver for VLF/LF, and
+/// [`sdroxide_types::RadioConfig`] gains `soundcard`, appended. A v245 peer
+/// cannot read the backend and reads the radio configuration out of step.
+///
+/// v247: `TxMeters` gains `fwd_detector` / `rev_detector`, and
+/// `HpsdrConfig` gains `power_meter` / `logarithmic_swr`. These fields cross
+/// the client/server link; the HPSDR fields are appended after `oc_table`
+/// because postcard encodes struct fields positionally, so a v246 peer reads
+/// the meters and the radio configuration out of step.
+///
+/// v248: I/Q for MAP65 (issue #1065). [`sdroxide_types::WsjtxConfig`] gains
+/// `map65` ([`sdroxide_types::Map65Config`]) on its tail. It rides
+/// `Command::SetWsjtxConfig` and `StationConfig` whole, so a v247 peer reads
+/// both out of step.
+///
+/// v249: the CW decoder can be switched off (issue #1074).
+/// [`sdroxide_types::DigiConfig`] gains `cw_rx_off` on its tail; it rides
+/// `Command::SetDigiConfig` and every `DigiStatus`, which a v248 peer reads
+/// out of step.
+///
+/// v250: the ready-made HF memories (issue #1016).
+/// [`sdroxide_types::Command`] gains `AddStandardMemories` at its end, which a
+/// v249 station cannot decode.
+
+/// v251: THOR image transfer (fork) — `ServerMsg`s `ThorPicStart` /
+/// `ThorPicLine` / `ThorPicImage` and `Command::ThorPicTx`, all appended at
+/// the ends of their enums so no existing discriminant moves.
+///
+/// v252: `RxState` gains the `af_bandpass` speaker-audio preset (fork) and
+/// `Command` the matching `SetAfBandpass`, both appended last in their enums.
+///
+/// v253: `RxState` gains `manual_notches` and `Command` the matching
+/// `SetManualNotches` (fork), appended last for the usual reason.
+pub const PROTO_VERSION: u16 = 253;
 const VERSION_BYTE: u8 = 0x13;
 
 #[derive(Debug, thiserror::Error)]
@@ -2463,6 +2511,40 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, ProtoError> 
 mod tests {
     use super::*;
     use sdroxide_types::ImageSlotInfo;
+
+    /// The HL2 detector values and calibration options cross the client/server
+    /// link. Keep this round-trip explicit: postcard encodes struct fields by
+    /// position, so the HPSDR options must remain appended after `oc_table`.
+    #[test]
+    fn hl2_meter_wire_fields_roundtrip() {
+        use sdroxide_types::{HpsdrConfig, PowerCalibrationPoint, PowerMeterCalibration, TxMeters};
+
+        let config = HpsdrConfig {
+            logarithmic_swr: true,
+            power_meter: PowerMeterCalibration {
+                full_scale_w: 100.0,
+                points: vec![
+                    PowerCalibrationPoint { reading: 100.0, power_w: 0.0 },
+                    PowerCalibrationPoint { reading: 900.0, power_w: 100.0 },
+                ],
+            },
+            ..HpsdrConfig::default()
+        };
+        let config_back: HpsdrConfig = decode(&encode(&config).unwrap()).unwrap();
+        assert_eq!(config_back, config);
+
+        let meters = TxMeters {
+            fwd_w: Some(42.5),
+            swr: Some(1.3),
+            alc: 0.2,
+            po: None,
+            rfl_w: Some(1.5),
+            fwd_detector: Some(1842.0),
+            rev_detector: Some(731.0),
+        };
+        let meters_back: TxMeters = decode(&encode(&meters).unwrap()).unwrap();
+        assert_eq!(meters_back, meters);
+    }
 
     #[test]
     fn external_ptt_status_roundtrips_independently_of_commanded_ptt() {

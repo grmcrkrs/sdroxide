@@ -357,6 +357,7 @@ settings-configuration-used-removed-auto-detect = Diese Konfiguration nutzte den
 settings-radio-has-no-interface-yet = Dieses Funkgerät hat noch keine Schnittstelle — oben eine wählen und Übernehmen / erneut verbinden drücken.
 settings-radio-has-no-interface-yet-2 = Dieses Funkgerät hat noch keine Schnittstelle. Oben kann eine gewählt werden, sobald der Rechner, an dem das Funkgerät angeschlossen ist, geantwortet hat.
 settings-apply-reconnect = Übernehmen / erneut verbinden
+settings-apply-pending = Hier geändert, am laufenden Funkgerät noch nicht übernommen.
 settings-switch-interface-now-no-restart = Jetzt auf diese Schnittstelle wechseln — kein Neustart nötig
 settings-switch-server-s-radio-interface = Das Funkgerät des Servers jetzt auf diese Schnittstelle umstellen — kein Neustart nötig. Die alte läuft weiter, falls die neue sich nicht öffnen lässt.
 settings-switches-live-radio-without-restarting = Schaltet das laufende Funkgerät ohne Neustart um.
@@ -516,9 +517,10 @@ settings-region-note = Wo die Station steht. Legt jeden Bandplan fest: die Bandg
     }. Wirkt sofort und gilt für jedes Funkgerät an dieser Station.
 settings-country = Land
 settings-country-off = — (keine Kanalraster)
-settings-country-system = Wie dieser Rechner: { $country }
+settings-country-system = Nach Rufzeichen: { $country }
+settings-country-austria = Österreich
 settings-country-germany = Deutschland
-settings-country-note = Welche Jedermannfunk-Kanäle der Wasserfall zeigt; das regelt das Land, nicht die IARU-Region. Deutschland: CB-Kanäle 1–80 (41–80 nur FM, Datenkanäle bernsteinfarben), Freenet 149,025–149,1125 MHz und PMR446 446,00625–446,19375 MHz, je als Block im Bandplan-Streifen und als Kanal-Kacheln darüber. Gilt für diesen Bildschirm; die Vorgabe folgt dem Land, auf das der Rechner eingestellt ist.
+settings-country-note = Welche Jedermannfunk-Kanäle der Wasserfall zeigt; das regelt das Land, nicht die IARU-Region. Deutschland: CB-Kanäle 1–80 (41–80 nur FM, Datenkanäle bernsteinfarben), Freenet 149,025–149,1125 MHz und PMR446 446,00625–446,19375 MHz, je als Block im Bandplan-Streifen und als Kanal-Kacheln darüber. Österreich: die 40 CEPT-CB-Kanäle und PMR446. Gilt für diesen Bildschirm; die Vorgabe folgt dem Rufzeichen, ohne Rufzeichen dem Land, auf das der Rechner eingestellt ist.
 settings-rx-grid-reported = Empfänge über dieses Funkgerät werden von { $grid } aus gemeldet, nicht von Ihrem eigenen Locator.
 settings-rx-grid-invalid = { $grid } ist kein Maidenhead-Locator, daher wird nichts gemeldet, was dieses Funkgerät hört. Vier oder sechs Zeichen: zwei Buchstaben, zwei Ziffern und optional zwei weitere Buchstaben.
 settings-bypassed = überbrückt
@@ -703,7 +705,6 @@ settings-net-tls-wss = TLS (wss://)
 settings-net-not-yet-implemented-freedv-gui = Noch nicht umgesetzt — die FreeDV-GUI nutzt ebenfalls einfaches ws://.
 settings-net-reporting = Meldung
 settings-net-report-stations-i-decode = Stationen melden, die ich dekodiere
-settings-net-sends-rx-report-each-callsign = Sendet einen rx_report für jedes Rufzeichen, das aus einem RADE-End-of-Over-Rahmen gewonnen wurde.
 settings-net-show-other-reporter-stations-spots = Andere Melderstationen als Spots anzeigen
 settings-net-adds-them-panadapter-overlay-world = Fügt sie der Überlagerung im Panorama, der Weltkarte und dem Fenster SPOTS unter dem Filter FREEDV hinzu.
 settings-net-set-your-callsign-grid-general-2 = ⚠ Stellen Sie Ihr Rufzeichen und Ihren Locator im Reiter Allgemein ein. Ohne beides ist die Verbindung nur zum Ansehen: Sie sehen andere Stationen, erscheinen selbst aber nicht.
@@ -877,7 +878,7 @@ settings-relay-tx = TX
 settings-relay-outputs-asserted = Ausgänge gesetzt
 settings-relay-other = Andere
 settings-relay-everywhere-outside-amateur-bands-short = Überall außerhalb der Amateurfunkbänder — Kurzwellenempfang und alles, worauf die Skala eines Transverters landet und das kein Band abdeckt.
-settings-relay-apply = {" "}ÜBERNEHMEN{" "}
+settings-relay-apply = {" "}RELAIS ÜBERNEHMEN{" "}
 settings-relay-persist-re-open-switch = Speichern und den Schalter (erneut) öffnen
 
 ## Settings window, Remote (src/app/settings/remote.rs)
@@ -922,6 +923,14 @@ settings-servers-decoded-cw-over-udp = Dekodiertes CW über UDP
 settings-servers-cw-panel-s-copy-plain = Die Mitschrift des CW-Panels als Klartext, ein UDP-Datagramm pro Stück, sobald es feststeht — für einen Stationscontroller, das CW-Fenster eines Loggers oder ein Skript. Kein Protokoll: Ein Empfänger hängt einfach an, was ankommt (probieren Sie nc -ul 9999). Nur festgelegter Text wird gesendet, nie der Schwanz, den der Decoder noch überarbeitet. Jedes Funkgerät hat seinen eigenen Schalter.
 settings-servers-t-127-0-0-1-reaches-3 = 127.0.0.1 erreicht Programme auf diesem Rechner; eine LAN-Adresse oder die Broadcast-Adresse dieses Subnetzes erreicht andere.
 settings-servers-t-9999-default = Standardmäßig 9999
+settings-servers-map65 = I/Q für MAP65 und QMAP
+settings-servers-map65-about = Ein 96 kHz breiter Ausschnitt des Bandes als I/Q, für die breitbandigen JT65- und Q65-Decoder, die für EME verwendet werden. Wählen Sie in MAP65 oder QMAP den Netzwerkeingang mit 96 kHz und denselben Port. Setzt einen Empfänger voraus, der I/Q liefert. Jedes Funkgerät hat seinen eigenen Schalter.
+settings-servers-map65-port-tip = 50004 ist die Voreinstellung von MAP65 und QMAP. Der Port muss mit dem UDP-Port in deren Einstellungen übereinstimmen.
+settings-servers-map65-center = Mitte
+settings-servers-map65-center-dial = folgt der Frequenz
+settings-servers-map65-center-tip = Die Mitte des 96-kHz-Fensters, zum Beispiel 144125 kHz. Bei 0 folgt das Fenster der eingestellten Frequenz und wandert erst, wenn diese sich seinem Rand nähert.
+settings-servers-map65-level = Pegel
+settings-servers-map65-level-tip = So einstellen, dass MAP65 oder QMAP ohne Signale etwa 30 dB Empfängerrauschen anzeigt.
 settings-servers-apply = {" "}ÜBERNEHMEN{" "}
 settings-servers-persist-re-open-broadcast-sockets = Speichern und die Broadcast-Sockets (erneut) öffnen
 settings-servers-hamlib-rigctld-server = Hamlib-rigctld-Server
@@ -1579,7 +1588,7 @@ settings-radio-receiver-address = Empfängeradresse
 settings-radio-where-receiver-serves-web-page =
     Wo der Empfänger seine Webseite bereitstellt: eine Adresse oder eine Adresse und ein Port. Der Port ist standardmäßig 8073, dem eigenen Port eines KiwiSDR.
 
-    Beachten Sie, dass ein Empfänger, der über den Proxy des Projekts erreicht wird (etwas.proxy.kiwisdr.com — fast die Hälfte der öffentlichen), stattdessen auf Port 80 antwortet, daher ausdrücklich angeben. Einen Empfänger aus „Öffentliche SDRs“ zu wählen, füllt das richtig aus.
+    Empfänger hinter dem Proxy des KiwiSDR-Projekts (etwas.proxy.kiwisdr.com) werden abgelehnt: Das Projekt sperrt die Adresse von Apps, die sich darüber verbinden. Einen Empfänger aus „Öffentliche SDRs“ zu wählen, füllt das richtig aus.
 
     Wirkt nach Übernehmen.
 settings-radio-host-host-port-e-g-3 = Host oder Host:Port, z. B. kiwi.example.org:8073
@@ -1709,7 +1718,6 @@ settings-radio-how-much-device-holds-before =
 
     Wirkt nach Übernehmen.
 settings-radio-samples = {" "}Abtastwerte
-settings-radio-rx-tx-port = RX-/TX-Port
 settings-radio-ad9361-s-rf-port-select = Der rf_port_select des AD9361. Ein serienmäßiger Pluto verdrahtet je eines, daher diese leer lassen, sofern Sie keine Karte haben, die das nicht tut. Wirkt nach Übernehmen.
 settings-radio-opens-radio-reads-what-says = Öffnet das Funkgerät, liest, was es über sich selbst sagt, und meldet den Abstimmbereich, den genau diese Karte hat. Startet keinen Strom.
 settings-radio-copies-last-session-s-protocol = Kopiert die Protokollaufzeichnung der letzten Sitzung für einen Fehlerbericht in die Zwischenablage.
@@ -2129,6 +2137,8 @@ topbar-counted-steps-not-decibels-what =
 topbar-gain = Verstärkung
 topbar-tuner-agc-owns-gain = Tuner-AGC stellt Stufe; Manuell in Einstellungen → Radio.
 topbar-hackrf-amp-hint = HF-Verstärker HackRF, ca. +11 dB. Leuchtet = an.
+topbar-pluto-agc-hint = Verstärkungsregelung im AD9361: MAN = Verstärkung von Hand, SLOW = langsame, FAST = schnelle Regelung.
+    Klick schaltet MAN → SLOW → FAST.
 topbar-rx888-vga-range-hint = VGA-Bereich (AD8370): AUTO nach Sollwert, LOW bis ~+17 dB, HIGH mit Vorverstärker ab ~−8 dB.
 topbar-rx888-tuner-hint =
     R828D-Tunerverstärkung, dB; UKW-Eingang
@@ -2285,9 +2295,10 @@ topbar-transmit-audio-how-hard-mode =
 
     Je Betriebsart gespeichert — FT8, RTTY, PSK und MCW behalten jeweils ihren eigenen.
 topbar-tx-audio = TX-Audio
-topbar-cw-psk-rtty-skimmers-decode = CW-/PSK-/RTTY-Skimmer — dekodieren Signale über das Band und markieren sie im Wasserfall
+topbar-cw-psk-rtty-skimmers-decode = CW-/PSK-/RTTY-/RSID-Skimmer — dekodieren Signale über das Band und markieren sie im Wasserfall
 topbar-skimmers = SKIMMER
 topbar-run-skimmer = Diesen Skimmer laufen lassen
+topbar-run-rsid = RSID-Kennungen (Modus-IDs von fldigi) im ganzen sichtbaren Band suchen.
 topbar-minimum-snr-decoded-signal-needs = Mindest-SNR, die ein dekodiertes Signal braucht, um gemeldet zu werden
 topbar-needs-wideband-iq-source = braucht eine Breitband-IQ-Quelle
 topbar-cw-decoder = CW-DECODER
@@ -2385,11 +2396,12 @@ topbar-recent-empty =
 topbar-mode = BETRIEBSART
 topbar-recent-more = { $n } MEHR
 topbar-recent-less = WENIGER
-topbar-mode-tab-voice = Sprache
+topbar-mode-tab-voice = Sprache / CW
 topbar-mode-tab-broadcast = Rundfunk
 topbar-mode-tab-keyboard = Tastatur
 topbar-mode-tab-weak = Schwachsignal
 topbar-mode-tab-utility = Dienste
+topbar-mode-tab-all = Alle
 topbar-mode-legend-tx = sendet
 topbar-mode-legend-rx = nur Empfang
 topbar-digi-image = Bild
@@ -3049,6 +3061,8 @@ setup-tx-period = Sendeperiode
 setup-even = Gerade
 setup-odd = Ungerade
 setup-auto-sequence = Automatische Abfolge
+setup-hold-dx-busy = Warten, solange DX beschäftigt ist
+setup-hold-dx-busy-hover = Eine Station, die gerade mit jemand anderem arbeitet, nicht weiter rufen und auf ihren nächsten CQ warten. Aus: trotzdem weitersenden.
 setup-decode-depth = Dekodiertiefe
 setup-fast = Schnell
 setup-normal = Normal
@@ -3293,6 +3307,8 @@ windows-read-channel-list-chirp-csv =
 
     Jeder Kanal bringt seine Frequenz, Betriebsart, seinen Relais-Versatz und seinen CTCSS- oder DCS-Ton mit. Kanäle, die schon auf dieser Liste stehen — gleiche Frequenz, gleiche Betriebsart —, werden übersprungen, daher fügt ein erneutes Importieren eines aktualisierten Verzeichnisses hinzu, was neu ist, statt zu verdoppeln, was es nicht ist.
 windows-chirp-csv = CHIRP-CSV
+windows-standard-memories = KW-SATZ
+windows-standard-memories-tip = Die üblichen KW-Amateurfunkfrequenzen hinzufügen: CW, SSB, FT8, FT4, JS8, WSPR, PSK, RTTY und SSTV, ein Ordner je Band, passend zur IARU-Region. Was schon in der Liste steht, bleibt unverändert.
 windows-export = EXPORTIEREN
 windows-write-list-out-chirp-csv = Diese Liste als CHIRP-CSV-Datei schreiben, zum Laden in ein Handfunkgerät oder als Sicherung.
 windows-clear = LEEREN
@@ -3753,6 +3769,8 @@ cw-cw-messages = CW-NACHRICHTEN
 cw-clear-rx = {" "}EMPFANG LEEREN{" "}
 cw-empty-receive-window-straight-key = Das Empfangsfenster und die Rückmeldung der Handtaste leeren. Nichts, was auf Sendung ist, hört auf.
 cw-lock = SPERREN
+cw-decoder-chip = DECODER
+cw-decoder-chip-tip = Das Morsesignal am Cursor mitlesen. Aus: kein Empfangsfenster, und der Decoder braucht keine Rechenzeit. Senden und der CW-Skimmer laufen unverändert weiter.
 cw-decode-speed-set-here-instead = Mit der hier eingestellten Geschwindigkeit dekodieren statt sie aus dem Signal abzulesen. Hilft bei einem Signal, das für die Geschwindigkeitssuche zu schwach ist, um sich festzulegen.
 cw-farnsworth-send-characters-full-speed = Farnsworth: die Zeichen mit voller Geschwindigkeit senden und nur die Pausen dazwischen dehnen, damit sie im richtigen Rhythmus gehört werden, aber langsam genug ankommen, um sie mitzuschreiben.
 cw-off-normal-spacing = Aus — normaler Abstand
@@ -4953,21 +4971,16 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 digitale Sprache
+rade-freedv-digital-voice = FreeDV RADEV2 digitale Sprache
 rade-tx = ● TX
 rade-mute-analog = ANALOG STUMM
 rade-mute-demodulated-audio-so-only = Das demodulierte Audio stummschalten, sodass nur dekodierte Sprache zu hören ist. Sonst wird das rohe Signal durchgereicht, wann immer das Modem nichts zu spielen hat — dieses Rauschen ist, wie man eine Aussendung findet, bevor sie synchronisiert; daher beim Abstimmen ausgeschaltet lassen.
 rade-sync = SYNC
 rade-how-far-received-signal-sits = Wie weit das empfangene Signal von dort liegt, wo das Modem es erwartet. Große Werte dekodieren trotzdem — die Akquisitionsschleife folgt ihnen —, aber die Skala so nachzustellen, dass dies nahe null kommt, gibt die beste Reserve.
 rade-snr = SNR —
-rade-callsign-station-put-end-over =
-    Das Rufzeichen, das die Station in ihren End-of-Over-Rahmen gelegt hat — die einzige Stelle in einer RADE-Aussendung, an der eines gesendet wird. Es ist außerdem das, was an FreeDV Reporter gemeldet wird, daher erscheint eine Station, die Sie hören, auf qso.freedv.org als von Ihnen gehört.
-
-    Eine Minute lang gehalten, nachdem das Signal weg ist, und verworfen, wenn Sie eine eigene Aussendung beginnen: Es nennt die Station auf der Frequenz, nicht jede Station, die der Empfänger je gehört hat.
 rade-stop-talking = SPRECHEN STOPPEN
 rade-talk-ptt = SPRECHEN (PTT)
-rade-open-close-rade-over-modem = Eine RADE-Aussendung öffnen oder schließen. Das Modem braucht etwa 120 ms Sprache, bevor der erste Rahmen hinausgeht, und sendet beim Aufhören einen End-of-Over-Rahmen, daher läuft das Senden ein wenig über den Knopf hinaus.
-rade-rade-v1-occupies-roughly-1060 = RADE V1 belegt etwa 1060–1880 Hz des Durchlassbereichs — oberes Seitenband, oder unteres auf 160, 80 und 40 m, wo RADE die Sprechübung behält und sdroxide für Sie umschaltet. Das Signal in das schattierte Band auf dem Wasserfall legen; das Modem findet es von dort aus.
+rade-open-close-rade-over-modem = Eine RADE-Aussendung öffnen oder schließen. Das Modem braucht etwa 40 ms Sprache, bevor der erste Rahmen hinausgeht, und sendet beim Aufhören einen End-of-Over-Rahmen, daher läuft das Senden ein wenig über den Knopf hinaus.
 
 ## frame (src/app/frame.rs)
 
@@ -6525,6 +6538,8 @@ textmodem-mt63-not-offered-hint = MT63-1K und die lange 500-Hz-Verschachtelung w
 ## Keyboard modes: MFSK (src/app/panels/text_modem.rs)
 textmodem-mfsk-hint = { $label } — { $baud } Baud, { $tones } Töne, { $bw } Hz breit{ $caveat }
 textmodem-mfsk-reverse-hint = Kehrt die Tonreihenfolge um. Eine Station, die auf dem entgegengesetzten Seitenband empfangen wird, kommt an ihrer Mitte gespiegelt an und wird als Rauschen gelesen, bis dies eingeschaltet ist.
+textmodem-txid-hint = Vor jeder Aussendung eine RSID-Kennung senden, damit fldigi und andere Programme den Modus erkennen.
+textmodem-txid-no-code = Vor jeder Aussendung eine RSID-Kennung senden. Für diese Einstellung gibt es keinen RSID-Code, deshalb wird gerade keine gesendet.
 
 ## Keyboard modes: DominoEX (src/app/panels/text_modem.rs)
 textmodem-domino-hint = { $name } — { $baud } Baud, 18 Töne, inkrementelle Frequenztastung ohne Vorwärtsfehlerkorrektur

@@ -677,7 +677,6 @@ settings-net-tls-wss = TLS（wss://）
 settings-net-not-yet-implemented-freedv-gui = 尚未实现——FreeDV 图形界面也使用普通的 ws://。
 settings-net-reporting = 报告
 settings-net-report-stations-i-decode = 报告我解码的电台
-settings-net-sends-rx-report-each-callsign = 对从 RADE 帧尾（End-of-Over）中恢复的每个呼号，发送一条 rx_report。
 settings-net-show-other-reporter-stations-spots = 将其他报告站显示为信号
 settings-net-adds-them-panadapter-overlay-world = 在 FREEDV 过滤器下，把它们加入全景图叠加、世界地图和 SPOTS 窗口。
 settings-net-set-your-callsign-grid-general-2 = ⚠ 请在“常规”选项卡中设置你的呼号和网格定位。两者缺一，连接就只能查看：你能看到其他电台，但自己不会出现在列表中。
@@ -1518,8 +1517,6 @@ settings-radio-receiver-address = 接收机地址
 settings-radio-where-receiver-serves-web-page =
     接收机提供其网页的位置：一个地址，或一个地址加端口。端口默认为 8073，即 KiwiSDR 自身的默认端口。
 
-    请注意，通过本项目代理（something.proxy.kiwisdr.com——约占公共接收机的近一半）连接的接收机，改为在 80 端口上应答，因此请明确填写端口。从“公共 SDR”中选择接收机会正确地自动填入。
-
     在“应用”后生效。
 settings-radio-host-host-port-e-g-3 = 主机或 主机:端口，例如 kiwi.example.org:8073
 settings-radio-password = 密码
@@ -1648,7 +1645,6 @@ settings-radio-how-much-device-holds-before =
 
     在“应用”后生效。
 settings-radio-samples = {" "}采样
-settings-radio-rx-tx-port = RX / TX 端口
 settings-radio-ad9361-s-rf-port-select = AD9361 的 rf_port_select。标准的 Pluto 每个方向各接好一个，因此除非你使用的板卡没有这样接线，否则请留空。在“应用”后生效。
 settings-radio-opens-radio-reads-what-says = 打开电台，读取它对自身的说明，并报告此特定板卡的调谐范围。不启动数据流。
 settings-radio-copies-last-session-s-protocol = 将上一次会话的协议跟踪记录复制到剪贴板，用于错误报告。
@@ -2194,9 +2190,10 @@ topbar-transmit-audio-how-hard-mode =
 
     按模式保存——FT8、RTTY、PSK 和 MCW 各自保存自己的设置。
 topbar-tx-audio = 发射音频
-topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY skimmer——在整个频段上解码信号，并在瀑布图上标注它们
+topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY / RSID skimmer——在整个频段上解码信号，并在瀑布图上标注它们
 topbar-skimmers = SKIMMER
 topbar-run-skimmer = 运行此 skimmer
+topbar-run-rsid = 在整个可见频段中查找 RSID 脉冲（fldigi 模式标识）。
 topbar-minimum-snr-decoded-signal-needs = 解码信号被标注所需的最低信噪比
 topbar-needs-wideband-iq-source = 需要宽带 IQ 信源
 topbar-cw-decoder = CW 解码器
@@ -2270,11 +2267,12 @@ topbar-recent-empty =
 topbar-mode = 模式
 topbar-recent-more = 另外 { $n } 个
 topbar-recent-less = 收起
-topbar-mode-tab-voice = 语音
+topbar-mode-tab-voice = 语音 / CW
 topbar-mode-tab-broadcast = 广播
 topbar-mode-tab-keyboard = 键盘
 topbar-mode-tab-weak = 弱信号
 topbar-mode-tab-utility = 业务
+topbar-mode-tab-all = 全部
 topbar-mode-legend-tx = 可发射
 topbar-mode-legend-rx = 仅接收
 topbar-digi-image = 图像
@@ -4511,21 +4509,16 @@ hfdl-dbfs = — dBFS
 ## RADE（src/app/panels/rade.rs）
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 数字话音
+rade-freedv-digital-voice = FreeDV RADEV2 数字话音
 rade-tx = ● 发射
 rade-mute-analog = 静音模拟信号
 rade-mute-demodulated-audio-so-only = 静音解调音频，使只能听到解码出的语音。在其他情况下，每当调制解调器没有可播放的内容时，原始信号都会被直接传出——正是这种嘶嘶声让你能在同步之前找到一次发射，因此调谐时请保持此项关闭。
 rade-sync = 同步
 rade-how-far-received-signal-sits = 接收到的信号与调制解调器所期望的位置相差多远。数值大的仍能解码——捕获环路会跟踪它们——但稍微移动表盘使其接近零，可获得最佳余量。
 rade-snr = 信噪比 —
-rade-callsign-station-put-end-over =
-    电台在其通话结束（End-of-Over）帧中放入的呼号——这是 RADE 通话中唯一发送它的时机。它也是报告给 FreeDV Reporter 的内容，因此你所收听到的电台会在 qso.freedv.org 上显示为由你收听到。
-
-    信号消失后保持一分钟，并在你开始自己的通话时清除：它指的是当前频率上的电台，而不是接收机曾经听到过的所有电台。
 rade-stop-talking = 停止说话
 rade-talk-ptt = 说话（PTT）
-rade-open-close-rade-over-modem = 开始或结束一次 RADE 通话。调制解调器在第一帧发出之前需要约 120 ms 的语音，并在你停止时发送一个通话结束帧，因此发射会在按钮松开后再持续一小段时间。
-rade-rade-v1-occupies-roughly-1060 = RADE V1 占用通带中约 1060–1880 Hz——上边带，或在 160、80 和 40 米上为下边带，RADE 在这些频段上保留了电话练习，sdroxide 会为你切换。将信号置于瀑布图上的阴影频带之内；调制解调器便会从那里找到它。
+rade-open-close-rade-over-modem = 开始或结束一次 RADE 通话。调制解调器在第一帧发出之前需要约 40 ms 的语音，并在你停止时发送一个通话结束帧，因此发射会在按钮松开后再持续一小段时间。
 
 ## 框架（src/app/frame.rs）
 
@@ -5966,6 +5959,8 @@ textmodem-mt63-not-offered-hint = MT63-1K 和 500 Hz 长交织可用批处理解
 ## Keyboard modes: MFSK (src/app/panels/text_modem.rs)
 textmodem-mfsk-hint = { $label }，{ $baud } 波特，{ $tones } 个音调，带宽 { $bw } Hz{ $caveat }
 textmodem-mfsk-reverse-hint = 反转音调顺序。在与发送时相反的边带上接收的电台会以中心为轴镜像，在开启之前读出来只是噪声。
+textmodem-txid-hint = 每次发射前发送 RSID 脉冲，让 fldigi 等程序识别模式。
+textmodem-txid-no-code = 每次发射前发送 RSID 脉冲。此设置没有 RSID 代码，因此目前不会发送。
 
 ## Keyboard modes: DominoEX (src/app/panels/text_modem.rs)
 textmodem-domino-hint = { $name }，{ $baud } 波特，18 个音调，增量频移键控，无前向纠错

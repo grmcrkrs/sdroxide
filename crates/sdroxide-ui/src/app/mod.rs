@@ -541,6 +541,8 @@ pub struct SdroxideApp {
     /// frequency offset, decoded telemetry — as last reported by the engine.
     /// `None` until the decoder has been enabled at least once this session.
     qo100_status: Option<sdroxide_types::Qo100Status>,
+    /// The beacon receiver's own spectrum and when it arrived, for the strip.
+    qo100_frame: Option<(Arc<sdroxide_types::SpectrumFrame>, f64)>,
     /// The HFDL ground-network decoder's live status — level, decode count and
     /// the rolling decode log — as last reported by the engine. `None` until
     /// the decoder has been enabled at least once this session.
@@ -788,6 +790,10 @@ pub struct SdroxideApp {
     /// by the round-tripped status echo. Seeded once from the first status.
     digi_cfg_edit: sdroxide_types::DigiConfig,
     digi_cfg_seeded: bool,
+    /// An RSID click made before the digital settings were known: the mode
+    /// name, the frequency and when it was clicked. It is finished once
+    /// [`Self::digi_cfg_seeded`] is set. See [`Self::rsid_click`].
+    rsid_click_pending: Option<(String, f64, std::time::Instant)>,
     /// Whether the CW panel's message-button editor is open (issue #374).
     /// Screen state, not the operator's: the buttons themselves live in
     /// `DigiConfig`.
@@ -1496,10 +1502,14 @@ pub(crate) struct RadioChip {
     /// for the radio being edited if another radio of the same station holds
     /// it; Settings → Servers reads that off here.
     pub tci: Option<TciBrief>,
+    /// This radio's rigctld server, the same way: each radio binds its own
+    /// from its own `rigctld.json` (#1056).
+    pub rigctld: Option<TciBrief>,
 }
 
-/// One radio's TCI server in a word: whether it is on, on which port, and
-/// whether the engine failed to bind it (the port held by another program).
+/// One radio's TCI or rigctld server in a word: whether it is on, on which
+/// port, and whether the engine failed to bind it (the port held by another
+/// program).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TciBrief {
     pub enabled: bool,
@@ -1689,7 +1699,6 @@ impl SdroxideApp {
             ui_settings.waterfall_font_size,
             ui_settings.menu_font_size,
         );
-        crate::widgets::channels::set_country(ui_settings.country);
         crate::theme::set_spot_colors(&ui_settings.spot_colors);
         crate::theme::set_bandplan_colors(&ui_settings.bandplan_colors);
         crate::theme::set_map_cities(ui_settings.map_cities);
@@ -1880,6 +1889,7 @@ impl SdroxideApp {
             ism_show_known: true,
             ism_show_unknown: true,
             qo100_status: None,
+            qo100_frame: None,
             hfdl_status: None,
             hfdl_map: crate::hfdl_map::HfdlMapState::default(),
             hfdl_globe_centered_at: 0,
@@ -2043,6 +2053,7 @@ impl SdroxideApp {
             aprs_lat_buf: String::new(),
             aprs_lon_buf: String::new(),
             digi_cfg_seeded: false,
+            rsid_click_pending: None,
             cw_macro_edit: false,
             text_macro_edit: false,
             cw_straight: false,
@@ -2695,6 +2706,16 @@ impl SdroxideApp {
     pub(crate) fn tci_brief(&self) -> Option<TciBrief> {
         let cfg = self.tci_srv_cfg.as_ref()?;
         let failed = self.tci_srv_status.as_ref().is_some_and(|s| !s.running && s.error.is_some());
+        Some(TciBrief { enabled: cfg.enabled, port: cfg.port, failed: cfg.enabled && failed })
+    }
+
+    /// This radio's rigctld server for the roster (see [`RadioChip::rigctld`]).
+    pub(crate) fn rigctld_brief(&self) -> Option<TciBrief> {
+        if !self.rigctld_seeded {
+            return None;
+        }
+        let cfg = &self.rigctld_edit;
+        let failed = self.rigctld_status.as_ref().is_some_and(|s| !s.running && s.error.is_some());
         Some(TciBrief { enabled: cfg.enabled, port: cfg.port, failed: cfg.enabled && failed })
     }
 

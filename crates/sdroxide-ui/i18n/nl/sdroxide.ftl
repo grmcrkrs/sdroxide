@@ -675,7 +675,6 @@ settings-net-tls-wss = TLS (wss://)
 settings-net-not-yet-implemented-freedv-gui = Nog niet geïmplementeerd — de FreeDV-GUI gebruikt ook gewoon ws://.
 settings-net-reporting = Melden
 settings-net-report-stations-i-decode = Stations die ik decodeer melden
-settings-net-sends-rx-report-each-callsign = Stuurt een rx_report voor elke roepletter die uit een RADE End-of-Over-frame is gehaald.
 settings-net-show-other-reporter-stations-spots = Andere meldende stations als spots tonen
 settings-net-adds-them-panadapter-overlay-world = Voegt ze toe aan de panadapter-overlay, de wereldkaart en het venster SPOTS onder het filter FREEDV.
 settings-net-set-your-callsign-grid-general-2 = ⚠ Stel je roepletters en locatievak in op het tabblad Algemeen. Zonder beide is de verbinding alleen-kijken: je ziet andere stations maar verschijnt zelf niet.
@@ -1541,8 +1540,6 @@ settings-radio-receiver-address = Adres van de ontvanger
 settings-radio-where-receiver-serves-web-page =
     Waar de ontvanger zijn webpagina aanbiedt: een adres, of een adres en poort. De poort staat standaard op 8073, de eigen poort van een KiwiSDR.
 
-    Let op: een ontvanger die via de proxy van het project bereikt wordt (iets.proxy.kiwisdr.com — bijna de helft van de publieke) antwoordt op poort 80, dus geef die expliciet op. Een ontvanger kiezen uit "Publieke SDR's" vult dit correct in.
-
     Werkt bij Toepassen.
 settings-radio-host-host-port-e-g-3 = host of host:poort, bijv. kiwi.example.org:8073
 settings-radio-password = Wachtwoord
@@ -1671,7 +1668,6 @@ settings-radio-how-much-device-holds-before =
 
     Werkt bij Toepassen.
 settings-radio-samples = {" "}samples
-settings-radio-rx-tx-port = RX-/TX-poort
 settings-radio-ad9361-s-rf-port-select = De rf_port_select van de AD9361. Een standaard Pluto bedraadt er één van elk, dus laat deze leeg tenzij je een bord hebt dat dat niet doet. Werkt bij Toepassen.
 settings-radio-opens-radio-reads-what-says = Opent de radio, leest wat hij over zichzelf zegt, en meldt het afstembereik van dit specifieke bord. Start geen stroom.
 settings-radio-copies-last-session-s-protocol = Kopieert het protocolspoor van de laatste sessie naar het klembord, voor een foutmelding.
@@ -2217,9 +2213,10 @@ topbar-transmit-audio-how-hard-mode =
 
     Per modus onthouden — FT8, RTTY, PSK en MCW houden elk hun eigen waarde.
 topbar-tx-audio = TX-audio
-topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY-skimmers — decoderen signalen over de hele band en markeren ze op de waterval
+topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY / RSID-skimmers — decoderen signalen over de hele band en markeren ze op de waterval
 topbar-skimmers = SKIMMERS
 topbar-run-skimmer = Deze skimmer draaien
+topbar-run-rsid = Zoek RSID-bursts (modus-ID's van fldigi) in de hele zichtbare band.
 topbar-minimum-snr-decoded-signal-needs = Minimale SNR die een gedecodeerd signaal nodig heeft om gespot te worden
 topbar-needs-wideband-iq-source = heeft een breedband-IQ-bron nodig
 topbar-cw-decoder = CW-DECODER
@@ -2293,11 +2290,12 @@ topbar-recent-empty =
 topbar-mode = MODUS
 topbar-recent-more = { $n } MEER
 topbar-recent-less = MINDER
-topbar-mode-tab-voice = Spraak
+topbar-mode-tab-voice = Spraak / CW
 topbar-mode-tab-broadcast = Omroep
 topbar-mode-tab-keyboard = Toetsenbord
 topbar-mode-tab-weak = Zwakke signalen
 topbar-mode-tab-utility = Diensten
+topbar-mode-tab-all = Alle
 topbar-mode-legend-tx = zendt
 topbar-mode-legend-rx = alleen ontvangst
 topbar-digi-image = Beeld
@@ -4541,21 +4539,16 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 digitale stem
+rade-freedv-digital-voice = FreeDV RADEV2 digitale stem
 rade-tx = ● TX
 rade-mute-analog = ANALOOG DEMPEN
 rade-mute-demodulated-audio-so-only = Het gedemoduleerde geluid dempen, zodat alleen gedecodeerde spraak te horen is. Het ruwe signaal wordt anders doorgelaten zodra de modem niets heeft om af te spelen — dat gesis is hoe je een zending vindt voordat die synchroniseert, dus laat dit uit tijdens het afstemmen.
 rade-sync = SYNC
 rade-how-far-received-signal-sits = Hoe ver het ontvangen signaal ligt van waar de modem het verwacht. Grote waarden decoderen nog steeds — de acquisitielus volgt ze — maar de dial een beetje bijstellen tot dit dichtbij nul komt, geeft de beste marge.
 rade-snr = SNR —
-rade-callsign-station-put-end-over =
-    De roepletters die het station in zijn End-of-Over-frame zette — het enige moment in een RADE-zending waarop er een wordt verstuurd. Het is ook wat aan FreeDV Reporter gemeld wordt, dus een station dat je hoort, verschijnt op qso.freedv.org als gehoord door jou.
-
-    Een minuut vastgehouden nadat het signaal weg is, en laten vallen wanneer je zelf een zending begint: het noemt het station op de frequentie, niet elk station dat de ontvanger ooit heeft gehoord.
 rade-stop-talking = STOP MET PRATEN
 rade-talk-ptt = PRATEN (PTT)
-rade-open-close-rade-over-modem = Een RADE-zending openen of sluiten. De modem heeft ~120 ms spraak nodig voordat het eerste frame uitgaat, en stuurt een end-of-over-frame wanneer je stopt, dus de zending loopt een klein stukje door na de knop.
-rade-rade-v1-occupies-roughly-1060 = RADE V1 beslaat ongeveer 1060–1880 Hz van de doorlaatband — bovenste zijband, of onderste op 160, 80 en 40 m, waar RADE de spraakpraktijk houdt en sdroxide voor je schakelt. Zet het signaal binnen de gearceerde band op de waterval; de modem vindt het vanaf daar.
+rade-open-close-rade-over-modem = Een RADE-zending openen of sluiten. De modem heeft ~40 ms spraak nodig voordat het eerste frame uitgaat, en stuurt een end-of-over-frame wanneer je stopt, dus de zending loopt een klein stukje door na de knop.
 
 ## frame (src/app/frame.rs)
 
@@ -6032,6 +6025,8 @@ textmodem-mt63-not-offered-hint = MT63-1K en de lange interleave van 500 Hz word
 ## Keyboard modes: MFSK (src/app/panels/text_modem.rs)
 textmodem-mfsk-hint = { $label } — { $baud } baud, { $tones } tonen, { $bw } Hz breed{ $caveat }
 textmodem-mfsk-reverse-hint = Draai de toonvolgorde om. Een station dat is ontvangen op de andere zijband dan waarop het is verzonden, komt gespiegeld om zijn midden binnen en klinkt als ruis totdat dit aan staat.
+textmodem-txid-hint = Stuur voor elke uitzending een RSID-burst, zodat fldigi en andere programma's de modus herkennen.
+textmodem-txid-no-code = Stuur voor elke uitzending een RSID-burst. Deze instelling heeft geen RSID-code, dus er wordt nu geen verzonden.
 
 ## Keyboard modes: DominoEX (src/app/panels/text_modem.rs)
 textmodem-domino-hint = { $name } — { $baud } baud, 18 tonen, incrementele frequentiesleuteling zonder foutcorrectie vooraf

@@ -25,12 +25,14 @@ use sdroxide_digi::{
     TimeController, TncController, WefaxController, WsprController,
 };
 use sdroxide_drm::DrmDemod;
+use sdroxide_dsp::rsid::{RsidId, RsidTx};
 use sdroxide_dsp::{
     AdcMeter, Agc, AutoNotch, Binaural, Cessb, CwPeakFilter, DcBlock, Ddc, Decimator, DeepFilterNr,
-    Demodulator, Duc, HumFilter, Modulator, MonoResampler, Nco, NeuralNr, NoiseBlanker, Nr2,
-    RxBandpass, SkFilter, SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler, SubToneGen,
-    ToneBurst,
-    VoiceChain, channel_target_at, hd_radio_is_am, make_demod, make_modulator,
+    Demodulator, Duc, ExactDdc, HumFilter, Modulator, MonoResampler, Nco, NeuralNr, NoiseBlanker,
+    Nr2, RxBandpass, SkFilter, SpecBleachNr, SpectralNr, SpectrumAnalyzer, StereoResampler,
+    SubToneGen, ToneBurst, VoiceChain, channel_target_at, hd_radio_is_am, make_demod,
+    make_modulator,
+
 };
 use sdroxide_hfdl::HfdlController;
 use sdroxide_hfdl::controller::LaneChannel;
@@ -43,11 +45,12 @@ use sdroxide_tci::TciTuneClient;
 use sdroxide_tci::server::{ServerRequest, TciServerController, TciStateSnapshot};
 use sdroxide_types::{
     AgcMode, Band, BandStackEntry, Command, DeviceCaps, DigiConfig, Direction, ImageKind,
-    MemoryChannel, MemoryFolder, Meters, Mode, NrEngine, NrLevel, PlaybackCommand, RadioEvent,
-    RadioState, RecordingFile, RecordingListing, RepeaterState, RigctldConfig, RxId, RxState,
-    AfBandpass, ScanKind, ScanResume, SpectrumConfig, SpectrumFrame, TX_VOICE_TEST_MAX_S,
-    TciServerConfig,
-    TxMeters, TxVoiceLive, TxVoiceState, TxVoiceTest, Vfo,
+    MemoryChannel, MemoryFolder, Meters, Mode, NrEngine, NrLevel, PlaybackCommand,
+    PowerMeterCalibration, RadioEvent, RadioState, RecordingFile, RecordingListing, RepeaterState,
+    RigctldConfig, RxId, RxState,
+    AfBandpass, ScanKind, ScanResume, SpectrumConfig, SpectrumFrame,
+    TX_VOICE_TEST_MAX_S, TciServerConfig, TxMeters, TxVoiceLive, TxVoiceState, TxVoiceTest, Vfo,
+
 };
 use sdroxide_vdl2::{Vdl2Action, Vdl2Controller};
 use sdroxide_wxsat::WxsatLane;
@@ -2317,6 +2320,30 @@ fn digi_tx_gain(peak: f32) -> f32 {
     if peak > 0.0 && peak <= 1.0 { 1.0 / peak } else { 1.0 }
 }
 
+/// Fill `out` with transmit audio: first what is left of the RSID burst, then
+/// the modem's own audio. Returns true when the modem has finished.
+fn fill_after_rsid(
+    burst: &mut Option<RsidTx>,
+    digi: Option<&mut (dyn DigiEngine + 'static)>,
+    out: &mut [f32],
+) -> bool {
+    let mut start = 0;
+    if let Some(b) = burst.as_mut() {
+        start = b.next_block(out);
+        if start == out.len() {
+            return false;
+        }
+        *burst = None;
+    }
+    match digi {
+        Some(d) => d.fill_tx_block(&mut out[start..]),
+        None => {
+            out[start..].fill(0.0);
+            true
+        }
+    }
+}
+
 /// Wall-clock pace one produced TX block to real time so the downstream buffer
 /// (sound card, HPSDR/TCI network ring) stays near-empty instead of filling to
 /// its full 0.5–1 s depth. Every backend's `tx_write` already blocks on
@@ -3062,6 +3089,9 @@ struct Engine {
     caps: DeviceCaps,
     state: RadioState,
     cfg: SpectrumConfig,
+    /// The HPSDR detector-to-watts calibration, applied to forward and reverse
+    /// detector readings independently while transmitting.
+    power_meter: PowerMeterCalibration,
     /// Where the centre has been, newest last, for a front end whose samples
     /// arrive later than the command that moved them
     /// ([`IqSource::stream_delay_s`]).
@@ -3194,6 +3224,8 @@ struct Engine {
     digi_tx_fifo: Vec<f32>,
     digi_tx_scratch: Vec<f32>,
     digi_tx_done: bool,
+    /// The RSID burst still to be sent before the modem's own audio.
+    rsid_burst: Option<RsidTx>,
     mic_fifo: Vec<f32>,
     /// The transmit voice chain on the microphone audio — gate, EQ,
     /// de-esser, compressor, limiter — ahead of whatever modulates it. Here
@@ -3709,6 +3741,8 @@ struct Engine {
     /// The S-meter as this engine measures it, after its ballistics, and
     /// when: see [`meter_ballistics`].
     meter_held: Option<(f32, Instant)>,
+    /// Forward TX power after measurement ballistics.
+    tx_power_held: Option<(f32, Instant)>,
     /// Dial the RDS decoder was last reading, so a retune can be told from the
     /// endless small offset changes this engine makes for its own reasons
     /// (centre moves, satellite Doppler). See [`RDS_RETUNE_HZ`].
@@ -3722,6 +3756,8 @@ struct Engine {
     n1mm: Option<sdroxide_wsjtx::N1mmUdp>,
     /// The decoded-CW UDP output, if switched on — see [`Engine::sync_cw_text`].
     cw_text: Option<sdroxide_wsjtx::CwTextUdp>,
+    /// 96 kHz of I/Q for MAP65, if switched on — see [`Engine::sync_map65`].
+    map65: Option<Map65Lane>,
     wsjtx_cfg: sdroxide_types::WsjtxConfig,
     /// When the last WSJT-X heartbeat went out (clients time a station out
     /// without one).
@@ -4098,6 +4134,52 @@ const SKIM_TARGET_HZ: f64 = 192_000.0;
 /// 2.4 Msps hands over a stream the window is exactly as wide as, the
 /// downconverter decimates by one, and nothing is trimmed.
 const ADSB_USABLE_FRACTION: f64 = 0.75;
+
+/// The I/Q output for MAP65: the sender and the down-conversion feeding it.
+struct Map65Lane {
+    udp: sdroxide_wsjtx::Map65Udp,
+    /// The chain, with the device rate it was built for.
+    ddc: Option<(f64, ExactDdc)>,
+    /// Where the window sits; `None` while nothing is being sent.
+    center_hz: Option<f64>,
+    /// The operator has been told the window cannot be reached.
+    out_of_reach: bool,
+    buf: Vec<Complex32>,
+}
+
+/// Where MAP65's 96 kHz window should sit, always on a whole kHz. `fixed_khz`
+/// is the centre the operator asked for, 0 for "around the dial"; `None` when
+/// the front end does not cover the one asked for.
+///
+/// Around the dial, the window stays put until the dial nears its edge: MAP65
+/// collects a minute of band at a time, and a window that moved with every turn
+/// of the knob would smear each signal across the ones before it.
+fn map65_center_for(
+    fixed_khz: u32,
+    dial_hz: f64,
+    dev_center: f64,
+    dev_rate: f64,
+    current: Option<f64>,
+) -> Option<f64> {
+    /// How far from the middle of the window the dial may stray.
+    const HOLD_HZ: f64 = 40_000.0;
+    // How far the window can move off the device centre and stay covered. A
+    // stream no wider than the window has no room at all, bar the half kHz that
+    // rounding the centre costs.
+    let slack = (dev_rate / 2.0 - sdroxide_wsjtx::map65::RATE_HZ / 2.0).max(0.0);
+    let covered = |c: f64| (c - dev_center).abs() <= slack + 500.0;
+    if fixed_khz != 0 {
+        return Some(fixed_khz as f64 * 1000.0).filter(|&c| covered(c));
+    }
+    if let Some(c) = current
+        && covered(c)
+        && (dial_hz - c).abs() <= HOLD_HZ
+    {
+        return Some(c);
+    }
+    let c = dial_hz.clamp(dev_center - slack, dev_center + slack);
+    Some((c / 1000.0).round() * 1000.0)
+}
 
 /// Where the skim window belongs, in absolute Hz.
 ///
@@ -4624,8 +4706,11 @@ fn engine_thread(
     let mut state = RadioState::default();
     state.center_hz = source.center_hz();
     state.sample_rate = source.sample_rate();
-    state.vfo_a_hz = source.center_hz();
-    state.vfo_b_hz = source.center_hz();
+    // Normally the dial is the centre the source opened on; a source whose
+    // centre cannot follow the dial says where the dial was.
+    let start_dial = source.start_dial_hz().unwrap_or_else(|| source.center_hz());
+    state.vfo_a_hz = start_dial;
+    state.vfo_b_hz = start_dial;
     state.band = Band::containing(state.vfo_a_hz);
     state.gains = source.current_gains();
     state.tx_gains = source.current_tx_gains();
@@ -4812,7 +4897,8 @@ fn engine_thread(
     // (a radio switched off, a rig that isn't there yet) must not be the thing
     // that forgets it — see `Engine::want_decimation`.
     let want_decimation = wanted_decimation(session.as_ref().map_or(1, |s| s.decimation));
-    state.decimation = decimation_for(want_decimation, radio_fs, audio_mode);
+    state.decimation =
+        decimation_for(want_decimation, radio_fs, audio_mode || !source.front_end_decimation());
     let decim = (state.decimation > 1).then(|| Decimator::new(state.decimation));
     state.sample_rate = radio_fs / state.decimation as f64;
 
@@ -5019,6 +5105,7 @@ fn engine_thread(
         caps,
         state,
         cfg,
+        power_meter: radio_cfg.hpsdr.power_meter.clone(),
         analyzer,
         event_tx,
         main,
@@ -5036,6 +5123,7 @@ fn engine_thread(
         digi_tx_fifo: Vec::new(),
         digi_tx_scratch: Vec::new(),
         digi_tx_done: false,
+        rsid_burst: None,
         mic_fifo: Vec::new(),
         // Deliberately not built from the restored state: `apply_tx_voice`
         // compares what the chain holds against `state.tx.voice` and retunes on
@@ -5226,6 +5314,7 @@ fn engine_thread(
         wsjtx: None,
         n1mm: None,
         cw_text: None,
+        map65: None,
         wsjtx_cfg: sdroxide_types::WsjtxConfig::default(),
         wsjtx_beat: Instant::now(),
         rigctld: None,
@@ -5234,6 +5323,7 @@ fn engine_thread(
         rigctld_seen: None,
         last_s_dbm: -127.0,
         meter_held: None,
+        tx_power_held: None,
         rds_dial_hz: 0.0,
         drm_dial_hz: 0.0,
         tci_srv: None,
@@ -5513,6 +5603,41 @@ fn engine_thread(
     // a sidetone off our dial, which the span check above has no reason to ask
     // for — the VFO is sitting exactly on the centre. See `sync_cw_dial`.
     engine.sync_cw_dial();
+    // The satellite this radio was locked to when it last closed, locked
+    // again — with the rest of the session, so not when sessions are not
+    // remembered. Without moving the dial: the session has already put it
+    // where the operator left it inside the passband, and the nominal
+    // downlink saved with the lock is only where the lock *started*.
+    //
+    // Only when the dial really came back from the session and is still on
+    // the satellite: `--freq` or a rig reporting its own frequency override
+    // the session's dial, and a lock left on over a dial off the bird would
+    // map every key-down through `uplink_for` onto the uplink band's edge.
+    // The rotator is left off — nothing should turn an antenna at start
+    // without the operator asking.
+    if session_restored && let Some(mut cfg) = engine.store.load_sat_lock() {
+        let dial = engine.state.active_freq_hz();
+        let on_bird = match cfg.uplink.as_ref() {
+            Some(up) => (up.down_lo_hz - 50e3..=up.down_hi_hz + 50e3).contains(&dial),
+            None => (dial - cfg.downlink_hz).abs() <= 500e3,
+        };
+        if on_bird {
+            info!(sat = %cfg.name, norad = cfg.norad_id, "restoring the satellite lock");
+            cfg.downlink_hz = 0.0;
+            cfg.rotator = false;
+            engine.start_sat_lock(cfg);
+        } else {
+            info!(
+                sat = %cfg.name,
+                dial,
+                "not restoring the satellite lock: the dial is no longer on the satellite"
+            );
+        }
+        let running = engine.sat_lock.as_ref().map(|l| &l.cfg);
+        if let Err(e) = engine.store.save_sat_lock(running) {
+            warn!("could not remember the satellite lock: {e}");
+        }
+    }
 
     // Where the block loop's lanes go when the machine has cores to spare.
     // Built once: a pool is threads, and starting them per block would cost
@@ -5932,6 +6057,10 @@ fn engine_thread(
                 // IQ sources have no such sensor and leave both `None` (the meter
                 // then falls back to showing drive-side ALC).
                 let tele = engine.source.tx_telemetry().unwrap_or_default();
+                let detector_readings = engine.source.power_detector_readings();
+                // Consume one interval's peak; the HPSDR thread accumulates the
+                // maximum raw forward detector count between meter ticks.
+                let detector_peak = engine.source.power_detector_peak_reading();
                 // The rig's own ALC where it reports one, our modulator's peak
                 // otherwise. They are different measurements and the rig's is
                 // the one that answers the operator's question: `alc_peak` is
@@ -6058,9 +6187,70 @@ fn engine_thread(
                         // is the case this is for. The meter only: the SWR guard
                         // above still reads what the radio reports, and the
                         // amplifier trips on its own SWR by itself.
-                        let (fwd_w, swr, rfl_w) =
-                            engine.amp_tx_meter(tele.fwd_w, tele.swr, tele.rfl_w);
-                        TxMeters { fwd_w, swr, alc, po: tele.po, rfl_w }
+                        // Apply the same measured detector curve independently
+                        // to forward and reverse counts. The detector baseline is
+                        // the zero-watt point; readings below that baseline remain
+                        // unavailable, while readings above the last point saturate
+                        // at max(last calibrated power, display full scale). Native
+                        // telemetry takes precedence where a backend supplies it.
+                        let calibrated_fwd = detector_readings
+                            .and_then(|(fwd, _)| engine.power_meter.power_w_at(fwd));
+                        let calibrated_fwd_peak =
+                            detector_peak.and_then(|peak| engine.power_meter.power_w_at(peak));
+                        let calibrated_rfl = detector_readings
+                            .and_then(|(_, rev)| engine.power_meter.power_w_at(rev));
+
+                        // The calibrated HL2 detector is the only source that
+                        // needs software ballistics. Native rig telemetry and an
+                        // amplifier's own meter already have their own response
+                        // characteristics and must pass through unchanged.
+                        let calibrated_hl2_fwd = calibrated_fwd_peak.or(calibrated_fwd);
+                        let calibrated_hl2_fwd = if tele.fwd_w.is_none() {
+                            match calibrated_hl2_fwd.filter(|w| w.is_finite() && *w >= 0.0) {
+                                Some(measured) => {
+                                    let shown = match engine.tx_power_held {
+                                        Some((held, at)) => tx_power_ballistics(
+                                            held,
+                                            measured,
+                                            now.duration_since(at),
+                                        ),
+                                        None => measured,
+                                    };
+                                    engine.tx_power_held = Some((shown, now));
+                                    Some(shown)
+                                }
+                                None => {
+                                    engine.tx_power_held = None;
+                                    None
+                                }
+                            }
+                        } else {
+                            engine.tx_power_held = None;
+                            calibrated_hl2_fwd
+                        };
+
+                        // Native telemetry takes precedence over the calibrated
+                        // HL2 reading. If an amplifier is feeding its own meter,
+                        // amp_tx_meter likewise replaces the radio-side value.
+                        let (fwd_w, swr, rfl_w) = engine.amp_tx_meter(
+                            tele.fwd_w.or(calibrated_hl2_fwd),
+                            tele.swr,
+                            tele.rfl_w.or(calibrated_rfl),
+                        );
+                        // Whatever the source — native telemetry, an amplifier,
+                        // the calibrated HL2 detector — a reading that is not a
+                        // finite, non-negative wattage is no reading at all.
+                        let fwd_w = fwd_w.filter(|w| w.is_finite() && *w >= 0.0);
+
+                        TxMeters {
+                            fwd_w,
+                            swr,
+                            alc,
+                            po: tele.po,
+                            rfl_w,
+                            fwd_detector: detector_readings.map(|(fwd, _)| fwd),
+                            rev_detector: detector_readings.map(|(_, rev)| rev),
+                        }
                     }),
                     stereo: false,
                     tone: None,
@@ -6071,6 +6261,10 @@ fn engine_thread(
                     voice: engine.tx_voice.take_meters(),
                 })
             } else {
+                // Drain any detector peak accumulated during receive so a
+                // later key-down starts with a fresh interval.
+                let _ = engine.source.power_detector_peak_reading();
+                engine.tx_power_held = None;
                 // Not transmitting: both SWR counters belong to an over, so they
                 // reset here. Doing it on every receive sample rather than at
                 // one un-key site means no path out of transmit can leave a
@@ -6183,6 +6377,8 @@ struct RigDigest {
     rf_gain: Option<(u64, u64, u64)>,
     /// The CW peak filter: on, width and gain by bit pattern — `APF`.
     cw_peak: Option<(bool, u32, u32)>,
+    /// The scanner running — `SCANNING`.
+    scanning: bool,
     ranges: (usize, usize),
 }
 
@@ -6222,6 +6418,7 @@ impl RigDigest {
                 .as_ref()
                 .map(|g| (g.value.to_bits(), g.min.to_bits(), g.max.to_bits())),
             cw_peak: s.cw_peak.map(|p| (p.on, p.width_hz.to_bits(), p.gain_db.to_bits())),
+            scanning: s.scanning,
             ranges: (s.rx_ranges.len(), s.tx_ranges.len()),
         }
     }
@@ -6719,6 +6916,8 @@ impl Engine {
                 srv.on_rx_iq(&self.tci_iq_ilv, ddc.out_rate() as u32);
             }
         }
+        // ...and MAP65, which has its rate written into it.
+        self.feed_map65(iq);
     }
 
     /// What the zoom lane should be, if the display has anything to gain from
@@ -7636,6 +7835,94 @@ impl Engine {
         }
     }
 
+    /// Start, retarget or stop the I/Q output for MAP65 to match its config.
+    /// Level and centre are read from the config block by block, so changing
+    /// them does not come through here.
+    fn sync_map65(&mut self) {
+        let cfg = &self.wsjtx_cfg.map65;
+        let want = cfg.enabled;
+        if want && self.map65.as_ref().is_some_and(|m| m.udp.addr() == cfg.addr()) {
+            return;
+        }
+        let had = self.map65.take().is_some();
+        if !want {
+            if had {
+                info!("MAP65 I/Q output stopped");
+            }
+            return;
+        }
+        match sdroxide_wsjtx::Map65Udp::start(cfg) {
+            Ok(udp) => {
+                self.map65 = Some(Map65Lane {
+                    udp,
+                    ddc: None,
+                    center_hz: None,
+                    out_of_reach: false,
+                    buf: Vec::new(),
+                });
+                if self.audio_mode {
+                    self.net_notice("MAP65: this radio delivers audio, not I/Q — nothing to send");
+                }
+            }
+            Err(e) => {
+                warn!("MAP65 I/Q output: {e}");
+                self.net_notice(&format!("MAP65 UDP: {e}"));
+            }
+        }
+    }
+
+    fn net_notice(&self, text: &str) {
+        let _ = self.event_tx.send(RadioEvent::NetStatus(Some(text.to_string())));
+    }
+
+    /// Send MAP65 its slice of this block.
+    ///
+    /// The window is placed here, on every block, rather than from each of the
+    /// things that can move it (the dial, a pan, a new sample rate, another
+    /// front end): it is a few comparisons, and nothing can be forgotten.
+    fn feed_map65(&mut self, iq: &[Complex32]) {
+        let Some(lane) = self.map65.as_mut() else { return };
+        let cfg = &self.wsjtx_cfg.map65;
+        let (dev_center, dev_rate) = (self.state.center_hz, self.state.sample_rate);
+        let center = map65_center_for(
+            cfg.center_khz,
+            self.state.rx_freq_hz(),
+            dev_center,
+            dev_rate,
+            lane.center_hz,
+        );
+        let Some(center) = center else {
+            // Silence, not an empty window: MAP65 would decode the emptiness.
+            lane.ddc = None;
+            lane.center_hz = None;
+            lane.udp.restart();
+            if !std::mem::replace(&mut lane.out_of_reach, true) {
+                let mhz = cfg.center_khz as f64 / 1000.0;
+                self.net_notice(&format!(
+                    "MAP65: {mhz:.3} MHz ±48 kHz is outside what the receiver covers — \
+                     I/Q output paused"
+                ));
+            }
+            return;
+        };
+        lane.out_of_reach = false;
+        if lane.center_hz != Some(center) {
+            debug!(center, "MAP65 window placed");
+            lane.center_hz = Some(center);
+            lane.udp.restart();
+        }
+        if lane.ddc.as_ref().is_none_or(|(rate, _)| *rate != dev_rate) {
+            lane.ddc = Some((dev_rate, ExactDdc::new(dev_rate, sdroxide_wsjtx::map65::RATE_HZ)));
+            lane.udp.restart();
+        }
+        let Some((_, ddc)) = lane.ddc.as_mut() else { return };
+        ddc.set_offset_hz(center - dev_center);
+        lane.buf.clear();
+        ddc.process(iq, &mut lane.buf);
+        let scale = 32_768.0 * 10f32.powf(cfg.gain_db / 20.0);
+        lane.udp.send(lane.buf.iter().map(|z| (z.re, z.im)), center / 1e6, scale);
+    }
+
     /// Start, retarget or stop the WSJT-X UDP broadcast to match its config.
     fn sync_wsjtx(&mut self) {
         // The N1MM broadcast rides the same configuration and the same call
@@ -7643,6 +7930,7 @@ impl Engine {
         // them that could be forgotten. The decoded-CW output likewise.
         self.sync_n1mm();
         self.sync_cw_text();
+        self.sync_map65();
         let want = self.wsjtx_cfg.enabled;
         let same = self
             .wsjtx
@@ -7945,18 +8233,23 @@ impl Engine {
                     self.psk_report_heard(&call, &grid, audio_hz, snr_db, slot_utc, dial);
                 }
                 DigiAction::RadeCallsign { call, snr_db, freq_hz } => {
-                    // A RADE station identified itself in its End-of-Over
-                    // frame: report hearing it. The reporter pairs the report
+                    // A RADE station identified itself on its text channel:
+                    // report hearing it. The reporter pairs the report
                     // with the frequency we already told it we are on, so
                     // `freq_hz` is only of interest to the log line.
                     debug!(%call, snr_db, freq_hz, "RADE callsign decoded");
                     self.spots.reporter_rx_report(call, snr_db.round().clamp(-128.0, 127.0) as i32);
                 }
-                DigiAction::RadePresence { snr_db } => {
-                    // In sync with an unidentified station: say we are hearing
-                    // *something*, so the far end can see it is being heard
-                    // before either of us knows the other's callsign.
-                    self.spots.reporter_rx_presence(snr_db.round().clamp(-128.0, 127.0) as i32);
+                DigiAction::RadePresence { snr_db, call } => {
+                    // In sync: keep saying we hear the station — by name once
+                    // it has identified itself this over, as FreeDV GUI does,
+                    // or as *something* before, so the far end can see it is
+                    // being heard before either of us knows the other's call.
+                    let snr = snr_db.round().clamp(-128.0, 127.0) as i32;
+                    match call {
+                        Some(call) => self.spots.reporter_rx_report(call, snr),
+                        None => self.spots.reporter_rx_presence(snr),
+                    }
                 }
                 DigiAction::KeyTx => {
                     // An active external ATU owns the transmitter.
@@ -8552,10 +8845,9 @@ impl Engine {
     /// The mode to command the radio in front of us. The operator's mode, with
     /// one exception.
     ///
-    /// Analog SSTV and RADE are phone emissions and follow phone practice
-    /// rather than the digital modes' fixed USB, so on 160/80/40 m the rig has
-    /// to be put in LSB. There is no lower-sideband spelling of `Mode::Sstv` or
-    /// `Mode::Rade` to send — every family's mode map is a table with no dial in
+    /// Analog SSTV is a phone emission and follows phone practice rather than
+    /// the digital modes' fixed USB, so on 160/80/40 m the rig has to be put in
+    /// LSB. There is no lower-sideband spelling of `Mode::Sstv` to send — every family's mode map is a table with no dial in
     /// it — so the translation happens here, at the one place that knows both
     /// the mode and where we are tuned. A rig then echoing LSB back is answered
     /// by the same translation in [`Self::apply_control_update`], so nothing
@@ -10319,19 +10611,24 @@ impl Engine {
                     self.notice(&format!("The radio would not take {key} = {value}: {e}"));
                 }
             }
-            // The radio's own power switch. Nothing else here changes: what
-            // sdroxide believes about a radio that has just been switched off is
-            // the link's business to notice, and the reconnect that follows is
-            // what puts a radio switched back on into a known state.
             // The radio's own power step (the FDM-DUO's menu 34). The source
             // ignores it where the radio has none.
             SetRigPowerStep(code) => self.source.set_power_step(code),
+            // The radio's own power switch. A failed request is said, not only
+            // logged. What the link does across it is the source's business: on
+            // Icom LAN the session stays up through standby, elsewhere the
+            // reconnect that follows puts a radio switched back on into a
+            // known state.
             SetRigPower(on) => {
                 if !self.caps.commands_rig_power {
                     return;
                 }
                 if let Err(e) = self.source.set_rig_power(on) {
                     warn!("switching the radio {}: {e}", if on { "on" } else { "off" });
+                    self.notice(&format!(
+                        "Could not request radio power {}: {e}",
+                        if on { "on" } else { "off" }
+                    ));
                 }
             }
             // The radio's separate receiving antenna, in or out of circuit —
@@ -10542,36 +10839,35 @@ impl Engine {
                 }
             }
             ImportMemories(channels) => {
-                // The engine owns the numbering: an id that came in over the
-                // wire, or out of somebody's file, is not one this list can
-                // trust not to collide with what is already stored.
-                let mut next = self.memories.iter().map(|m| m.id).max().unwrap_or(0) + 1;
-                let mut added = 0usize;
-                for mut m in channels {
-                    let name = m.name.trim().to_string();
-                    if !m.freq_hz.is_finite() || m.freq_hz <= 0.0 {
+                if self.add_memories(channels) > 0 {
+                    self.save_memories();
+                }
+            }
+            AddStandardMemories => {
+                let mut added = 0;
+                for (band, mut chans) in
+                    sdroxide_types::standard_memories::hf_memories(sdroxide_types::region())
+                {
+                    chans.retain(|m| !self.has_memory(m));
+                    if chans.is_empty() {
                         continue;
                     }
-                    // A channel already on the list is not stored twice, so
-                    // re-importing an updated directory adds what is new
-                    // rather than doubling what is not. Frequency and mode
-                    // rather than name: two clubs name the same machine
-                    // differently, and nobody wants it twice for that.
-                    if self
-                        .memories
-                        .iter()
-                        .any(|o| (o.freq_hz - m.freq_hz).abs() < 1.0 && o.mode == m.mode)
-                    {
-                        continue;
+                    let name = band.label();
+                    let known = self.mem_folders.iter().find(|f| f.name == name).map(|f| f.id);
+                    let folder = known.unwrap_or_else(|| {
+                        let id = self.mem_folders.iter().map(|f| f.id).max().unwrap_or(0) + 1;
+                        self.mem_folders.push(MemoryFolder { id, name: name.to_string() });
+                        id
+                    });
+                    for m in &mut chans {
+                        m.folder = Some(folder);
                     }
-                    m.id = next;
-                    m.name = name;
-                    m.repeater = Some(m.repeater.unwrap_or_default().clamped());
-                    next += 1;
-                    self.memories.push(m);
-                    added += 1;
+                    added += self.add_memories(chans);
                 }
                 if added > 0 {
+                    // The folders first: a memory in one not announced yet
+                    // would be listed as unfiled for a moment.
+                    self.save_mem_folders();
                     self.save_memories();
                 }
             }
@@ -10962,6 +11258,10 @@ impl Engine {
                 // The external ATU owns the transmitter.
                 // Block CW key-down, but always allow key-up.
                 if !down || !self.atu_tx_interlocked() {
+                    if down {
+                        // A new CW element starts a fresh power-meter response.
+                        self.tx_power_held = None;
+                    }
                     if let Some(d) = self.digi.as_mut() {
                         d.key_down(down);
                     }
@@ -11761,6 +12061,14 @@ impl Engine {
                     Some(cfg) => self.start_sat_lock(*cfg),
                     None => self.stop_sat_lock(),
                 }
+                // Remembered for the next start: what is running now, which
+                // is nothing after an UNLOCK and also after a lock that could
+                // not start (no elements, no grid) — that one says why, and
+                // a restart would only say it again.
+                let running = self.sat_lock.as_ref().map(|l| &l.cfg);
+                if let Err(e) = self.store.save_sat_lock(running) {
+                    warn!("could not remember the satellite lock: {e}");
+                }
                 return;
             }
             SetRotatorConfig(cfg) => {
@@ -11933,6 +12241,13 @@ impl Engine {
                 // the radio running the configuration on disk, and the trim
                 // is corrected on the next reload either way.
                 self.drive_trim = cfg.tx_drive_trim.clone();
+                // Calibration changes take effect immediately, like the other
+                // live radio settings. Reject an invalid curve rather than
+                // replacing a working calibration with unusable values.
+                match cfg.hpsdr.power_meter.validate() {
+                    Ok(()) => self.power_meter = cfg.hpsdr.power_meter.clone(),
+                    Err(error) => warn!("ignoring invalid HPSDR power calibration: {error}"),
+                }
                 // And the ceiling beside it, live rather than at the next
                 // reopen: the operator setting one is very likely doing it
                 // because the radio is making too much power *now*.
@@ -12606,6 +12921,23 @@ impl Engine {
         }
     }
 
+    /// The RSID burst to send at the start of this transmission, if the
+    /// operator wants one and the mode has a code. Not for TUNE, and not for
+    /// CW: a keyer sends right away, and a burst before every element would
+    /// be wrong.
+    fn rsid_burst_for_transmission(&self) -> Option<RsidTx> {
+        if !self.digi_config.rsid_tx || self.state.tx.tune || self.atu_rf_active() {
+            return None;
+        }
+        let d = self.digi.as_ref()?;
+        let mode = self.state.rx[0].mode;
+        if mode == Mode::Cw || !d.tx_burst_active() {
+            return None;
+        }
+        let id = RsidId::by_name(sdroxide_types::rsid_name(mode, &self.digi_config)?)?;
+        Some(RsidTx::new(d.tx_rate(), d.audio_hz() as f64, id, false, d.tx_peak()))
+    }
+
     /// Target width of the ISM decoder's window.
     ///
     /// Wide enough to hold the whole 868 MHz channel plan with the unusable band
@@ -12857,6 +13189,15 @@ impl Engine {
     /// closed loop against it, and forward it.
     fn poll_qo100(&mut self) {
         let Some(c) = self.qo100.as_ref() else { return };
+        // Only while the beacon is inside what the hardware captures: past the
+        // edge the downconverter folds some other part of the band onto it.
+        let captured = (sdroxide_types::QO100_BEACON_HZ - self.state.center_hz).abs()
+            < self.state.sample_rate / 2.0;
+        if let Some(frame) = c.poll_spectrum()
+            && captured
+        {
+            let _ = self.event_tx.send(RadioEvent::Qo100Spectrum(frame));
+        }
         let Some(mut status) = c.poll() else { return };
 
         let armed = self.state.qo100.enabled && self.state.qo100.auto_apply;
@@ -14108,7 +14449,10 @@ impl Engine {
                 // operator with a bare "address in use".
                 warn!("rigctld server: {e}");
                 let hint = if self.rigctld_cfg.port == 4532 {
-                    format!("{e} — a real rigctld may already own this port")
+                    format!(
+                        "{e} — another radio's rigctld server or a real rigctld may already own \
+                         this port"
+                    )
                 } else {
                     e
                 };
@@ -14224,6 +14568,7 @@ impl Engine {
                 value,
             }),
             cw_peak: self.rigctld_cw_peak(),
+            scanning: self.state.scan.running,
             can_tx: self.caps.is_transmit_capable(),
             rx_ranges: self.caps.freq_ranges_rx.clone(),
             tx_ranges: self.caps.freq_ranges_tx.clone(),
@@ -14298,6 +14643,7 @@ impl Engine {
             cw_peak: self
                 .rigctld_cw_peak()
                 .map(|p| (p.on, p.width_hz.to_bits(), p.gain_db.to_bits())),
+            scanning: self.state.scan.running,
             ranges: (self.caps.freq_ranges_rx.len(), self.caps.freq_ranges_tx.len()),
         }
     }
@@ -18404,6 +18750,39 @@ impl Engine {
     /// it (issue #269) — and that is precisely the case they have to be told
     /// about, because the channels are still there and this screen says they
     /// are not.
+    /// Whether a memory on this frequency and in this mode is stored already.
+    ///
+    /// Frequency and mode rather than name: two clubs name the same machine
+    /// differently, and nobody wants it twice for that.
+    fn has_memory(&self, m: &MemoryChannel) -> bool {
+        self.memories.iter().any(|o| (o.freq_hz - m.freq_hz).abs() < 1.0 && o.mode == m.mode)
+    }
+
+    /// Put `channels` on the list, those already on it left out, and say how
+    /// many were new. Saving is the caller's.
+    ///
+    /// The engine owns the numbering: an id that came in over the wire, or out
+    /// of somebody's file, is not one this list can trust not to collide with
+    /// what is already stored. And a channel already on the list is not stored
+    /// twice, so re-importing an updated directory adds what is new rather than
+    /// doubling what is not.
+    fn add_memories(&mut self, channels: Vec<MemoryChannel>) -> usize {
+        let mut next = self.memories.iter().map(|m| m.id).max().unwrap_or(0) + 1;
+        let mut added = 0;
+        for mut m in channels {
+            if !m.freq_hz.is_finite() || m.freq_hz <= 0.0 || self.has_memory(&m) {
+                continue;
+            }
+            m.id = next;
+            m.name = m.name.trim().to_string();
+            m.repeater = Some(m.repeater.unwrap_or_default().clamped());
+            next += 1;
+            self.memories.push(m);
+            added += 1;
+        }
+        added
+    }
+
     fn save_memories(&mut self) {
         if let Err(e) = sdroxide_config::save_memories(&self.memories) {
             warn!("saving memories: {e}");
@@ -18603,6 +18982,13 @@ impl Engine {
         self.mic = mic;
     }
 
+    /// No front-end decimation at all: audio mode has no IQ to decimate, and a
+    /// source that decimates itself ([`IqSource::front_end_decimation`]) is
+    /// left to do it alone.
+    fn no_front_end_decimation(&self) -> bool {
+        self.audio_mode || !self.source.front_end_decimation()
+    }
+
     /// Set how far the raw IQ is decimated before the receiver sees it.
     ///
     /// The hardware is left streaming exactly as it was: this is not a rate the
@@ -18621,7 +19007,7 @@ impl Engine {
         // the operator's standing choice, and it outlives the front end that
         // happens to be open when they make it.
         self.want_decimation = wanted_decimation(factor);
-        let factor = decimation_for(factor, self.radio_fs, self.audio_mode);
+        let factor = decimation_for(factor, self.radio_fs, self.no_front_end_decimation());
         if factor == self.state.decimation {
             return;
         }
@@ -18657,7 +19043,11 @@ impl Engine {
         self.center_trail.clear();
         self.stream_center_hz = self.source.center_hz();
         self.state.center_hz = self.stream_center_hz;
-        self.rebuild_receive_path(decimation_for(self.want_decimation, rate, audio_mode));
+        self.rebuild_receive_path(decimation_for(
+            self.want_decimation,
+            rate,
+            audio_mode || !self.source.front_end_decimation(),
+        ));
         // Onto AF with the AGC off: the radio's AGC is now the one heard.
         if self.settle_rig_agc() {
             self.push_control_agc();
@@ -19001,7 +19391,8 @@ impl Engine {
         // The decimation is the operator's, so it carries across the swap — but
         // re-asked of the new front end, which may not have the bandwidth to
         // spare for it (or, in audio mode, any IQ to decimate at all).
-        let decimation = decimation_for(self.want_decimation, self.radio_fs, self.audio_mode);
+        let decimation =
+            decimation_for(self.want_decimation, self.radio_fs, self.no_front_end_decimation());
         self.decim = (decimation > 1).then(|| Decimator::new(decimation));
 
         // A swap changes the front end, not the operating position. The mode,
@@ -19051,7 +19442,14 @@ impl Engine {
         // yet — an Icom over LAN whose first reply came after the connect
         // wait. Taken at its word it put both VFOs on 0, clamped them to the
         // bottom of the range and sent the radio there (#576).
-        if state.center_hz > 0.0 && (state.center_hz - self.state.active_freq_hz()).abs() > 1.0 {
+        // A front end that puts its centre somewhere other than the dial on
+        // purpose ([`IqSource::nearest_center_hz`]) is where it was asked to
+        // be when that is the centre it would choose for this dial.
+        let dial = self.state.active_freq_hz();
+        if state.center_hz > 0.0
+            && (state.center_hz - dial).abs() > 1.0
+            && (self.source.nearest_center_hz(dial) - state.center_hz).abs() > 1.0
+        {
             state.vfo_a_hz = state.center_hz;
             state.vfo_b_hz = state.center_hz;
         }
@@ -19984,6 +20382,7 @@ impl Engine {
                     let from = self.digi.as_ref().map_or(48_000.0, |d| d.tx_rate());
                     self.digi_tx_fifo.clear();
                     self.digi_tx_done = false;
+                    self.rsid_burst = self.rsid_burst_for_transmission();
                     self.digi_tx_rs = if (want - from).abs() < 0.5 {
                         None
                     } else {
@@ -20700,13 +21099,14 @@ impl Engine {
         let gain = self.digi.as_ref().map_or(1.0, |d| digi_tx_gain(d.tx_peak()));
         let done = match self.digi_tx_rs.take() {
             // The usual case: the modem already speaks the radio's rate.
-            None => self.digi.as_mut().is_none_or(|d| d.fill_tx_block(out)),
+            None => fill_after_rsid(&mut self.rsid_burst, self.digi.as_deref_mut(), out),
             Some(mut rs) => {
                 // Pull whole modem blocks, resample into a queue, and hand out
                 // exactly what the radio asked for.
                 while self.digi_tx_fifo.len() < out.len() && !self.digi_tx_done {
                     let mut src = vec![0.0f32; out.len()];
-                    let finished = self.digi.as_mut().is_none_or(|d| d.fill_tx_block(&mut src));
+                    let finished =
+                        fill_after_rsid(&mut self.rsid_burst, self.digi.as_deref_mut(), &mut src);
                     self.digi_tx_scratch.clear();
                     rs.push(&src, &mut self.digi_tx_scratch);
                     self.digi_tx_fifo.extend_from_slice(&self.digi_tx_scratch);
@@ -21554,7 +21954,7 @@ impl Engine {
         // a front end with no better place is not asked again on every call.
         let edges = self.source.preselector_edges();
         let crossed = !edges.is_empty()
-            && !crate::source::same_preselector(vfo, self.state.center_hz, edges)
+            && !crate::source::same_preselector(vfo, self.state.center_hz, &edges)
             && (self.lo_centre_for(vfo) - self.state.center_hz).abs() >= 0.5;
         if from_lo > usable || from_lo < self.lo_guard_hz() || crossed {
             self.retune_for_vfo(vfo);
@@ -21670,11 +22070,12 @@ impl Engine {
             vfo_hz,
             offset,
             self.lo_guard_hz(),
-            self.source.preselector_edges(),
+            &self.source.preselector_edges(),
         )
         .into_iter()
+        .map(|c| self.source.nearest_center_hz(c))
         .find(|&c| self.can_tune(c))
-        .unwrap_or(vfo_hz + offset)
+        .unwrap_or_else(|| self.source.nearest_center_hz(vfo_hz + offset))
     }
 
     /// Whether the front end says it can put its LO here. A front end that
@@ -21702,11 +22103,21 @@ impl Engine {
     /// [`Self::retune`], naming `dial_hz` if the tune is refused: on a front end
     /// that parks its LO clear of the VFO the two differ, and the operator
     /// asked for the dial, not for the LO behind it.
+    ///
+    /// A front end that moves the request to the nearest centre it can take
+    /// ([`IqSource::nearest_center_hz`] — the sound-card receiver) always
+    /// lands inside its range, so the range check alone would accept a dial it
+    /// cannot hear at all: 14 MHz on a 192 kHz card. The dial has to fall inside
+    /// the span around the centre it was given as well.
     fn retune_named(&mut self, center_hz: f64, dial_hz: f64) -> bool {
-        if !self.can_tune(center_hz) {
+        let center_hz = self.source.nearest_center_hz(center_hz);
+        let half_span = self.source.sample_rate() / 2.0;
+        let dial_in_span = half_span <= 0.0 || (dial_hz - center_hz).abs() <= half_span;
+        if !self.can_tune(center_hz) || !dial_in_span {
             self.tune_refused(format!(
-                "{:.6} MHz is outside this radio's receive range ({})",
+                "{:.6} MHz {} ({})",
                 dial_hz / 1e6,
+                sdroxide_types::RX_RANGE_REFUSAL,
                 describe_ranges(&self.caps.freq_ranges_rx)
             ));
             return false;
@@ -21757,9 +22168,11 @@ impl Engine {
         }
         self.state.band = Band::containing(good);
         self.update_tuning();
-        let _ = self
-            .event_tx
-            .send(RadioEvent::Notice(Some(format!("{why} — back to {:.6} MHz", good / 1e6))));
+        let _ = self.event_tx.send(RadioEvent::Notice(Some(format!(
+            "{why}{}{:.6} MHz",
+            sdroxide_types::RX_RANGE_BACK_TO,
+            good / 1e6
+        ))));
         let _ = self.event_tx.send(RadioEvent::State(self.state.clone()));
     }
 }
@@ -22131,13 +22544,19 @@ mod rig_mode_class_tests {
     }
 
     /// Analog SSTV reaches a radio that works its own sideband out still called
-    /// SSTV (issue #313), and RADE the same (issue #317), so what is expected
-    /// back has to come from the dial: on 40 m the rig will report LSB, and
-    /// reading the mode alone would call that a class change for ever and
-    /// re-command the mode on every report.
+    /// SSTV (issue #313), so what is expected back has to come from the dial:
+    /// on 40 m the rig will report LSB, and reading the mode alone would call
+    /// that a class change for ever and re-command the mode on every report.
+    /// RADE V2 is USB everywhere, so it expects USB on 40 m as well.
     #[test]
     fn the_phone_modes_expected_class_follows_the_band() {
-        for mode in [Mode::Sstv, Mode::Rade] {
+        assert_eq!(
+            expected_rig_class(Mode::Rade, false, 7_174_000.0),
+            rig_mode_class(Mode::Usb),
+            "RADE on 40 m"
+        );
+        {
+            let mode = Mode::Sstv;
             assert_eq!(
                 expected_rig_class(mode, false, 14_230_000.0),
                 rig_mode_class(Mode::Usb),
@@ -22873,7 +23292,7 @@ fn pool_window_to_frame(
 
 #[cfg(test)]
 mod skim_window_tests {
-    use super::{SKIM_TARGET_HZ, skim_center_for};
+    use super::{SKIM_TARGET_HZ, map65_center_for, skim_center_for};
 
     /// An RX-888 handed the whole half-spectrum: 32.4 MHz of it, centred on
     /// 16.2 MHz because that is the only place a window that wide can sit.
@@ -23001,6 +23420,31 @@ mod skim_window_tests {
         let cur = 14_050_000.0;
         let view = Some((88_000_000.0, 88_200_000.0));
         assert_eq!(skim_center_for(view, 88_100_000.0, WIDE_CENTER, WIDE, WIN, Some(cur)), cur);
+    }
+
+    /// MAP65 is told its centre in whole kHz, holds it while the dial moves
+    /// about inside, and is sent nothing that is not covered.
+    #[test]
+    fn the_map65_window_sits_on_whole_kilohertz_and_holds_still() {
+        const DEV: f64 = 144_300_000.0;
+        const FS: f64 = 768_000.0;
+        let auto = |dial, cur| map65_center_for(0, dial, DEV, FS, cur);
+        assert_eq!(auto(144_125_400.0, None), Some(144_125_000.0));
+        assert_eq!(auto(144_160_000.0, Some(144_125_000.0)), Some(144_125_000.0), "held");
+        assert_eq!(auto(144_170_000.0, Some(144_125_000.0)), Some(144_170_000.0), "moved");
+        // Tuned to the end of the span, the window stops where the I/Q does.
+        assert_eq!(auto(143_920_000.0, None), Some(DEV - (FS - 96_000.0) / 2.0));
+
+        let fixed = |khz, center, fs| map65_center_for(khz, 144_300_000.0, center, fs, None);
+        assert_eq!(fixed(144_125, DEV, FS), Some(144_125_000.0), "wherever the dial is");
+        assert_eq!(fixed(432_065, DEV, FS), None);
+        // A stream no wider than the window can only be sent where it is.
+        assert_eq!(fixed(144_125, 144_125_300.0, 96_000.0), Some(144_125_000.0));
+        assert_eq!(fixed(144_125, 144_130_000.0, 96_000.0), None);
+        assert_eq!(
+            map65_center_for(0, 14_400_000.0, 14_409_700.0, 48_000.0, None),
+            Some(14_410_000.0)
+        );
     }
 }
 
@@ -24431,6 +24875,19 @@ mod tx_voice_tester_tests {
     }
 }
 
+/// TX power ballistics: prompt attack for keyed carriers and short modulation
+/// peaks, with a slower release so the reading remains legible between syllables.
+fn tx_power_ballistics(held: f32, measured: f32, dt: Duration) -> f32 {
+    const ATTACK_S: f32 = 0.015;
+    const RELEASE_S: f32 = 0.300;
+    if !held.is_finite() {
+        return measured;
+    }
+    let tau = if measured > held { ATTACK_S } else { RELEASE_S };
+    let k = 1.0 - (-dt.as_secs_f32() / tau).exp();
+    held + k * (measured - held)
+}
+
 /// An S-meter's ballistics on this engine's own measurement: up quickly, so
 /// a signal coming in shows at once, and back down slowly, as a rig's meter
 /// does, rather than following every block. The demodulator's power average
@@ -24525,5 +24982,35 @@ mod two_tone_tests {
         };
         assert!(rotation(false) > 0.0, "upper sideband should turn positive");
         assert!(rotation(true) < 0.0, "lower sideband should turn negative");
+    }
+}
+
+#[cfg(test)]
+mod rsid_tx_tests {
+    use super::*;
+
+    /// The burst comes first, then the modem. With no modem, the rest is
+    /// silence and the transmission ends after the burst.
+    #[test]
+    fn the_burst_comes_before_the_modem() {
+        let id = RsidId::by_name("MFSK16").unwrap();
+        let len = RsidTx::new(48_000.0, 1500.0, id, false, 0.5).len_samples();
+        let mut burst = Some(RsidTx::new(48_000.0, 1500.0, id, false, 0.5));
+        let mut out = vec![0.0f32; 4096];
+        let mut sent = 0;
+        let mut loud = 0;
+        loop {
+            let done = fill_after_rsid(&mut burst, None, &mut out);
+            sent += out.len();
+            loud += out.iter().filter(|s| s.abs() > 0.1).count();
+            if done {
+                break;
+            }
+            assert!(sent < len + out.len(), "the burst does not end");
+        }
+        assert!(burst.is_none());
+        assert!(sent >= len);
+        // 15 tones out of 25 symbols are sound; the rest is silence.
+        assert!(loud > len / 2 && loud < len * 15 / 25 + 4096, "{loud} of {len}");
     }
 }

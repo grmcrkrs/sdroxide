@@ -51,6 +51,7 @@ mod psk;
 mod rds;
 mod resample;
 pub mod rifp;
+pub mod rsid;
 mod rtty;
 mod rxbp;
 mod sam_mrc;
@@ -79,7 +80,7 @@ pub use binaural::Binaural;
 pub use cessb::Cessb;
 pub use ctcss::{SubToneDetect, golay23_decode, golay23_encode};
 pub use cw::{CwDecoder, CwRx, CwSelfRx, CwTx, morse_decode, morse_encode, text_duration_s};
-pub use ddc::Ddc;
+pub use ddc::{Ddc, ExactDdc};
 pub use decim::{Decimator, FirDecim, HalfbandDecim, RealFirDecim, lowpass_taps};
 pub use demod::{ComplexDcBlock, DcBlock, Demodulator, channel_target, channel_target_at, hd_radio_is_am, make_demod};
 pub use dfnr::DeepFilterNr;
@@ -192,5 +193,17 @@ mod interleave_tests {
 
         // An empty block must not produce a dangling non-empty slice.
         assert!(as_interleaved(&[]).is_empty());
+    }
+}
+
+/// The mode table in `sdroxide-types` must only use names the RSID code
+/// tables know.
+#[cfg(test)]
+mod rsid_names_tests {
+    #[test]
+    fn every_mapped_name_has_a_code() {
+        for name in sdroxide_types::rsid_names() {
+            assert!(crate::rsid::RsidId::by_name(name).is_some(), "{name}");
+        }
     }
 }

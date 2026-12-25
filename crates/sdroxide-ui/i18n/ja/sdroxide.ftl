@@ -677,7 +677,6 @@ settings-net-tls-wss = TLS（wss://）
 settings-net-not-yet-implemented-freedv-gui = 未実装です。FreeDV GUI も同様に平文の ws:// を使います。
 settings-net-reporting = 報告
 settings-net-report-stations-i-decode = デコードした局を報告
-settings-net-sends-rx-report-each-callsign = RADE の End-of-Over フレームから復元された各コールサインについて、rx_report を送信します。
 settings-net-show-other-reporter-stations-spots = 他のレポーター局をスポットとして表示
 settings-net-adds-them-panadapter-overlay-world = それらを FREEDV フィルターの下で、パナダプターのオーバーレイ、世界地図、スポットウィンドウに追加します。
 settings-net-set-your-callsign-grid-general-2 = ⚠ コールサインとグリッドを全般タブで設定してください。両方がなければ接続は閲覧のみになります。他の局は見えますが、あなた自身は表示されません。
@@ -1520,8 +1519,6 @@ settings-radio-receiver-address = 受信機のアドレス
 settings-radio-where-receiver-serves-web-page =
     受信機がウェブページを提供している場所です。アドレス、またはアドレスとポートです。ポートの既定値は 8073 で、これは KiwiSDR 自身の既定値です。
 
-    プロジェクトのプロキシ（something.proxy.kiwisdr.com。公開されているものの約半分）経由で到達する受信機は、代わりにポート 80 で応答します。そのため、明示的に指定してください。「Public SDRs」から受信機を選ぶと、ここは正しく入力されます。
-
     適用で有効になります。
 settings-radio-host-host-port-e-g-3 = ホストまたはホスト:ポート。例：kiwi.example.org:8073
 settings-radio-password = パスワード
@@ -1650,7 +1647,6 @@ settings-radio-how-much-device-holds-before =
 
     適用で有効になります。
 settings-radio-samples = {" "}サンプル
-settings-radio-rx-tx-port = RX / TX ポート
 settings-radio-ad9361-s-rf-port-select = AD9361 の rf_port_select です。標準の Pluto は、それぞれ 1 つずつ配線されているため、そうでないボードを使う場合を除き、ここは空欄のままにしてください。適用で有効になります。
 settings-radio-opens-radio-reads-what-says = 無線機を開き、自身について言うことを読み取り、この特定のボードが持つ同調範囲を報告します。ストリームは開始しません。
 settings-radio-copies-last-session-s-protocol = 直前のセッションのプロトコルトレースをクリップボードにコピーし、バグ報告に使えるようにします。
@@ -2197,9 +2193,10 @@ topbar-transmit-audio-how-hard-mode =
 
     モードごとに保持されます。FT8、RTTY、PSK、MCW はそれぞれ独自に保持します。
 topbar-tx-audio = 送信音声
-topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY のスキマー。バンド全体の信号をデコードし、ウォーターフォールに印を付けます
+topbar-cw-psk-rtty-skimmers-decode = CW / PSK / RTTY / RSID のスキマー。バンド全体の信号をデコードし、ウォーターフォールに印を付けます
 topbar-skimmers = スキマー
 topbar-run-skimmer = このスキマーを実行
+topbar-run-rsid = 表示中のバンド全体で RSID バースト（fldigi のモード識別）を探します。
 topbar-minimum-snr-decoded-signal-needs = デコードされた信号がスポットされるために必要な最小 SNR
 topbar-needs-wideband-iq-source = 広帯域 IQ のソースが必要です
 topbar-cw-decoder = CW デコーダー
@@ -2273,11 +2270,12 @@ topbar-recent-empty =
 topbar-mode = モード
 topbar-recent-more = 他 { $n } 件
 topbar-recent-less = 閉じる
-topbar-mode-tab-voice = 音声
+topbar-mode-tab-voice = 音声 / CW
 topbar-mode-tab-broadcast = 放送
 topbar-mode-tab-keyboard = キーボード
 topbar-mode-tab-weak = 微弱信号
 topbar-mode-tab-utility = ユーティリティ
+topbar-mode-tab-all = すべて
 topbar-mode-legend-tx = 送信可
 topbar-mode-legend-rx = 受信のみ
 topbar-digi-image = 画像
@@ -4521,21 +4519,16 @@ hfdl-dbfs = — dBFS
 ## RADE（src/app/panels/rade.rs）
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = FreeDV V1 デジタル音声
+rade-freedv-digital-voice = FreeDV RADEV2 デジタル音声
 rade-tx = ● TX
 rade-mute-analog = アナログをミュート
 rade-mute-demodulated-audio-so-only = 復調された音声をミュートし、デコードされた音声だけが聞こえるようにします。モデムが再生するものがないときは、そうでなければ生の信号が通されます。そのヒスは、同期する前に交信を見つける手段なので、同調中はこれをオフにしておいてください。
 rade-sync = 同期
 rade-how-far-received-signal-sits = 受信信号が、モデムが予期している位置からどれだけずれているかです。値が大きくても、捕捉ループが追跡するためデコードはされますが、これをゼロに近づけるようにダイヤルを微調整すると、マージンが最も良くなります。
 rade-snr = SNR —
-rade-callsign-station-put-end-over =
-    局がその End-of-Over フレームに入れたコールサインです。RADE の交信の中で、これが送られる唯一の点です。また、FreeDV Reporter にも報告されるため、聞いている局は、あなたが聞いたものとして qso.freedv.org に表示されます。
-
-    信号がなくなった後も 1 分間保持され、自分の交信を始めると消えます。これは受信機がこれまでに聞いたすべての局ではなく、周波数上の局の名前です。
 rade-stop-talking = 話すのを停止
 rade-talk-ptt = 話す (PTT)
-rade-open-close-rade-over-modem = RADE の交信を開始または終了します。モデムは、最初のフレームが出る前に約 120 ms の音声を必要とし、話し終えると終了フレームを送るため、送信はボタンより少し長く続きます。
-rade-rade-v1-occupies-roughly-1060 = RADE V1 はパスバンドのおよそ 1060〜1880 Hz を占有します。上側波帯、または RADE が音声の練習に使い、sdroxide が切り替える 160、80、40 m では下側波帯です。ウォーターフォールの陰影が付いたバンド内に信号を置いてください。そこからはモデムが見つけます。
+rade-open-close-rade-over-modem = RADE の交信を開始または終了します。モデムは、最初のフレームが出る前に約 40 ms の音声を必要とし、話し終えると終了フレームを送るため、送信はボタンより少し長く続きます。
 
 ## フレーム（src/app/frame.rs）
 
@@ -5981,6 +5974,8 @@ textmodem-mt63-not-offered-hint = MT63-1Kと500 Hz長インターリーブは、
 ## Keyboard modes: MFSK (src/app/panels/text_modem.rs)
 textmodem-mfsk-hint = { $label } — { $baud } ボー、{ $tones } トーン、帯域幅 { $bw } Hz{ $caveat }
 textmodem-mfsk-reverse-hint = トーン順序を反転します。送信時とは反対のサイドバンドで受信した局は中心を軸に鏡像になって届き、これをオンにするまでノイズとして受信されます。
+textmodem-txid-hint = 送信のたびに先頭で RSID バーストを送り、fldigi などのソフトがモードを認識できるようにします。
+textmodem-txid-no-code = 送信のたびに先頭で RSID バーストを送ります。この設定には RSID コードがないため、現在は送信されません。
 
 ## Keyboard modes: DominoEX (src/app/panels/text_modem.rs)
 textmodem-domino-hint = { $name } — { $baud } ボー、18トーン、前方誤り訂正なしのインクリメンタル周波数キーイング

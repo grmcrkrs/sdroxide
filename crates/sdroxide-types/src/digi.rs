@@ -628,61 +628,7 @@ pub struct CwStatus {
     pub sent_text: String,
 }
 
-/// Live state of the RADE V1 modem.
-/// Which FreeDV waveform the digital-voice mode runs: RADE (the neural
-/// codec) or one of the classic codec2 modes still heard on the air.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum FreeDvMode {
-    #[default]
-    Rade,
-    M700D,
-    M700E,
-    M1600,
-    /// codec2's OFDM data modems (FreeDATA's waveforms), receive only.
-    DataC0,
-    DataC1,
-    DataC3,
-    DataC4,
-    DataC13,
-    /// The redesigned RADE modem — same neural vocoder, incompatible
-    /// waveform. Last in the enum because postcard numbers variants by
-    /// declaration order: inserting anywhere else renumbers every stored
-    /// configuration written before it existed.
-    RadeV2,
-}
-
-impl FreeDvMode {
-    pub const ALL: [FreeDvMode; 5] =
-        [FreeDvMode::Rade, FreeDvMode::RadeV2, FreeDvMode::M700D, FreeDvMode::M700E, FreeDvMode::M1600];
-
-    /// The data modems, offered as a separate receive-only row.
-    pub const ALL_DATA: [FreeDvMode; 5] = [
-        FreeDvMode::DataC0,
-        FreeDvMode::DataC1,
-        FreeDvMode::DataC3,
-        FreeDvMode::DataC4,
-        FreeDvMode::DataC13,
-    ];
-
-    pub fn is_data(self) -> bool {
-        Self::ALL_DATA.contains(&self)
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            FreeDvMode::Rade => "RADE",
-            FreeDvMode::RadeV2 => "RADEV2",
-            FreeDvMode::M700D => "700D",
-            FreeDvMode::M700E => "700E",
-            FreeDvMode::M1600 => "1600",
-            FreeDvMode::DataC0 => "DATAC0",
-            FreeDvMode::DataC1 => "DATAC1",
-            FreeDvMode::DataC3 => "DATAC3",
-            FreeDvMode::DataC4 => "DATAC4",
-            FreeDvMode::DataC13 => "DATAC13",
-        }
-    }
-}
+/// Live state of the RADE V2 modem.
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct RadeStatus {
@@ -700,11 +646,17 @@ pub struct RadeStatus {
     /// Samples dropped between the engine and the decode thread. Should stay
     /// at zero; anything else means the machine can't keep up.
     pub dropped: u64,
-    /// FreeDV data modes: frames received with a good / bad CRC.
+    /// Tuning indicator. V2 corrects only ±31 Hz of offset; a signal further
+    /// off (up to ~±94 Hz) is detected but never syncs, and this says which
+    /// way: `+1` it is too high in audio frequency, `-1` too low, `0` no
+    /// indication (no signal, in sync, or not enough evidence yet).
     #[serde(default)]
-    pub data_ok: u64,
+    pub mistune: i8,
+    /// Combined sample-clock offset of both stations in ppm, held after the
+    /// over ends. Beyond ±125 ppm one end's sound card or radio is out of spec.
     #[serde(default)]
-    pub data_bad: u64,
+    pub clock_offset_ppm: f32,
+
 }
 
 /// The speed a packet station is running.
@@ -3176,9 +3128,23 @@ pub struct DigiConfig {
     /// shares the front end and adds a code, an interleaver or more carriers.
     #[serde(default)]
     pub psk_coded: PskCoded,
-    /// FreeDV waveform for the RADE mode: RADE itself or classic 700D/700E/1600.
+    /// FT8/FT4: stop calling a station once it is heard working someone
+    /// else, and wait for its next CQ before carrying on. On by default; off
+    /// keeps sending the current message regardless, for a band where the
+    /// station may well be answering several callers in turn.
+    pub hold_when_dx_busy: bool,
+    /// Send an RSID burst at the start of each transmission, so fldigi and
+    /// other programs can find the mode. Only modes that have an RSID code send
+    /// one; see [`crate::rsid_name`].
     #[serde(default)]
-    pub freedv_mode: FreeDvMode,
+    pub rsid_tx: bool,
+    /// The CW decoder switched off: nothing is copied and no processor time
+    /// spent on it, for an operator who reads Morse by ear (#1074). Sending,
+    /// the straight key's read-back and the CW skimmer are not affected.
+    ///
+    /// Appended last: postcard carries this struct by position.
+    pub cw_rx_off: bool,
+
 }
 
 fn default_tnc_host_port() -> u16 {
@@ -3451,7 +3417,10 @@ impl Default for DigiConfig {
             psk_speed: PskSpeed::default(),
             psk_modulation: PskModulation::default(),
             psk_coded: PskCoded::default(),
-            freedv_mode: FreeDvMode::Rade,
+            hold_when_dx_busy: true,
+            rsid_tx: false,
+            cw_rx_off: false,
+
         }
     }
 }

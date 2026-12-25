@@ -673,7 +673,6 @@ settings-net-tls-wss = TLS (wss://)
 settings-net-not-yet-implemented-freedv-gui = Aún no implementado — FreeDV GUI también usa ws:// sin cifrar.
 settings-net-reporting = Informes
 settings-net-report-stations-i-decode = Informar de las estaciones que decodifico
-settings-net-sends-rx-report-each-callsign = Envía un rx_report por cada indicativo recuperado de una trama de fin de turno de RADE.
 settings-net-show-other-reporter-stations-spots = Mostrar otras estaciones de Reporter como spots
 settings-net-adds-them-panadapter-overlay-world = Las añade a la superposición del panadaptador, al mapamundi y a la ventana SPOTS bajo el filtro FREEDV.
 settings-net-set-your-callsign-grid-general-2 = ⚠ Fija tu indicativo y locátor en la pestaña General. Sin ambos, la conexión es de solo lectura: verás a otras estaciones, pero tú no aparecerás.
@@ -1540,8 +1539,6 @@ settings-radio-receiver-address = Dirección del receptor
 settings-radio-where-receiver-serves-web-page =
     Dónde sirve el receptor su página web: una dirección, o una dirección y un puerto. El puerto es por omisión 8073, que es el propio de un KiwiSDR.
 
-    Ten en cuenta que un receptor alcanzado a través del proxy del proyecto (algo.proxy.kiwisdr.com — casi la mitad de los públicos) responde en cambio en el puerto 80, así que indícalo explícitamente. Elegir un receptor de «SDR públicos» lo rellena correctamente.
-
     Surte efecto con Aplicar.
 settings-radio-host-host-port-e-g-3 = host o host:puerto, p. ej. kiwi.example.org:8073
 settings-radio-password = Contraseña
@@ -1670,7 +1667,6 @@ settings-radio-how-much-device-holds-before =
 
     Surte efecto con Aplicar.
 settings-radio-samples = {" "}muestras
-settings-radio-rx-tx-port = Puerto RX / TX
 settings-radio-ad9361-s-rf-port-select = El rf_port_select del AD9361. Un Pluto de serie cablea uno de cada, así que déjalos vacíos salvo que tengas una placa que no lo haga. Surte efecto con Aplicar.
 settings-radio-opens-radio-reads-what-says = Abre la radio, lee lo que dice de sí misma e informa del rango de sintonía que tiene esta placa en concreto. No inicia un flujo.
 settings-radio-copies-last-session-s-protocol = Copia al portapapeles la traza de protocolo de la última sesión, para un informe de error.
@@ -2216,9 +2212,10 @@ topbar-transmit-audio-how-hard-mode =
 
     Se guarda por modo — FT8, RTTY, PSK y MCW guardan cada uno el suyo.
 topbar-tx-audio = Audio TX
-topbar-cw-psk-rtty-skimmers-decode = Skimmers de CW / PSK / RTTY — decodifican señales por toda la banda y las marcan en la cascada
+topbar-cw-psk-rtty-skimmers-decode = Skimmers de CW / PSK / RTTY / RSID — decodifican señales por toda la banda y las marcan en la cascada
 topbar-skimmers = SKIMMERS
 topbar-run-skimmer = Ejecutar este skimmer
+topbar-run-rsid = Buscar ráfagas RSID (identificadores de modo de fldigi) en toda la banda visible.
 topbar-minimum-snr-decoded-signal-needs = SNR mínima que necesita una señal decodificada para ser anotada como spot
 topbar-needs-wideband-iq-source = necesita una fuente IQ de banda ancha
 topbar-cw-decoder = DECODIFICADOR DE CW
@@ -2292,11 +2289,12 @@ topbar-recent-empty =
 topbar-mode = MODO
 topbar-recent-more = { $n } MÁS
 topbar-recent-less = MENOS
-topbar-mode-tab-voice = Voz
+topbar-mode-tab-voice = Voz / CW
 topbar-mode-tab-broadcast = Radiodifusión
 topbar-mode-tab-keyboard = Teclado
 topbar-mode-tab-weak = Señal débil
 topbar-mode-tab-utility = Servicios
+topbar-mode-tab-all = Todos
 topbar-mode-legend-tx = transmite
 topbar-mode-legend-rx = solo recepción
 topbar-digi-image = Imagen
@@ -4530,21 +4528,16 @@ hfdl-dbfs = — dBFS
 ## rade (src/app/panels/rade.rs)
 
 rade-rade = RADE
-rade-freedv-v1-digital-voice = Voz digital FreeDV V1
+rade-freedv-digital-voice = Voz digital FreeDV RADEV2
 rade-tx = ● TX
 rade-mute-analog = SILENCIAR ANALÓGICO
 rade-mute-demodulated-audio-so-only = Silencia el audio demodulado, de modo que solo se oye la voz decodificada. La señal en bruto se deja pasar en caso contrario siempre que el módem no tiene nada que reproducir — ese siseo es como encuentras un turno antes de que se sincronice, así que déjalo desactivado mientras sintonizas.
 rade-sync = SINC
 rade-how-far-received-signal-sits = A qué distancia está la señal recibida de donde la espera el módem. Los valores grandes aún decodifican — el lazo de adquisición los sigue — pero mover el dial para acercar esto a cero da el mejor margen.
 rade-snr = SNR —
-rade-callsign-station-put-end-over =
-    El indicativo que la estación puso en su trama de fin de turno — el único punto de un turno RADE en que se envía uno. Es también lo que se informa a FreeDV Reporter, de modo que una estación que oyes aparece en qso.freedv.org como oída por ti.
-
-    Se mantiene un minuto después de que se va la señal, y se descarta cuando empiezas un turno propio: nombra a la estación que está en la frecuencia, no a todas las que ha oído alguna vez el receptor.
 rade-stop-talking = DEJAR DE HABLAR
 rade-talk-ptt = HABLAR (PTT)
-rade-open-close-rade-over-modem = Abre o cierra un turno RADE. El módem necesita ~120 ms de voz antes de que salga la primera trama, y envía una trama de fin de turno cuando paras, así que la transmisión se prolonga un poco más allá del botón.
-rade-rade-v1-occupies-roughly-1060 = RADE V1 ocupa aproximadamente 1060–1880 Hz de la banda pasante — banda lateral superior, o inferior en 160, 80 y 40 m, donde RADE mantiene la práctica de fonía y sdroxide cambia por ti. Pon la señal dentro de la banda sombreada de la cascada; el módem la encuentra desde ahí.
+rade-open-close-rade-over-modem = Abre o cierra un turno RADE. El módem necesita ~40 ms de voz antes de que salga la primera trama, y envía una trama de fin de turno cuando paras, así que la transmisión se prolonga un poco más allá del botón.
 
 ## frame (src/app/frame.rs)
 
@@ -6023,6 +6016,8 @@ textmodem-mt63-not-offered-hint = MT63-1K y el entrelazado largo de 500 Hz se le
 ## Keyboard modes: MFSK (src/app/panels/text_modem.rs)
 textmodem-mfsk-hint = { $label } — { $baud } baudios, { $tones } tonos, { $bw } Hz de ancho{ $caveat }
 textmodem-mfsk-reverse-hint = Invierte el orden de los tonos. Una estación recibida en la banda lateral opuesta a la de envío llega reflejada respecto a su centro y se lee como ruido hasta que esto se activa.
+textmodem-txid-hint = Enviar una ráfaga RSID antes de cada transmisión, para que fldigi y otros programas reconozcan el modo.
+textmodem-txid-no-code = Enviar una ráfaga RSID antes de cada transmisión. Este ajuste no tiene código RSID, así que ahora no se envía ninguna.
 
 ## Keyboard modes: DominoEX (src/app/panels/text_modem.rs)
 textmodem-domino-hint = { $name } — { $baud } baudios, 18 tonos, manipulación incremental de frecuencia sin corrección de errores directa

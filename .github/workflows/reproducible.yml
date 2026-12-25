@@ -126,7 +126,7 @@ jobs:
           ref: ${{ needs.pins.outputs.tag }}
           submodules: recursive
           path: elsewhere/rebuild
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
           toolchain: ${{ needs.pins.outputs.toolchain }}
           targets: wasm32-unknown-unknown
@@ -134,14 +134,18 @@ jobs:
       # The version the tag's release.yml installs.
       - name: Install trunk
         run: |
-          trunk=$(grep -o 'trunk/releases/download/v[0-9.]*' .github/workflows/release.yml | head -n1 | sed 's|.*/v||')
-          # The hash of each trunk a release has used, so the download is
-          # checked before it runs. A tag with a version not listed here stops
-          # with a message naming it, rather than running an unchecked tool.
-          case "$trunk" in
-            0.21.14) sha=f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b ;;
-            *) echo "::error::no pinned SHA-256 for trunk $trunk; add it to reproducible.yml"; exit 1 ;;
-          esac
+          if [[ -f .github/versions.env ]]; then
+            . .github/versions.env
+            trunk=$TRUNK_VERSION
+            sha=$TRUNK_SHA256
+          else
+            # A tag from before that file; they all used this one.
+            trunk=$(grep -o 'trunk/releases/download/v[0-9.]*' .github/workflows/release.yml | head -n1 | sed 's|.*/v||')
+            case "$trunk" in
+              0.21.14) sha=f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b ;;
+              *) echo "::error::no pinned SHA-256 for trunk $trunk"; exit 1 ;;
+            esac
+          fi
           mkdir -p "$HOME/.local/bin"
           curl -sSfL "https://github.com/trunk-rs/trunk/releases/download/v$trunk/trunk-x86_64-unknown-linux-gnu.tar.gz" \
             -o trunk.tar.gz
@@ -224,7 +228,7 @@ jobs:
       - name: Set up build environment (Windows)
         if: runner.os == 'Windows'
         uses: ./ci/.github/actions/setup-windows-build
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-12-03
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
           toolchain: ${{ needs.pins.outputs.toolchain }}
           targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}

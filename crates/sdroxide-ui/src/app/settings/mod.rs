@@ -50,7 +50,7 @@ use self::radio::{
     settings_icomnet_tab, settings_kiwisdr_tab, settings_lime_tab, settings_perseus_tab,
     settings_pluto_tab, settings_rtlsdr_tab, settings_rtltcp_tab, settings_rx888_tab,
     settings_sdrplay_tab, settings_smartsdr_tab, settings_soapy_devices, settings_soapy_tab,
-    settings_spyserver_tab, settings_tci_tab, settings_usb_audio_tab,
+    settings_soundcard_tab, settings_spyserver_tab, settings_tci_tab, settings_usb_audio_tab,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use self::remote::settings_remote_tab;
@@ -560,6 +560,50 @@ fn transverter_table(ui: &mut egui::Ui, cfg: &mut sdroxide_types::RadioConfig) {
     });
 }
 
+/// Whether the radio's own settings block already ends in a Transmit
+/// section — the interfaces with a transmitter switch.
+fn has_own_transmit_block(cfg: &sdroxide_types::RadioConfig) -> bool {
+    use sdroxide_types::Backend;
+    matches!(cfg.backend, Backend::Pluto | Backend::Lime | Backend::HackRf)
+}
+
+/// Whether the radio being edited offers a transmitter at all, by the switch
+/// its own block carries: a Pluto's RX1 radio, a LimeSDR and a HackRF can be
+/// set to receive only. Read from the edited config, so the page follows the
+/// checkbox at once rather than after Apply.
+fn transmitter_offered(cfg: &sdroxide_types::RadioConfig) -> bool {
+    use sdroxide_types::Backend;
+    match cfg.backend {
+        Backend::Pluto => cfg.pluto.tx_enabled && cfg.pluto.rx == 0,
+        Backend::Lime => cfg.lime.tx_enabled,
+        Backend::HackRf => cfg.hackrf.tx_enabled,
+        _ => true,
+    }
+}
+
+/// The radio's „Apply / reconnect“, orange while something set on this page
+/// has not reached the running radio yet.
+pub(super) fn apply_reconnect_button(
+    ui: &mut egui::Ui,
+    pending: bool,
+    local_engine: bool,
+) -> egui::Response {
+    const PENDING: egui::Color32 = egui::Color32::from_rgb(230, 140, 40);
+    let text = RichText::new(tr!("settings-apply-reconnect"));
+    let button = if pending {
+        egui::Button::new(text.strong().color(egui::Color32::BLACK)).fill(PENDING)
+    } else {
+        egui::Button::new(text)
+    };
+    ui.add(button).on_hover_text(if pending {
+        tr!("settings-apply-pending")
+    } else if local_engine {
+        tr!("settings-switch-interface-now-no-restart")
+    } else {
+        tr!("settings-switch-server-s-radio-interface")
+    })
+}
+
 /// The operator's hard ceiling on transmit drive (issue #504).
 ///
 /// Drawn above the band calibration because it is the other kind of thing: the
@@ -806,6 +850,8 @@ fn iface_opts(soapy_supported: bool) -> Vec<sdroxide_types::Backend> {
     // Nothing to install and nothing to enumerate free — the radio is the two
     // device names picked here.
     opts.push(sdroxide_types::Backend::UsbAudio);
+    // The sound card itself as the receiver — same device list, no radio.
+    opts.push(sdroxide_types::Backend::SoundCard);
     // Case-folded so HackRF lands under H beside HPSDR rather than after
     // it, which a byte-order sort would do.
     opts.sort_by_key(|b| b.label().to_ascii_lowercase());
@@ -826,6 +872,7 @@ fn free_device_probe(backend: sdroxide_types::Backend) -> Option<sdroxide_types:
     Some(match backend {
         B::Cat => P::RadioAudio,
         B::UsbAudio => P::RadioAudio,
+        B::SoundCard => P::RadioAudio,
         B::RtlSdr => P::RtlSdr,
         B::Rx888 => P::Rx888,
         B::AirspyHf => P::AirspyHf,
@@ -1757,8 +1804,6 @@ impl SdroxideApp {
                 self.set_map_relief(self.ui_settings.map_relief);
             }
             persist_ui_settings(&self.ui_settings);
-            // The channel plans follow on this frame, like the region below.
-            crate::widgets::channels::set_country(self.ui_settings.country);
         }
         if &speech_edit != self.speech.settings() {
             // Live too: rate and volume reach the running worker, and only a
@@ -1988,14 +2033,15 @@ impl SdroxideApp {
                         ui.label(tr!("settings-country"));
                         let fixed = |c: Country| match c {
                             Country::Germany => tr!("settings-country-germany"),
+                            Country::Austria => tr!("settings-country-austria"),
                             Country::Off | Country::System => tr!("settings-country-off"),
                         };
-                        // "Like this computer" names what it comes to, so the
+                        // "By callsign" names what it comes to, so the
                         // operator sees which plans that is without picking.
                         let name = |c: Country| match c {
                             Country::System => tr!(
                                 "settings-country-system",
-                                country = fixed(resolve(Country::System))
+                                country = fixed(resolve(Country::System, &io.digi_edit.my_call))
                             ),
                             c => fixed(c),
                         };
@@ -2097,6 +2143,19 @@ impl SdroxideApp {
                     )
                 });
                 let site = io.rx_site.get_or_insert_with(|| cfg.rx_site.clone());
+                // What is set here but not yet on the running radio: the fields
+                // only Apply writes (converter, ranges, antenna site), and a
+                // Pluto transmitter switch that differs from what the open
+                // interface publishes. Lights the Apply buttons orange.
+                let tx_pending = self.caps.is_some()
+                    && cfg.backend == Backend::Pluto
+                    && cfg.pluto.rx == 0
+                    && cfg.pluto.tx_enabled != self.tx_capable();
+                let pending = tx_pending
+                    || *converter != cfg.converter_offset_hz
+                    || ranges.0 != sdroxide_types::format_freq_ranges(&cfg.freq_ranges_rx)
+                    || ranges.1 != sdroxide_types::format_freq_ranges(&cfg.freq_ranges_tx)
+                    || *site != cfg.rx_site;
                 egui::Grid::new("iface-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label(RichText::new(tr!("settings-radio-interface")).strong());
                     // Switching the far end's interface is allowed: the device
@@ -2137,6 +2196,19 @@ impl SdroxideApp {
                         ui.label(backend.tr()).on_hover_text(tr!(
                             "settings-waiting-machine-radio-attached-interface"
                         ));
+                    }
+                    ui.end_row();
+
+                    // Apply at the top as well as at the foot of the page: the
+                    // converter and the interface are chosen up here, and the
+                    // only other APPLY in sight at the foot is the relay's.
+                    // Why: HDZ 2026-12-04: „der übernehmen knopf unten an der
+                    //      seite übernimmt nichts“ (it was the relay's), then
+                    //      „der knopf muss oben … mit übernehmen oder wenigstens
+                    //      in orange oder deutlich werden, der nervt“.
+                    ui.label("");
+                    if apply_reconnect_button(ui, pending, io.local_engine).clicked() {
+                        *io.apply_iface = true;
                     }
                     ui.end_row();
 
@@ -2415,42 +2487,6 @@ impl SdroxideApp {
 
                 self.settings_panadapter(ui, cfg);
 
-                // Transmit EQ: mic/modulator-path DSP, not a device feature.
-                // It applies the same way regardless of which interface is
-                // selected above, so it sits here rather than in one of the
-                // per-backend sections below.
-                if self.tx_capable() {
-                    let was = (cfg.tx_drive_max, cfg.tx_drive_trim.clone());
-                    drive_ceiling_row(ui, cfg);
-                    drive_trim_table(ui, cfg);
-                    cmds.extend(drive_limits_edit(&was, cfg));
-                    ui.separator();
-                    ui.label(
-                        RichText::new(tr!("settings-transmit-audio"))
-                            .size(14.0)
-                            .strong()
-                            .color(crate::theme::CYAN()),
-                    );
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        let voice = &self.state.tx.voice;
-                        let on = if voice.bypass {
-                            tr!("settings-bypassed")
-                        } else if voice.active() {
-                            tr!("settings-use")
-                        } else {
-                            tr!("settings-every-stage-off")
-                        };
-                        if ui
-                            .button(tr!("settings-open-tx-audio"))
-                            .on_hover_text(tr!("settings-microphone-processing-chain-gate-eq"))
-                            .clicked()
-                        {
-                            *io.open_tx_audio = true;
-                        }
-                        ui.label(RichText::new(tr!("settings-tx-audio-chain", state = on)).weak());
-                    });
-                }
                 ui.separator();
 
                 // Read out before the match: the arms below hand `io.radio_edit`
@@ -2476,14 +2512,21 @@ impl SdroxideApp {
                             io.can_probe,
                         );
                     }
-                    Backend::Hpsdr => settings_hpsdr_tab(
-                        ui,
-                        &self.hpsdr_devices,
-                        io.radio_edit,
-                        io.hpsdr_discover,
-                        io.can_probe,
-                        cmds,
-                    ),
+                    Backend::Hpsdr => {
+                        let detector_readings = self.meters.as_ref().and_then(|meters| {
+                            let tx = meters.tx.as_ref()?;
+                            Some((tx.fwd_detector?, tx.rev_detector?))
+                        });
+                        settings_hpsdr_tab(
+                            ui,
+                            &self.hpsdr_devices,
+                            io.radio_edit,
+                            io.hpsdr_discover,
+                            io.can_probe,
+                            detector_readings,
+                            cmds,
+                        )
+                    }
                     Backend::Cat => settings_cat_tab(
                         ui,
                         &self.serial_ports,
@@ -2503,6 +2546,13 @@ impl SdroxideApp {
                         self.radio_audio_devices
                             .as_ref()
                             .map(|(i, o)| (i.as_slice(), o.as_slice())),
+                        io.radio_edit,
+                        io.apply_iface,
+                        io.can_probe,
+                    ),
+                    Backend::SoundCard => settings_soundcard_tab(
+                        ui,
+                        self.radio_audio_devices.as_ref().map(|(i, _)| i.as_slice()),
                         io.radio_edit,
                         io.apply_iface,
                         io.can_probe,
@@ -2545,6 +2595,8 @@ impl SdroxideApp {
                         io.pluto_copy_report,
                         &self.pluto_test_result,
                         io.can_probe,
+                        tx_pending,
+                        io.apply_iface,
                         cmds,
                     ),
                     Backend::RtlSdr => settings_rtlsdr_tab(
@@ -2712,21 +2764,66 @@ impl SdroxideApp {
                         );
                     }
                 }
+                // Transmit after the radio, not above it: the per-band drive and
+                // the transmit audio are settings for a transmitter the radio
+                // block above has to offer first — and on a Pluto, LimeSDR or
+                // HackRF has a switch for. Left out as soon as that switch is
+                // off, before Apply, so the page never shows drive tables for a
+                // transmitter that has just been switched away.
+                // Why: HDZ 2026-12-04: „oben noch etwas über die sendeempfindlichkeit
+                //      je band und weiter unten … den selektor … der darüber
+                //      entscheidet ob überhaupt gesendet werden soll, dass besser
+                //      aufräumen“.
+                if let Some(cfg) = io.radio_edit.as_mut()
+                    && self.tx_capable()
+                    && transmitter_offered(cfg)
+                {
+                    // A radio whose block ends in a Transmit section of its own
+                    // (the switch, gain, port) is continued, not headed twice.
+                    if has_own_transmit_block(cfg) {
+                        ui.add_space(6.0);
+                    } else {
+                        ui.separator();
+                        ui.label(
+                            RichText::new(tr!("settings-transmit"))
+                                .size(14.0)
+                                .strong()
+                                .color(crate::theme::CYAN()),
+                        );
+                        ui.add_space(4.0);
+                    }
+                    let was = (cfg.tx_drive_max, cfg.tx_drive_trim.clone());
+                    drive_ceiling_row(ui, cfg);
+                    drive_trim_table(ui, cfg);
+                    cmds.extend(drive_limits_edit(&was, cfg));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(tr!("settings-transmit-audio")).strong());
+                    ui.horizontal_wrapped(|ui| {
+                        let voice = &self.state.tx.voice;
+                        let on = if voice.bypass {
+                            tr!("settings-bypassed")
+                        } else if voice.active() {
+                            tr!("settings-use")
+                        } else {
+                            tr!("settings-every-stage-off")
+                        };
+                        if ui
+                            .button(tr!("settings-open-tx-audio"))
+                            .on_hover_text(tr!("settings-microphone-processing-chain-gate-eq"))
+                            .clicked()
+                        {
+                            *io.open_tx_audio = true;
+                        }
+                        ui.label(RichText::new(tr!("settings-tx-audio-chain", state = on)).weak());
+                    });
+                }
                 ui.separator();
                 ui.horizontal(|ui| {
                     // The same button either way: it reopens whichever radio
                     // the engine has, on the settings just edited — including a
                     // different interface, which from a remote client is how a
                     // headless station is moved from one device to another.
-                    if ui
-                        .button(tr!("settings-apply-reconnect"))
-                        .on_hover_text(if io.local_engine {
-                            tr!("settings-switch-interface-now-no-restart")
-                        } else {
-                            tr!("settings-switch-server-s-radio-interface")
-                        })
-                        .clicked()
-                    {
+                    if apply_reconnect_button(ui, pending, io.local_engine).clicked() {
                         *io.apply_iface = true;
                     }
                     // Labels in a horizontal row default to Extend; wrap so a
@@ -3481,12 +3578,15 @@ impl SdroxideApp {
                 self.input.last_tmate2.clone(),
             ),
             SettingsTab::Servers => {
+                let radios = self.tci_radios();
                 settings_rigctld_tab(
                     ui,
                     io.rigctld_edit,
                     self.rigctld_seeded,
                     &self.rigctld_status,
+                    &radios,
                     io.rigctld_apply,
+                    io.radio_tabs,
                 );
                 ui.add_space(12.0);
                 ui.separator();
@@ -3497,7 +3597,7 @@ impl SdroxideApp {
                     self.tci_srv_seeded,
                     self.tci_srv_cfg.as_ref(),
                     &self.tci_srv_status,
-                    &self.tci_radios(),
+                    &radios,
                     io.tci_srv_apply,
                     io.radio_tabs,
                 );
@@ -3923,6 +4023,7 @@ impl SdroxideApp {
                     // This radio's own from this tab, current this frame; the
                     // others as the shell last published them.
                     tci: if own { self.tci_brief() } else { c.tci },
+                    rigctld: if own { self.rigctld_brief() } else { c.rigctld },
                     own,
                 }
             })
