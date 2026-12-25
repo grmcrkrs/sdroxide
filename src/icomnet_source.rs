@@ -1183,6 +1183,46 @@ impl IcomNetSource {
                 } else {
                     self.audio_starved_since = None;
                 }
+                // DIAG(test88): delivery-yield probe — asked vs delivered, ring state.
+                {
+                    use std::cell::Cell;
+                    thread_local! {
+                        static DIAG_AT: Cell<Option<Instant>> = const { Cell::new(None) };
+                        static ASKED: Cell<u64> = const { Cell::new(0) };
+                        static GOT: Cell<u64> = const { Cell::new(0) };
+                        static CALLS: Cell<u64> = const { Cell::new(0) };
+                        static ZEROS: Cell<u64> = const { Cell::new(0) };
+                    }
+                    ASKED.with(|c| c.set(c.get() + buf.len() as u64));
+                    GOT.with(|c| c.set(c.get() + n as u64));
+                    CALLS.with(|c| c.set(c.get() + 1));
+                    if n == 0 { ZEROS.with(|c| c.set(c.get() + 1)); }
+                    let fire = DIAG_AT.with(|c| {
+                        let now = Instant::now();
+                        if c.get().is_none_or(|t| now.duration_since(t) > Duration::from_secs(3)) {
+                            c.set(Some(now));
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    if fire {
+                        let (asked, got, calls, zeros) = (ASKED.with(|c| c.get()), GOT.with(|c| c.get()), CALLS.with(|c| c.get()), ZEROS.with(|c| c.get()));
+                        ASKED.with(|c| c.set(0));
+                        GOT.with(|c| c.set(0));
+                        CALLS.with(|c| c.set(0));
+                        ZEROS.with(|c| c.set(0));
+                        tracing::info!(
+                            asked,
+                            got,
+                            calls,
+                            zeros,
+                            ring_fill = self.audio.slots(),
+                            primed = self.audio_primed,
+                            "DIAG icom drain"
+                        );
+                    }
+                }
                 n
             }
             IcomRxSource::If12k => {

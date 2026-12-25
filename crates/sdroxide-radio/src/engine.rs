@@ -1945,6 +1945,11 @@ impl StereoMixer {
         }
     }
 
+    /// DIAG(test88): occupancy probe — main queue depth, ring free slots, ring capacity.
+    fn diag(&self) -> (usize, usize, usize) {
+        (self.main_q.len(), self.out.slots(), self.out.buffer().capacity())
+    }
+
     /// Which speaker channels to play to. See [`sdroxide_types::AudioRoute`].
     fn set_route(&mut self, route: sdroxide_types::AudioRoute) {
         self.route = route;
@@ -7155,6 +7160,53 @@ impl Engine {
         if let Some(mixer) = self.mixer.as_mut() {
             mixer.push(&self.audio_play, right, &self.audio_play_rec, None);
         }
+        // DIAG(test88): periodic chain-level probe for the audio_mode silence hunt.
+        {
+            use std::cell::Cell;
+            thread_local! {
+                static DIAG_AT: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+            }
+            let fire = DIAG_AT.with(|c| {
+                let now = std::time::Instant::now();
+                if c.get().is_none_or(|t| now.duration_since(t) > std::time::Duration::from_secs(3)) {
+                    c.set(Some(now));
+                    true
+                } else {
+                    false
+                }
+            });
+            if fire {
+                let rms = if self.audio_re.is_empty() {
+                    0.0
+                } else {
+                    (self.audio_re.iter().map(|s| s * s).sum::<f32>() / self.audio_re.len() as f32).sqrt()
+                };
+                let prms = if self.audio_play.is_empty() {
+                    0.0
+                } else {
+                    (self.audio_play.iter().map(|s| s * s).sum::<f32>() / self.audio_play.len() as f32).sqrt()
+                };
+                let rx0 = &self.state.rx[0];
+                let (mq, slots, cap) = match self.mixer.as_ref() {
+                    Some(m) => m.diag(),
+                    None => (usize::MAX, usize::MAX, usize::MAX),
+                };
+                tracing::info!(
+                    in_len = iq.len(),
+                    re_len = self.audio_re.len(),
+                    re_rms = rms,
+                    play_len = self.audio_play.len(),
+                    play_rms = prms,
+                    vol = rx0.volume,
+                    muted = rx0.muted,
+                    mixer = self.mixer.is_some(),
+                    main_q = mq,
+                    ring_free = slots,
+                    ring_cap = cap,
+                    "DIAG audio_mode chain"
+                );
+            }
+        }
     }
 
     /// The receive stage for audio that arrives *as* audio rather than being
@@ -8680,6 +8732,11 @@ impl Engine {
         // session a port whose other end has gone.
         self.packet_port = None;
         self.tnc_port = None;
+        // Drop the old controller BEFORE building its replacement, not as the
+        // assignment's side effect: `make_digi` would otherwise open the new
+        // modem while the old one still holds it — a one-per-process modem
+        // (RADE's) answers that with AlreadyOpen every time.
+        self.digi = None;
         self.digi = Some(self.make_digi(mode, tap_rate));
         // The new controller starts at the mode's default 1500 Hz whatever the
         // last one was on, so the band's stored offset has to be applied again.

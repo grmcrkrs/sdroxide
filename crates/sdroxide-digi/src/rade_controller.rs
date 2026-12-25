@@ -45,6 +45,14 @@ pub struct RadeController {
     /// `None` when the modem could not be opened — the mode then behaves as a
     /// plain SSB receiver rather than taking the app down.
     worker: Option<RadeWorker>,
+    /// The rate the worker is built for, kept so a failed open can be retried:
+    /// the modem is one-per-process, and a controller that lost the race at
+    /// startup — another engine tearing its own down at that moment — would
+    /// otherwise stay deaf for the rest of the session.
+    tap_rate: f64,
+    /// When the open was last retried, so the retry is paced rather than
+    /// hammered on every poll.
+    retry_at: Option<std::time::Instant>,
 
     tx_active: bool,
     keyed: bool,
@@ -89,6 +97,8 @@ impl RadeController {
         RadeController {
             cfg,
             worker,
+            tap_rate,
+            retry_at: None,
             tx_active: false,
             keyed: false,
             tx_done: false,
@@ -181,13 +191,36 @@ impl DigiEngine for RadeController {
 
     /// With the panel's analog mute set, the raw signal is silenced whenever
     /// the decoder has nothing to play — out of sync, and while transmitting.
+    /// Not when there is no decoder: a modem that failed to open must not turn
+    /// that failure into a silent receiver with nothing to say why.
     fn mutes_analog_audio(&self) -> bool {
-        self.cfg.rade_mute_analog
+        self.cfg.rade_mute_analog && self.worker.is_some()
     }
 
     fn poll(&mut self, now: SystemTime, dial_hz: f64) -> Vec<DigiAction> {
         let mut actions = Vec::new();
         self.dial_hz = dial_hz;
+        // A modem that lost the one-per-process race at startup — the previous
+        // engine's worker still closing when this one opened — is retried
+        // rather than left deaf for the session. Paced: an open attempt is not
+        // cheap, and the failure mode this covers clears in seconds.
+        if self.worker.is_none()
+            && self
+                .retry_at
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2))
+        {
+            self.retry_at = Some(std::time::Instant::now());
+            match RadeWorker::new(self.tap_rate, OUT_RATE) {
+                Ok(w) => {
+                    w.set_callsign(&self.cfg.my_call);
+                    self.worker = Some(w);
+                    self.status_dirty = true;
+                }
+                Err(e) => {
+                    tracing::debug!(?e, "RADE modem still not available");
+                }
+            }
+        }
         if self.tx_active && !self.keyed {
             self.keyed = true;
             self.tx_done = false;
