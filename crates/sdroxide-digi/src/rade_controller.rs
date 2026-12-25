@@ -21,7 +21,6 @@ use std::time::SystemTime;
 
 use sdroxide_rade::RadeWorker;
 use sdroxide_types::{DigiConfig, DigiStatus, Mode, QsoStep, RadeStatus, TranscriptLine};
-use tracing::error;
 
 use crate::DigiEngine;
 use crate::controller::DigiAction;
@@ -53,6 +52,12 @@ pub struct RadeController {
     /// When the open was last retried, so the retry is paced rather than
     /// hammered on every poll.
     retry_at: Option<std::time::Instant>,
+    /// Last time receive audio actually flowed through this controller. What
+    /// separates the live engine from the idle ones: an engine with no radio
+    /// behind it never feeds its digi, so this is the arbitration for the
+    /// one-per-process modem — and the signal to release it again once the
+    /// stream goes away.
+    last_rx_at: Option<std::time::Instant>,
 
     tx_active: bool,
     keyed: bool,
@@ -83,22 +88,20 @@ pub struct RadeController {
 
 impl RadeController {
     pub fn new(cfg: DigiConfig, tap_rate: f64) -> Self {
-        let worker = match RadeWorker::new(tap_rate, OUT_RATE) {
-            Ok(w) => Some(w),
-            Err(e) => {
-                error!(?e, "could not start the RADE modem; audio will pass through");
-                None
-            }
-        };
-        if let Some(w) = worker.as_ref() {
-            w.set_callsign(&cfg.my_call);
-        }
+        // The modem is opened lazily on the first receive audio — see
+        // `on_rx_audio`. Every configured radio spawns an engine at startup
+        // and each restores the mode it was last in, so several controllers
+        // can exist in RADE at once while the modem is one-per-process: an
+        // idle engine opening it at construction holds it hostage while the
+        // radio the operator is actually using gets AlreadyOpen forever.
+        let worker = None;
         let last_status = build_status(&cfg, false, None, None);
         RadeController {
             cfg,
             worker,
             tap_rate,
             retry_at: None,
+            last_rx_at: None,
             tx_active: false,
             keyed: false,
             tx_done: false,
@@ -169,6 +172,27 @@ impl DigiEngine for RadeController {
         if self.keyed {
             return; // our own transmit audio is not a signal to decode
         }
+        if tap.is_empty() {
+            return;
+        }
+        self.last_rx_at = Some(std::time::Instant::now());
+        if self.worker.is_none()
+            && self
+                .retry_at
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2))
+        {
+            self.retry_at = Some(std::time::Instant::now());
+            match RadeWorker::new(self.tap_rate, OUT_RATE) {
+                Ok(w) => {
+                    w.set_callsign(&self.cfg.my_call);
+                    self.worker = Some(w);
+                    self.status_dirty = true;
+                }
+                Err(e) => {
+                    tracing::debug!(?e, "RADE modem still not available");
+                }
+            }
+        }
         if let Some(w) = self.worker.as_mut() {
             w.push_rx(tap);
         }
@@ -200,26 +224,20 @@ impl DigiEngine for RadeController {
     fn poll(&mut self, now: SystemTime, dial_hz: f64) -> Vec<DigiAction> {
         let mut actions = Vec::new();
         self.dial_hz = dial_hz;
-        // A modem that lost the one-per-process race at startup — the previous
-        // engine's worker still closing when this one opened — is retried
-        // rather than left deaf for the session. Paced: an open attempt is not
-        // cheap, and the failure mode this covers clears in seconds.
-        if self.worker.is_none()
+        // Release the modem when this controller's stream has gone away:
+        // receive audio stops flowing when the radio disconnects or the
+        // operator moves to another engine, and an idle controller holding the
+        // one-per-process modem is exactly the startup race this used to lose.
+        // Not while transmitting — receive audio pauses for the over, and the
+        // modem is still the session's own.
+        if self.worker.is_some()
+            && !self.tx_active
             && self
-                .retry_at
-                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(2))
+                .last_rx_at
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(5))
         {
-            self.retry_at = Some(std::time::Instant::now());
-            match RadeWorker::new(self.tap_rate, OUT_RATE) {
-                Ok(w) => {
-                    w.set_callsign(&self.cfg.my_call);
-                    self.worker = Some(w);
-                    self.status_dirty = true;
-                }
-                Err(e) => {
-                    tracing::debug!(?e, "RADE modem still not available");
-                }
-            }
+            self.worker = None;
+            self.status_dirty = true;
         }
         if self.tx_active && !self.keyed {
             self.keyed = true;

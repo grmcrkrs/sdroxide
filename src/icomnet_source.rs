@@ -805,7 +805,11 @@ impl IcomNetSource {
             // radio-side stall from a consumer-side one.
             let counters = self.dev.trace().counters();
             let unhealthy = wire > 0 && !(46_000..=50_000).contains(&wire);
-            let busy = counters.audio_ring_dropped > 0 || self.starve_events > 0;
+            let busy = counters.audio_ring_dropped > 0
+                || self.starve_events > 0
+                || counters.audio_gaps > 0
+                || counters.audio_reordered > 0
+                || counters.audio_late > 0;
             if (unhealthy || busy)
                 && self.wire_log_at.map_or(true, |t| t.elapsed() > Duration::from_secs(5))
             {
@@ -813,6 +817,10 @@ impl IcomNetSource {
                     wire,
                     ring_dropped = counters.audio_ring_dropped,
                     starve_events = self.starve_events,
+                    gaps = counters.audio_gaps,
+                    fill_samples = counters.audio_fill_samples,
+                    reordered = counters.audio_reordered,
+                    late = counters.audio_late,
                     "Icom LAN audio health"
                 );
                 self.wire_log_at = Some(Instant::now());

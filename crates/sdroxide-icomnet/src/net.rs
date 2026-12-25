@@ -20,6 +20,7 @@
 //! must not allocate. CI-V frames move through `crossbeam_channel`, because
 //! they are bursty, small, and want a queue rather than a ring.
 
+use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddrV4, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -382,6 +383,129 @@ const CIV_PENDING_MAX: usize = 64;
 const STANDBY_SETTLE: Duration = Duration::from_secs(2);
 
 /// Put one CI-V frame on the CI-V stream.
+/// Sequence-ordered playout for receive audio.
+///
+/// UDP can reorder, and the retransmit layer recovers lost packets late — but
+/// the ring the consumer reads is a plain FIFO, so pushing samples in arrival
+/// order scrambles the sample stream in both cases. A vocoder modem like
+/// RADE's cannot survive that — its frames assume contiguous time — where a
+/// voice listener barely notices and even FT8 shrugs it off. Packets wait here
+/// by sequence number for one retransmit window, release in order, and a
+/// sequence the retransmit never recovered is filled with silence of the
+/// missing packet's length: a lost packet then costs a hole its own size
+/// instead of time-compressing everything after it.
+struct Playout {
+    pending: BTreeMap<u16, (Vec<f32>, Instant)>,
+    /// Sequence number of the next packet to release.
+    next: Option<u16>,
+    /// When the gap at `next` was first noticed — retransmits get this long.
+    gap_since: Option<Instant>,
+    /// Length of the most recent packet's decoded audio, the estimate for a
+    /// fill. Packet size is constant within a stream in practice.
+    last_len: usize,
+    /// Counts for the health log: holes filled, samples fabricated into them,
+    /// packets that arrived out of order (and were corrected), packets that
+    /// arrived after their hole was already filled.
+    gaps: u64,
+    fill_samples: u64,
+    reordered: u64,
+    late: u64,
+}
+
+impl Playout {
+    /// How long a packet waits before release. One retransmit period plus the
+    /// round trip: long enough for a lost packet's replacement to arrive, short
+    /// enough that the added latency stays under the downstream jitter prime.
+    const HOLD: Duration = Duration::from_millis(120);
+    /// A sequence this far ahead of what is expected is not a gap to fill —
+    /// the stream restarted or a burst loss is beyond repair; resynchronise.
+    const RESYNC_AHEAD: u16 = 200;
+
+    fn new() -> Playout {
+        Playout {
+            pending: BTreeMap::new(),
+            next: None,
+            gap_since: None,
+            last_len: 0,
+            gaps: 0,
+            fill_samples: 0,
+            reordered: 0,
+            late: 0,
+        }
+    }
+
+    /// Offer one received packet's decoded audio, in wire sequence `seq`.
+    fn accept(&mut self, seq: u16, pcm: Vec<f32>) {
+        if let Some(next) = self.next {
+            if (seq.wrapping_sub(next) as i16) < 0 {
+                // Behind the playout point: its hole is already filled or its
+                // place long played. Playing it now would corrupt the order it
+                // was meant to repair.
+                self.late += 1;
+                return;
+            }
+            if seq.wrapping_sub(next) > Playout::RESYNC_AHEAD {
+                self.pending.clear();
+                self.next = None;
+                self.gap_since = None;
+            }
+        }
+        if let Some(&top) = self.pending.keys().next_back() {
+            if (seq.wrapping_sub(top) as i16) < 0 {
+                // Arrived after a newer packet — plain reordering, corrected
+                // here by construction.
+                self.reordered += 1;
+            }
+        }
+        if !pcm.is_empty() {
+            self.last_len = pcm.len();
+        }
+        self.pending.insert(seq, (pcm, Instant::now()));
+    }
+
+    /// Release what is due into the consumer ring. Returns the samples in
+    /// contiguous sequence order, with silence inserted for unrecovered gaps.
+    fn drain(&mut self, out: &mut Vec<f32>) {
+        loop {
+            let Some(next) = self.next else {
+                // Not started: the first packet to arrive opens the stream.
+                let Some((&seq, _)) = self.pending.iter().next() else { return };
+                self.next = Some(seq);
+                continue;
+            };
+            let Some((pcm, at)) = self.pending.get(&next) else {
+                // A gap. Retransmits get one window to fill it; after that the
+                // hole is fabricated at the missing packet's estimated length
+                // so everything after it keeps its place in time.
+                if self.pending.is_empty() {
+                    // Nothing ahead of the gap either — the stream has simply
+                    // paused (or ended); there is nothing to correct yet.
+                    self.gap_since = None;
+                    return;
+                }
+                let since = self.gap_since.get_or_insert_with(Instant::now);
+                if since.elapsed() < Playout::HOLD {
+                    return;
+                }
+                let fill = self.last_len.max(1);
+                out.extend(std::iter::repeat_n(0.0, fill));
+                self.gaps += 1;
+                self.fill_samples += fill as u64;
+                self.next = Some(next.wrapping_add(1));
+                self.gap_since = None;
+                continue;
+            };
+            if at.elapsed() < Playout::HOLD {
+                return;
+            }
+            let (pcm, _) = self.pending.remove(&next).unwrap();
+            out.extend_from_slice(&pcm);
+            self.next = Some(next.wrapping_add(1));
+            self.gap_since = None;
+        }
+    }
+}
+
 fn send_civ(c: &mut Stream, frame: &[u8], inner_seq: &mut u16, trace: &Trace) {
     trace.civ_tx(frame);
     let (a, b) = c.ids();
@@ -459,6 +583,8 @@ impl SessionThread {
         let mut rate_window = Instant::now();
         let mut rate_frames: u32 = 0;
         let mut pcm = Vec::<f32>::with_capacity(4096);
+        let mut playout = Playout::new();
+        let mut playout_out = Vec::<f32>::with_capacity(8192);
         let mut tx_bytes = Vec::<u8>::with_capacity(proto::AUDIO_CHUNK);
         let mut tx_scratch = vec![0f32; proto::AUDIO_CHUNK / 2];
         let mut buf = Vec::<u8>::with_capacity(2048);
@@ -790,15 +916,8 @@ impl SessionThread {
                                 pcm.clear();
                                 proto::decode_pcm(codec, payload, &mut pcm);
                                 rate_frames += pcm.len() as u32;
-                                for &s in &pcm {
-                                    // A full ring means the consumer stalled;
-                                    // dropping the newest keeps the session
-                                    // alive and the loss audible rather than
-                                    // stalling the whole thread.
-                                    if self.audio_out.push(s).is_err() {
-                                        self.trace.audio_ring_dropped();
-                                        break;
-                                    }
+                                if let Some(h) = proto::Header::parse(&buf) {
+                                    playout.accept(h.seq, std::mem::take(&mut pcm));
                                 }
                             }
                         }
@@ -808,6 +927,24 @@ impl SessionThread {
                 }
 
                 // Transmit whatever the engine has queued — but not before the
+                // Release the ordered audio. Runs every pass, not only when a
+                // packet arrived: a gap's give-up timer has to fire even when
+                // the stream has gone quiet.
+                playout.drain(&mut playout_out);
+                if !playout_out.is_empty() {
+                    for &s in &playout_out {
+                        // A full ring means the consumer stalled; dropping the
+                        // newest keeps the session alive and the loss audible
+                        // rather than stalling the whole thread.
+                        if self.audio_out.push(s).is_err() {
+                            self.trace.audio_ring_dropped();
+                            break;
+                        }
+                    }
+                    playout_out.clear();
+                    worked = true;
+                }
+
                 // stream has handshaken. Audio written into a session the radio
                 // has not issued an id for is discarded by it, and unlike a CI-V
                 // command there is nothing sensible to replay later: the ring
@@ -836,6 +973,7 @@ impl SessionThread {
                 self.measured.store(rate_frames, Ordering::Relaxed);
                 rate_frames = 0;
                 rate_window = Instant::now();
+                self.trace.audio_playout(playout.gaps, playout.fill_samples, playout.reordered, playout.late);
             }
 
             // Token renewal keeps the session alive; without it the radio drops

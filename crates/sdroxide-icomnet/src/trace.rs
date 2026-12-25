@@ -32,6 +32,15 @@ pub struct Counters {
     /// Decoded audio samples thrown away because the ring to the consumer was
     /// full — the consumer being behind, not the radio failing to send.
     pub audio_ring_dropped: u64,
+    /// Holes the playout filled because a packet's retransmit never came.
+    pub audio_gaps: u64,
+    /// Samples fabricated into those holes — the size of the loss the gaps
+    /// represent.
+    pub audio_fill_samples: u64,
+    /// Packets that arrived out of order and were corrected by the playout.
+    pub audio_reordered: u64,
+    /// Packets that arrived after their hole was already filled.
+    pub audio_late: u64,
     pub civ_frames: u64,
     pub scope_sweeps: u64,
     pub sent: u64,
@@ -119,6 +128,16 @@ impl Trace {
 
     pub fn audio_ring_dropped(&self) {
         self.lock().counters.audio_ring_dropped += 1;
+    }
+
+    /// Sync the playout's running counts in one lock — called periodically,
+    /// not per packet, since they only feed the health log.
+    pub fn audio_playout(&self, gaps: u64, fill_samples: u64, reordered: u64, late: u64) {
+        let mut g = self.lock();
+        g.counters.audio_gaps = gaps;
+        g.counters.audio_fill_samples = fill_samples;
+        g.counters.audio_reordered = reordered;
+        g.counters.audio_late = late;
     }
     pub fn sent(&self) {
         self.lock().counters.sent += 1;
