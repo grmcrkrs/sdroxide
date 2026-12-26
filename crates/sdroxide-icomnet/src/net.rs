@@ -585,6 +585,13 @@ impl SessionThread {
         let mut pcm = Vec::<f32>::with_capacity(4096);
         let mut playout = Playout::new();
         let mut playout_out = Vec::<f32>::with_capacity(8192);
+        // Wall-clock pacing for the transmit stream: the radio expects the
+        // client's audio stream to be continuous even while receiving —
+        // silence when there is nothing to say. A session that only sends
+        // during overs leaves the radio's sender starved of its pair, which
+        // is what the chronic receive undersend tracks.
+        let mut tx_pace: Option<Instant> = None;
+        let mut tx_sent: u64 = 0;
         let mut tx_bytes = Vec::<u8>::with_capacity(proto::AUDIO_CHUNK);
         let mut tx_scratch = vec![0f32; proto::AUDIO_CHUNK / 2];
         let mut buf = Vec::<u8>::with_capacity(2048);
@@ -949,7 +956,15 @@ impl SessionThread {
                 // has not issued an id for is discarded by it, and unlike a CI-V
                 // command there is nothing sensible to replay later: the ring
                 // holds it instead, which is what a transmit ring is for.
-                let want = if audio_ready { self.tx_in.slots().min(tx_scratch.len()) } else { 0 };
+                let want = if audio_ready {
+                    let start = tx_pace.get_or_insert_with(Instant::now);
+                    let due_total =
+                        (start.elapsed().as_secs_f64() * f64::from(self.opts.tx_sample_rate)) as u64;
+                    let due = due_total.saturating_sub(tx_sent) as usize;
+                    due.min(tx_scratch.len())
+                } else {
+                    0
+                };
                 if want > 0 {
                     for slot in tx_scratch.iter_mut().take(want) {
                         *slot = self.tx_in.pop().unwrap_or(0.0);
@@ -961,6 +976,7 @@ impl SessionThread {
                         let p = proto::audio_data(chunk, next_seq(&mut audio_inner), x, y);
                         a.send_tracked(p);
                     }
+                    tx_sent += want as u64;
                     worked = true;
                 }
                 a.tick();
