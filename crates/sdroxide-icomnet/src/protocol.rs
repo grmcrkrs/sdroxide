@@ -981,9 +981,13 @@ pub const MODELS: &[Model] = &[
         // the wfview-mode network stream is AF.
         lan_afif_select: None,
         // The network CI-V emulation accepts the Icom DATA switch even though
-        // the radio's USB CI-V uses Xiegu's combined 26 V M D K frame.
+        // the radio's USB CI-V uses Xiegu's combined 26 V M D K frame. And
+        // only the USB CI-V does: the emulation parses 26 the way a DV-capable
+        // Icom would, so sending Xiegu's frame here lands the radio in DV —
+        // wrong demodulator, fading underwater audio, no transmit path. The
+        // 06+1A pair this false selects is what the emulation understands.
         data_mode_sub: Some(0x06),
-        vfo_select_commands: true,
+        vfo_select_commands: false,
         if_inverted: false,
         // ANT1/ANT2 on the main unit.
         antenna_sockets: 2,
