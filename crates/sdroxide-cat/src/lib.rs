@@ -241,6 +241,41 @@ pub fn available_ports() -> Vec<String> {
     ports
 }
 
+/// A write-only handle to a serial CAT port, for a backend whose control
+/// lives elsewhere but that needs a handful of frames to arrive by wire at
+/// the radio's serial jack. The case in point is the G7250 network hybrid:
+/// the radio's network server interprets the CI-V mode+data bytes as its own
+/// network-audio data mode, so the mode — the real, panel-equivalent one that
+/// routes the USB codec into the modulator — must be commanded over serial,
+/// exactly as WSJT-X and the CAT/Audio backend both do. Reads are never
+/// needed: the network session's own poll tracks the resulting state.
+pub struct SerialWriter {
+    port: Box<dyn serialport::SerialPort>,
+}
+
+impl SerialWriter {
+    /// 8N1 at the given baud, no flow control — the G7250's documented serial
+    /// CI-V shape (115200 baud fixed in its reference).
+    pub fn open(path: &str, baud: u32) -> std::io::Result<Self> {
+        let port = serialport::new(path, baud)
+            .data_bits(serialport::DataBits::Eight)
+            .parity(serialport::Parity::None)
+            .stop_bits(serialport::StopBits::One)
+            .timeout(Duration::from_millis(50))
+            .open()
+            .map_err(std::io::Error::other)?;
+        Ok(Self { port })
+    }
+
+    pub fn write_frame(&mut self, frame: &[u8]) {
+        let written = std::io::Write::write_all(&mut self.port, frame)
+            .and_then(|_| std::io::Write::flush(&mut self.port));
+        if let Err(e) = written {
+            warn!("serial sidecar write failed: {e}");
+        }
+    }
+}
+
 /// Per-family framing. `parse` consumes complete frames from a rolling buffer.
 trait Protocol: Send {
     fn set_freq(&mut self, hz: f64) -> Vec<u8>;

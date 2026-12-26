@@ -2568,6 +2568,7 @@ pub(in crate::app) fn settings_tci_tab(
 /// address is always typed in.
 pub(in crate::app) fn settings_icomnet_tab(
     ui: &mut egui::Ui,
+    serial_ports: &[String],
     radio_edit: &mut Option<sdroxide_types::RadioConfig>,
     caps: Option<&sdroxide_types::DeviceCaps>,
     antenna_rx: &str,
@@ -2635,6 +2636,36 @@ pub(in crate::app) fn settings_icomnet_tab(
         radio_antenna_row(ui, caps, antenna_rx, "icomnet_antenna", cmds);
         radio_rx_antenna_row(ui, caps, rx_antenna, cmds);
         radio_power_row(ui, caps, cmds);
+
+        // The G7250 hybrid's serial sidecar: with the audio on the radio's
+        // USB codec, the mode — the data-mode switch above all — only takes
+        // when it is commanded over the serial jack. On a network-audio
+        // session there is no use for the port at all.
+        if net.rx_source == IcomRxSource::UsbCodec {
+            ui.label("Serial port for mode")
+                .on_hover_text(
+                    "The G7250 reads mode+data commands on its network server as its \
+                     network-audio data mode. With the codec carrying audio, mode commands \
+                     must go over the radio's serial jack instead — the same one WSJT-X \
+                     uses — at the documented 115200 baud.",
+                );
+            let shown = if net.serial_port.is_empty() {
+                tr!("settings-radio-select").to_string()
+            } else {
+                net.serial_port.clone()
+            };
+            ComboBox::from_id_salt("icomnet_serial_port").selected_text(shown).show_styled(
+                ui,
+                |ui| {
+                    for p in serial_ports {
+                        if ui.selectable_label(&net.serial_port == p, p).clicked() {
+                            net.serial_port = p.clone();
+                        }
+                    }
+                },
+            );
+            ui.end_row();
+        }
 
         ui.label(tr!("settings-radio-audio-sample-rate"));
         ComboBox::from_id_salt("icomnet_rate")

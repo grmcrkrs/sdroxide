@@ -2566,6 +2566,7 @@ impl SdroxideApp {
                     ),
                     Backend::IcomNet => settings_icomnet_tab(
                         ui,
+                        &self.serial_ports,
                         io.radio_edit,
                         self.caps.as_ref(),
                         &self.state.antenna_rx,

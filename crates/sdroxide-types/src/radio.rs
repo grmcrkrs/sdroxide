@@ -2360,6 +2360,15 @@ pub struct IcomNetConfig {
     /// already knows the answer for the radios anybody has reported, and a
     /// setting that has to be found before the audio works is not a fix.
     pub invert_if: Option<bool>,
+    /// Serial port the radio's own CAT jack appears as (Windows `COMx`,
+    /// Linux `/dev/tty…`). Only meaningful on the USB-codec receive path:
+    /// the G7250's network server interprets the mode+data bytes as its
+    /// network-audio data mode, so the real mode — the one that routes the
+    /// codec into the modulator, displayed USB-D — has to be commanded over
+    /// the serial jack instead, exactly the way WSJT-X does it. Empty leaves
+    /// mode commands on the network, which is correct for every Icom this
+    /// backend was written for.
+    pub serial_port: String,
 }
 
 impl Default for IcomNetConfig {
@@ -2379,6 +2388,7 @@ impl Default for IcomNetConfig {
             scope: true,
             scope_span: IcomScopeSpan::default(),
             invert_if: None,
+            serial_port: String::new(),
         }
     }
 }

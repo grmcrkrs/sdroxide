@@ -266,6 +266,9 @@ pub struct IcomNetSource {
     lan_voice_input: Option<(Instant, bool)>,
     data_mode: Option<(Instant, u8)>,
     local_voice_resampler: Option<MonoResampler>,
+    /// The serial jack the mode commands go out when the network server
+    /// cannot be trusted with them — see the open() note beside its creation.
+    serial_sidecar: Option<sdroxide_cat::SerialWriter>,
     /// Whether the squelch level has been settled — by the radio answering the
     /// opening read, or by this end setting one. What it suppresses is an
     /// answer that crossed a command on the wire, which would otherwise put the
@@ -414,6 +417,35 @@ impl IcomNetSource {
             (None, None, None)
         };
 
+        // The serial sidecar: on the G7250 the network server intercepts the
+        // CI-V mode+data bytes and turns them into its network-audio data
+        // mode — the DV display, with the codec's transmit path dead — while
+        // the same bytes on the radio's serial jack engage the real,
+        // panel-equivalent mode. With the codec in use the mode therefore
+        // goes out the jack, the way WSJT-X reaches it; everything else stays
+        // on the network, and the network poll reads the result back like
+        // any other state the radio reports.
+        let serial_sidecar = if rx_source == IcomRxSource::UsbCodec && !cfg.serial_port.is_empty()
+        {
+            match sdroxide_cat::SerialWriter::open(&cfg.serial_port, 115_200) {
+                Ok(w) => {
+                    tracing::info!(port = %cfg.serial_port, "Icom LAN: mode commands go over the serial jack");
+                    Some(w)
+                }
+                Err(e) => {
+                    tracing::warn!(port = %cfg.serial_port, "Icom LAN: the serial sidecar would not open: {e}");
+                    notes.push(format!(
+                        "Serial port {} would not open ({e}) — mode commands stay on the network, \
+                         where this radio reads the data switch as its network-audio mode.",
+                        cfg.serial_port
+                    ));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         let mut src = IcomNetSource {
             dev,
             key,
@@ -476,6 +508,7 @@ impl IcomNetSource {
             lan_voice_input: None,
             data_mode: None,
             local_voice_resampler: None,
+            serial_sidecar,
             squelch_set: false,
             break_in: None,
             socket: None,
@@ -1528,7 +1561,15 @@ impl IqSource for IcomNetSource {
         // switch, so sending it alone took a rig the operator had put in FM-D
         // straight back to FM — and it is sent before every over, so a beacon
         // could never go out through the data path at all (issue #150).
-        if self.dev.info().model.vfo_select_commands {
+        if let Some(sidecar) = self.serial_sidecar.as_mut() {
+            // The G7250's network server reads the data byte in this frame as
+            // its network-audio mode (the DV display, with the codec's
+            // transmit path dead beside it), so the serial jack carries it —
+            // the exact frame the CAT/Audio backend sends, at the radio's
+            // documented 115200 8N1 — and the network session is left out of
+            // mode-setting entirely.
+            sidecar.write_frame(&civ::set_mode_frame_g7250(self.civ_addr, mode));
+        } else if self.dev.info().model.vfo_select_commands {
             for f in civ::set_mode_frames_g7250_net(self.civ_addr, mode) {
                 self.send(f);
             }
@@ -1725,6 +1766,7 @@ impl IqSource for IcomNetSource {
         // sees it. DATA is only legal beside LSB/USB/AM/FM; anything else
         // (CW keying, the compat shadows) carries no codec modulation anyway.
         if self.rx_source == IcomRxSource::UsbCodec
+            && self.serial_sidecar.is_none()
             && let Some(m) = self.rig_mode
             && matches!(m, 0x00 | 0x01 | 0x02 | 0x05)
         {
@@ -1820,6 +1862,7 @@ impl IqSource for IcomNetSource {
         // …and the data mode that fed the modulator goes back off, returning
         // the codec tap to the clean plain-sideband audio receive depends on.
         if self.rx_source == IcomRxSource::UsbCodec
+            && self.serial_sidecar.is_none()
             && let Some(m) = self.rig_mode
             && matches!(m, 0x00 | 0x01 | 0x02 | 0x05)
         {
