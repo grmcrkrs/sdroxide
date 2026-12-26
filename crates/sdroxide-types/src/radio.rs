@@ -2193,20 +2193,33 @@ pub enum IcomRxSource {
     /// How much of that ±12 kHz is genuinely there is not documented by Icom
     /// and has not been measured on hardware.
     If12k,
+    /// The radio's own USB codec: demodulated audio arrives over the rig's
+    /// sound card rather than the network stream, while control and the
+    /// scope stay on the LAN. For a radio whose network audio sender cannot
+    /// keep real time — the G7250 undersends it chronically, which voice
+    /// survives as a stutter and continuous-time vocoder modems like RADE do
+    /// not survive at all — while its codec clock is exactly right, because
+    /// it is the same hardware clock the demodulator runs on.
+    UsbCodec,
 }
 
 impl IcomRxSource {
-    pub const ALL: [IcomRxSource; 2] = [IcomRxSource::Af, IcomRxSource::If12k];
+    pub const ALL: [IcomRxSource; 3] =
+        [IcomRxSource::Af, IcomRxSource::If12k, IcomRxSource::UsbCodec];
     pub fn label(self) -> &'static str {
         match self {
             IcomRxSource::Af => "AF — the radio demodulates",
             IcomRxSource::If12k => "12 kHz IF — sdroxide demodulates",
+            IcomRxSource::UsbCodec => "USB codec — audio over the radio's sound card",
         }
     }
-    /// The value `1A 05 <lan_afif_select>` takes for this choice.
+    /// The value `1A 05 <lan_afif_select>` takes for this choice. The USB
+    /// codec has no place in the radio's LAN AF/IF menu — it is not a network
+    /// stream at all — so it shares AF's value rather than invent one the
+    /// radio does not have.
     pub fn menu_value(self) -> u8 {
         match self {
-            IcomRxSource::Af => 0x00,
+            IcomRxSource::Af | IcomRxSource::UsbCodec => 0x00,
             IcomRxSource::If12k => 0x01,
         }
     }

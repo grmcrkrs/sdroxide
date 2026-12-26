@@ -2573,6 +2573,10 @@ impl SdroxideApp {
                         io.icomnet_test,
                         io.icomnet_copy_report,
                         &self.icomnet_test_result,
+                        self.radio_audio_devices
+                            .as_ref()
+                            .map(|(i, o)| (i.as_slice(), o.as_slice())),
+                        io.apply_iface,
                         io.can_probe,
                         cmds,
                     ),

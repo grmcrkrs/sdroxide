@@ -2575,6 +2575,8 @@ pub(in crate::app) fn settings_icomnet_tab(
     test: &mut bool,
     copy_report: &mut bool,
     test_result: &Option<crate::app::settings::TestOutcome>,
+    devices: Option<(&[String], &[String])>,
+    apply: &mut bool,
     can_probe: bool,
     cmds: &mut Vec<Command>,
 ) {
@@ -2766,6 +2768,15 @@ pub(in crate::app) fn settings_icomnet_tab(
     });
 
     test_result_line(ui, test_result);
+
+    // The USB-codec hybrid: control and the scope stay on this network
+    // session, but the demodulated audio is the radio's sound card, so the
+    // same pickers the CAT rig gets belong here while that source is chosen.
+    let usb_codec = net.rx_source == IcomRxSource::UsbCodec;
+    let _ = net;
+    if usb_codec {
+        cat_radio_audio(ui, cfg, devices, can_probe, apply);
+    }
 
     ui.add_space(6.0);
     ui.label(RichText::new(tr!("settings-radio-control-audio-radio-s-own")).weak());

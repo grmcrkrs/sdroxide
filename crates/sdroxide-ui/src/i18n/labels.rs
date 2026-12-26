@@ -653,6 +653,7 @@ impl Tr for IcomRxSource {
         match self {
             IcomRxSource::Af => tr!("icom-rx-source-af"),
             IcomRxSource::If12k => tr!("icom-rx-source-if12k"),
+            IcomRxSource::UsbCodec => "USB codec — audio over the radio's sound card".to_string(),
         }
     }
 }

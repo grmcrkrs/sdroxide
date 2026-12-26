@@ -2886,8 +2886,12 @@ fn tci_caps(address: &str, rate: f64, rx: u32, audio_only: bool) -> DeviceCaps {
 /// transceiver to a frequency out of a config file is not the behaviour a
 /// transceiver operator expects.
 fn open_icomnet_source(radio: &RadioConfig) -> anyhow::Result<(Box<dyn IqSource>, DeviceCaps)> {
-    let src = icomnet_source::IcomNetSource::open(&radio.icomnet)
-        .context("connecting to the Icom over LAN")?;
+    let src = icomnet_source::IcomNetSource::open(
+        &radio.icomnet,
+        radio.radio_audio_in.as_deref(),
+        radio.radio_audio_out.as_deref(),
+    )
+    .context("connecting to the Icom over LAN")?;
     let caps = icomnet_caps(&radio.icomnet, &src);
     Ok((Box::new(src), caps))
 }
@@ -2905,7 +2909,13 @@ fn open_icomnet_source(radio: &RadioConfig) -> anyhow::Result<(Box<dyn IqSource>
 /// dial held to their radio's real coverage can state it in Settings — which is
 /// what `freq_ranges_rx` is for.
 fn icomnet_caps(cfg: &IcomNetConfig, src: &icomnet_source::IcomNetSource) -> DeviceCaps {
-    let audio_mode = cfg.effective_rx_source() == sdroxide_types::IcomRxSource::Af;
+    // Demodulated audio takes the engine's audio-band bypass whether it
+    // arrives over the network stream or the radio's USB codec — both are
+    // the radio's own demodulator doing the work.
+    let audio_mode = matches!(
+        cfg.effective_rx_source(),
+        sdroxide_types::IcomRxSource::Af | sdroxide_types::IcomRxSource::UsbCodec
+    );
     let tx = src.can_transmit();
     DeviceCaps {
         driver: "icomnet".into(),

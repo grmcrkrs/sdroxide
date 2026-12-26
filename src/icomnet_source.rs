@@ -107,7 +107,12 @@ const IF_OUT_RATE: f64 = 24_000.0;
 const METER_MAX_AGE: Duration = Duration::from_millis(1500);
 
 /// How often to ask the radio where it is tuned and what its meter reads.
-const POLL_PERIOD: Duration = Duration::from_millis(200);
+// DIAG(test92): contention probe — the G7250 chronically undersends its audio
+// stream. Icom radios process control traffic on the same internal bus as the
+// audio path, and this backend's 5 Hz three-frame poll is the busiest thing a
+// client can do to it. Halving nothing but the guess: 1 Hz for a test build,
+// judged on the wire-rate counter alone.
+const POLL_PERIOD: Duration = Duration::from_millis(1000);
 
 /// Match serial CAT's guards against stale PTT replies and a silent radio.
 const PTT_SETTLE: Duration = Duration::from_millis(600);
@@ -176,6 +181,20 @@ pub struct IcomNetSource {
     /// operator has retyped that address since.
     key: String,
     audio: rtrb::Consumer<f32>,
+    /// The USB-codec receive path, when the operator chose it: control and
+    /// the scope stay on the LAN but the demodulated audio is captured from
+    /// the radio's own sound card, whose clock is the demodulator's own
+    /// hardware clock — no network sender involved. The stream is what keeps
+    /// the card open; the consumer is what [`Self::drain`] reads instead of
+    /// the network ring. Both `None` on the network-audio paths.
+    usb_in_stream: Option<sdroxide_audio::AudioInput>,
+    usb_in: Option<rtrb::Consumer<f32>>,
+    /// The transmit half of the same arrangement: TX audio plays to the
+    /// radio's codec playback endpoint, which in USB-D is the modulator's
+    /// input. `None` while the network stream carries transmit.
+    usb_out: Option<(sdroxide_audio::AudioOutput, rtrb::Producer<f32>)>,
+    /// Scratch for the mono-to-stereo write into that ring.
+    usb_tx_scratch: Vec<f32>,
     /// Whether the receive jitter buffer has filled enough to play; see
     /// [`Self::drain`]. Starts false so the first audio is a primed block.
     audio_primed: bool,
@@ -303,7 +322,11 @@ impl IcomNetSource {
     }
 
     /// Connect, then put the radio into the state this session needs.
-    pub fn open(cfg: &IcomNetConfig) -> anyhow::Result<IcomNetSource> {
+    pub fn open(
+        cfg: &IcomNetConfig,
+        audio_in: Option<&str>,
+        audio_out: Option<&str>,
+    ) -> anyhow::Result<IcomNetSource> {
         let rx_source = cfg.effective_rx_source();
         // The trace lives out here so a connect that *fails* still leaves one
         // behind — the wedged-radio and wrong-address sessions are exactly the
@@ -362,10 +385,43 @@ impl IcomNetSource {
             notes.push(format!("{} offered no transmit stream — receive only.", info.radio_name));
         }
 
+        // The USB-codec path: control and scope stay on the network session
+        // above, but the audio itself never touches it. Captured from the
+        // radio's sound card at 48 kHz like any CAT rig's, because that is
+        // what it is — the codec's clock is the demodulator's own hardware
+        // clock, so the stream cannot be early or late, only present or not.
+        let (usb_in_stream, usb_in, usb_out) = if rx_source == IcomRxSource::UsbCodec {
+            let (stream, consumer) = match sdroxide_audio::start_input_buffered(audio_in, 48_000) {
+                Ok((s, c)) => (Some(s), Some(c)),
+                Err(e) => {
+                    tracing::warn!("Icom LAN: the radio's codec capture would not open: {e}");
+                    (None, None)
+                }
+            };
+            let out = match sdroxide_audio::start_output(
+                audio_out,
+                48_000,
+                sdroxide_types::AudioRouting::Both,
+            ) {
+                Ok(pair) => Some(pair),
+                Err(e) => {
+                    tracing::warn!("Icom LAN: the radio's codec playback would not open: {e}");
+                    None
+                }
+            };
+            (stream, consumer, out)
+        } else {
+            (None, None, None)
+        };
+
         let mut src = IcomNetSource {
             dev,
             key,
             audio,
+            usb_in_stream,
+            usb_in,
+            usb_out,
+            usb_tx_scratch: Vec::new(),
             audio_primed: false,
             audio_starved_since: None,
             starve_events: 0,
@@ -373,7 +429,7 @@ impl IcomNetSource {
             tx,
             tx_latency_ms: cfg.tx_latency_ms,
             rate: match rx_source {
-                IcomRxSource::Af => f64::from(cfg.sample_rate_hz),
+                IcomRxSource::Af | IcomRxSource::UsbCodec => f64::from(cfg.sample_rate_hz),
                 IcomRxSource::If12k => IF_OUT_RATE,
             },
             rx_source,
@@ -1141,6 +1197,25 @@ impl IcomNetSource {
     fn drain(&mut self, buf: &mut [Complex32]) -> usize {
         self.pump();
         match self.rx_source {
+            IcomRxSource::UsbCodec => {
+                // The codec's capture ring, clocked by the radio's own
+                // hardware: no jitter buffer, no prime, no drift to chase —
+                // whatever is there is exactly what the demodulator made, in
+                // exactly its order. An empty read is a capture underrun,
+                // which the cpal side already counts.
+                let Some(cons) = self.usb_in.as_mut() else { return 0 };
+                let mut n = 0;
+                while n < buf.len() {
+                    match cons.pop() {
+                        Ok(s) => {
+                            buf[n] = Complex32::new(s, 0.0);
+                            n += 1;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                n
+            }
             IcomRxSource::Af => {
                 // Jitter buffering: the network delivers audio in bursts, and
                 // the output device pulls it steadily. Playing whatever has
@@ -1251,7 +1326,14 @@ impl IqSource for IcomNetSource {
     fn prepare_receive_mode(&mut self, mode: Mode) -> Result<Option<bool>> {
         let (lo, hi) = mode.default_filter();
         let fits_if = f64::from(lo) >= -IF_OUT_RATE / 2.0 && f64::from(hi) <= IF_OUT_RATE / 2.0;
-        let wanted = if self.preferred_rx_source == IcomRxSource::If12k && fits_if {
+        let wanted = if self.preferred_rx_source == IcomRxSource::UsbCodec {
+            // The codec is not a network stream and the radio's LAN AF/IF
+            // menu has nothing to do with it: there is no IF over a sound
+            // card, so this path is always the demodulated one and never
+            // switches anything on the radio.
+            self.rx_source = IcomRxSource::UsbCodec;
+            return Ok(Some(true));
+        } else if self.preferred_rx_source == IcomRxSource::If12k && fits_if {
             IcomRxSource::If12k
         } else {
             IcomRxSource::Af
@@ -1279,7 +1361,9 @@ impl IqSource for IcomNetSource {
             });
             self.rx_source = wanted;
             self.rate = match wanted {
-                IcomRxSource::Af => f64::from(self.dev.info().rx_sample_rate),
+                IcomRxSource::Af | IcomRxSource::UsbCodec => {
+                    f64::from(self.dev.info().rx_sample_rate)
+                }
                 IcomRxSource::If12k => IF_OUT_RATE,
             };
             tracing::info!(mode = %mode.label(), path = %wanted.label(), "Icom LAN receive path");
@@ -1334,6 +1418,7 @@ impl IqSource for IcomNetSource {
     fn describe(&self) -> String {
         let path = match self.rx_source {
             IcomRxSource::Af => "AF",
+            IcomRxSource::UsbCodec => "USB codec",
             IcomRxSource::If12k => "12 kHz IF",
         };
         format!("{} ({path})", self.label)
@@ -1637,6 +1722,18 @@ impl IqSource for IcomNetSource {
         } else {
             audio
         };
+        // The USB-codec path: transmit audio plays into the radio's sound
+        // card, which in USB-D is what the modulator listens to. The playback
+        // device pulls the ring at its own hardware clock, so pushing here is
+        // paced exactly the way the network ring paces it below — the same
+        // helper the CAT backend uses, duplicated mono-to-stereo included.
+        if self.rx_source == IcomRxSource::UsbCodec {
+            let Some((_, prod)) = self.usb_out.as_mut() else {
+                return Ok(()); // no codec playback — receive only this session
+            };
+            crate::audio_cat_source::write_tx_audio(prod, None, &mut self.usb_tx_scratch, audio);
+            return Ok(());
+        }
         let Some(tx) = self.tx.as_mut() else {
             return Ok(()); // receive-only radio; PTT still keyed it
         };
@@ -1666,6 +1763,12 @@ impl IqSource for IcomNetSource {
     }
 
     fn tx_drain(&mut self) {
+        if self.rx_source == IcomRxSource::UsbCodec {
+            if let Some((_, prod)) = self.usb_out.as_ref() {
+                crate::audio_cat_source::drain_tx_audio(prod);
+            }
+            return;
+        }
         // Wait for the ring to empty before unkey, so the tail of a burst —
         // which is exactly what an FT8 decoder needs — is not cut off.
         let Some(tx) = self.tx.as_ref() else { return };
