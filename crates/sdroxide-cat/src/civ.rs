@@ -238,6 +238,24 @@ pub fn set_mode_frames(radio: u8, m: Mode, data_sub: Option<u8>) -> Vec<Vec<u8>>
 /// D=01 on M=01 (USB) is what the panel calls USB-D — the only mode whose
 /// transmit audio the rig takes from its USB playback endpoint rather than the
 /// microphone.
+/// The *network* form of the same radio's mode set, which is a different
+/// dialect from the USB-serial one: Xiegu's server emulates a wfview server,
+/// and wfview's own client speaks to such servers in the Icom standard form.
+/// The mode goes out as `26 00 M K` — Selected Mode carrying only the mode
+/// byte and the filter, never the DATA byte — and the DATA switch is the
+/// separate `1A 06 D` frame Xiegu's own G7250.rig definition lists as "Data
+/// Mode Filter", a single value byte with no trailer. Sending either frame
+/// longer than this — a DATA byte inside 26, or the trailing filter byte the
+/// classic Icom `1A` pair carries — is what landed the radio in its DV
+/// digital-voice mode: wrong demodulator, fading underwater audio, and no
+/// transmit path at all.
+pub fn set_mode_frames_g7250_net(radio: u8, m: Mode) -> Vec<Vec<u8>> {
+    let mut out = vec![frame(radio, 0x26, &[0x00, mode_to_civ(m), 0x01])];
+    let data = u8::from(m.is_digital() || matches!(m, Mode::Digu | Mode::Digl));
+    out.push(frame(radio, 0x1A, &[0x06, data]));
+    out
+}
+
 pub fn set_mode_frame_g7250(radio: u8, m: Mode) -> Vec<u8> {
     let data = u8::from(m.is_digital() || matches!(m, Mode::Digu | Mode::Digl));
     // V=00 selects the VFO the dial is on; K=01 the same filter group the

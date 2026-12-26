@@ -714,6 +714,12 @@ impl IcomNetSource {
     }
 
     fn send(&self, frame: Vec<u8>) {
+        // DIAG: hex-dump every outbound CI-V frame for the wire-format
+        // comparison against wfview captures. Remove before release.
+        log::info!(
+            "civ tx: {}",
+            frame.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
+        );
         self.dev.send_civ(frame);
     }
 
@@ -1515,9 +1521,9 @@ impl IqSource for IcomNetSource {
         // straight back to FM — and it is sent before every over, so a beacon
         // could never go out through the data path at all (issue #150).
         if self.dev.info().model.vfo_select_commands {
-            // The G7250 carries mode, DATA and filter in one `0x26` frame —
-            // the pair below is as ignored here as `0x05` is.
-            self.send(civ::set_mode_frame_g7250(self.civ_addr, mode));
+            for f in civ::set_mode_frames_g7250_net(self.civ_addr, mode) {
+                self.send(f);
+            }
         } else {
             for f in civ::set_mode_frames(self.civ_addr, mode, self.dev.info().model.data_mode_sub) {
                 self.send(f);
