@@ -260,6 +260,16 @@ pub fn set_mode_frames_g7250_net(radio: u8, m: Mode) -> Vec<Vec<u8>> {
     vec![frame(radio, 0x26, &[0x00, mode_to_civ(m), 0x00, 0x01])]
 }
 
+/// The same network mode frame with an explicit DATA byte, for the transmit
+/// exception: the radio only accepts modulation from its USB sound card while
+/// a data mode is engaged, so the codec hybrid keys data on for the over and
+/// drops it at unkey. `civ_mode` is the protocol mode byte already in use —
+/// DATA is legal only beside LSB/USB/AM/FM (0x00/0x01/0x02/0x05) per Xiegu's
+/// CI-V reference, and the caller skips the rest.
+pub fn mode_frame_g7250_net_data(radio: u8, civ_mode: u8, data: u8) -> Vec<u8> {
+    frame(radio, 0x26, &[0x00, civ_mode, data, 0x01])
+}
+
 pub fn set_mode_frame_g7250(radio: u8, m: Mode) -> Vec<u8> {
     let data = u8::from(m.is_digital() || matches!(m, Mode::Digu | Mode::Digl));
     // V=00 selects the VFO the dial is on; K=01 the same filter group the

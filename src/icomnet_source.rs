@@ -1718,6 +1718,18 @@ impl IqSource for IcomNetSource {
             // is nothing new for an auto-repeater to have acted on.
             self.assert_simplex(f);
         }
+        // The USB-codec hybrid's transmit exception: the rig only accepts
+        // modulation from its sound card while a data mode is engaged, and
+        // data mode degrades the codec's receive audio — so it is keyed on
+        // here, just before PTT, and dropped again at unkey. Receive never
+        // sees it. DATA is only legal beside LSB/USB/AM/FM; anything else
+        // (CW keying, the compat shadows) carries no codec modulation anyway.
+        if self.rx_source == IcomRxSource::UsbCodec
+            && let Some(m) = self.rig_mode
+            && matches!(m, 0x00 | 0x01 | 0x02 | 0x05)
+        {
+            self.send(civ::mode_frame_g7250_net_data(self.civ_addr, m, 0x01));
+        }
         self.send(civ::ptt_frame(self.civ_addr, true));
         self.transmitting = true;
         self.ptt_edge = Some(Instant::now());
@@ -1805,6 +1817,14 @@ impl IqSource for IcomNetSource {
 
     fn tx_end(&mut self) -> Result<()> {
         self.send(civ::ptt_frame(self.civ_addr, false));
+        // …and the data mode that fed the modulator goes back off, returning
+        // the codec tap to the clean plain-sideband audio receive depends on.
+        if self.rx_source == IcomRxSource::UsbCodec
+            && let Some(m) = self.rig_mode
+            && matches!(m, 0x00 | 0x01 | 0x02 | 0x05)
+        {
+            self.send(civ::mode_frame_g7250_net_data(self.civ_addr, m, 0x00));
+        }
         self.transmitting = false;
         self.ptt_edge = Some(Instant::now());
         if let Some(f) = self.dial.end_tx() {
