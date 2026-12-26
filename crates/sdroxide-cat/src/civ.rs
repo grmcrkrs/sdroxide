@@ -250,10 +250,14 @@ pub fn set_mode_frames(radio: u8, m: Mode, data_sub: Option<u8>) -> Vec<Vec<u8>>
 /// digital-voice mode: wrong demodulator, fading underwater audio, and no
 /// transmit path at all.
 pub fn set_mode_frames_g7250_net(radio: u8, m: Mode) -> Vec<Vec<u8>> {
-    let mut out = vec![frame(radio, 0x26, &[0x00, mode_to_civ(m), 0x01])];
-    let data = u8::from(m.is_digital() || matches!(m, Mode::Digu | Mode::Digl));
-    out.push(frame(radio, 0x1A, &[0x06, data]));
-    out
+    // The DATA byte is always 0 on purpose. On this radio DATA=1 is not a
+    // filter or input tweak: it flips the radio into the network-audio data
+    // mode — displayed as "DV" for USB — where the radio's good audio goes to
+    // the LAN stream and the USB codec tap this backend listens to degrades
+    // into the fading, underwater sound that made digital modes unusable.
+    // Plain USB/LSB keeps the codec clean, and the demodulator here does not
+    // care which sideband variant the rig thinks it is in.
+    vec![frame(radio, 0x26, &[0x00, mode_to_civ(m), 0x00, 0x01])]
 }
 
 pub fn set_mode_frame_g7250(radio: u8, m: Mode) -> Vec<u8> {

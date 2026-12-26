@@ -562,8 +562,16 @@ impl IcomNetSource {
             match model.lan_mod_input {
                 Some((items, lan)) => {
                     // DATA-OFF and every DATA slot the radio has: two on an
-                    // IC-7300MK2, four on an IC-7760.
-                    writes.extend(items.iter().map(|item| (*item, lan)));
+                    // IC-7300MK2, four on an IC-7760. A USB-codec session is
+                    // the exception: its transmit audio arrives over the sound
+                    // card, not the network, so the input belongs on USB (1)
+                    // rather than LAN — the one place the radio will listen to
+                    // it.
+                    let input = match self.preferred_rx_source {
+                        IcomRxSource::UsbCodec => 1,
+                        _ => lan,
+                    };
+                    writes.extend(items.iter().map(|item| (*item, input)));
                 }
                 None => notes.push(
                     "sdroxide does not know this model's menu numbering, so it cannot switch \
@@ -716,7 +724,7 @@ impl IcomNetSource {
     fn send(&self, frame: Vec<u8>) {
         // DIAG: hex-dump every outbound CI-V frame for the wire-format
         // comparison against wfview captures. Remove before release.
-        log::info!(
+        tracing::info!(
             "civ tx: {}",
             frame.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
         );
