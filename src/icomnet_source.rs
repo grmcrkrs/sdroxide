@@ -1772,7 +1772,15 @@ impl IqSource for IcomNetSource {
         {
             self.send(civ::mode_frame_g7250_net_data(self.civ_addr, m, 0x01));
         }
-        self.send(civ::ptt_frame(self.civ_addr, true));
+        // Keying follows the mode commands: the network server's PTT does
+        // not reach a radio the serial jack put into its data mode, the same
+        // split that took the mode commands off the network in the first
+        // place — so with the sidecar open the jack keys it too.
+        if let Some(sidecar) = self.serial_sidecar.as_mut() {
+            sidecar.write_frame(&civ::ptt_frame(self.civ_addr, true));
+        } else {
+            self.send(civ::ptt_frame(self.civ_addr, true));
+        }
         self.transmitting = true;
         self.ptt_edge = Some(Instant::now());
         // Transmit audio is always plain AF at the negotiated rate, whatever
@@ -1858,7 +1866,11 @@ impl IqSource for IcomNetSource {
     }
 
     fn tx_end(&mut self) -> Result<()> {
-        self.send(civ::ptt_frame(self.civ_addr, false));
+        if let Some(sidecar) = self.serial_sidecar.as_mut() {
+            sidecar.write_frame(&civ::ptt_frame(self.civ_addr, false));
+        } else {
+            self.send(civ::ptt_frame(self.civ_addr, false));
+        }
         // …and the data mode that fed the modulator goes back off, returning
         // the codec tap to the clean plain-sideband audio receive depends on.
         if self.rx_source == IcomRxSource::UsbCodec
