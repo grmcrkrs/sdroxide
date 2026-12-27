@@ -417,13 +417,31 @@ impl IcomNetSource {
             (None, None, None)
         };
 
-        // The serial sidecar is closed for good: the experiment showed this
-        // radio ignores serial-jack PTT whenever a network control client is
-        // attached, so a hybrid that keeps its control on the network cannot
-        // key over the jack at all. Transmit instead goes the wfview way —
-        // network data mode, network PTT and network audio — while receive
-        // keeps the codec. Mode commands therefore stay on the network too.
-        let serial_sidecar = None;
+        // The serial sidecar carries MODE commands only. Proven on the radio:
+        // a mode+data frame written to the serial jack engages the true,
+        // panel-equivalent USB-D — in which network PTT keys and network
+        // audio modulates — while the same frame on the network only raises
+        // the superficial DV state whose modulator never opens. PTT itself
+        // stays on the network: the radio keys there fine in USB-D.
+        let serial_sidecar = if rx_source == IcomRxSource::UsbCodec && !cfg.serial_port.is_empty()
+        {
+            match sdroxide_cat::SerialWriter::open(&cfg.serial_port, 115_200) {
+                Ok(w) => {
+                    tracing::info!(port = %cfg.serial_port, "Icom LAN: mode commands go over the serial jack");
+                    Some(w)
+                }
+                Err(e) => {
+                    tracing::warn!(port = %cfg.serial_port, "Icom LAN: the serial sidecar would not open: {e}");
+                    notes.push(format!(
+                        "Serial port {} would not open ({e}) — mode commands stay on the network,                          where this radio reads the data switch as its network-audio mode.",
+                        cfg.serial_port
+                    ));
+                    None
+                }
+            }
+        } else {
+            None
+        };
 
         let mut src = IcomNetSource {
             dev,
@@ -1734,28 +1752,11 @@ impl IqSource for IcomNetSource {
             // is nothing new for an auto-repeater to have acted on.
             self.assert_simplex(f);
         }
-        // The USB-codec hybrid's transmit exception: the rig only accepts
-        // modulation from its sound card while a data mode is engaged, and
-        // data mode degrades the codec's receive audio — so it is keyed on
-        // here, just before PTT, and dropped again at unkey. Receive never
-        // sees it. DATA is only legal beside LSB/USB/AM/FM; anything else
-        // (CW keying, the compat shadows) carries no codec modulation anyway.
-        if self.rx_source == IcomRxSource::UsbCodec
-            && self.serial_sidecar.is_none()
-            && let Some(m) = self.rig_mode
-            && matches!(m, 0x00 | 0x01 | 0x02 | 0x05)
-        {
-            self.send(civ::mode_frame_g7250_net_data(self.civ_addr, m, 0x01));
-        }
-        // Keying follows the mode commands: the network server's PTT does
-        // not reach a radio the serial jack put into its data mode, the same
-        // split that took the mode commands off the network in the first
-        // place — so with the sidecar open the jack keys it too.
-        if let Some(sidecar) = self.serial_sidecar.as_mut() {
-            sidecar.write_frame(&civ::ptt_frame(self.civ_addr, true));
-        } else {
-            self.send(civ::ptt_frame(self.civ_addr, true));
-        }
+        // Keying goes over the network in every session shape: with the
+        // serial jack having already put the radio in its true USB-D at mode
+        // selection, network PTT keys it and network audio modulates — the
+        // combination proven against the radio with the tone probe.
+        self.send(civ::ptt_frame(self.civ_addr, true));
         self.transmitting = true;
         self.ptt_edge = Some(Instant::now());
         // Transmit audio is always plain AF at the negotiated rate, whatever
@@ -1829,20 +1830,7 @@ impl IqSource for IcomNetSource {
     }
 
     fn tx_end(&mut self) -> Result<()> {
-        if let Some(sidecar) = self.serial_sidecar.as_mut() {
-            sidecar.write_frame(&civ::ptt_frame(self.civ_addr, false));
-        } else {
-            self.send(civ::ptt_frame(self.civ_addr, false));
-        }
-        // …and the data mode that fed the modulator goes back off, returning
-        // the codec tap to the clean plain-sideband audio receive depends on.
-        if self.rx_source == IcomRxSource::UsbCodec
-            && self.serial_sidecar.is_none()
-            && let Some(m) = self.rig_mode
-            && matches!(m, 0x00 | 0x01 | 0x02 | 0x05)
-        {
-            self.send(civ::mode_frame_g7250_net_data(self.civ_addr, m, 0x00));
-        }
+        self.send(civ::ptt_frame(self.civ_addr, false));
         self.transmitting = false;
         self.ptt_edge = Some(Instant::now());
         if let Some(f) = self.dial.end_tx() {
