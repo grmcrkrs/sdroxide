@@ -12563,6 +12563,58 @@ deliberate before you connected.
 If the radio refuses a mode it does not have, it keeps the one it was in and
 sdroxide follows it back after about a second.
 
+##### Xiegu G7250
+
+The **Xiegu G7250** is not an Icom, but its network server speaks this protocol
+well enough that the same backend drives it — with one hybrid twist, because
+the firmware's network implementation has rough edges the design works around
+by giving each transport the job it does reliably:
+
+- **The network carries control, PTT, the wideband scope and transmit audio.**
+  Dial, mode readback, keying, the ATU, the meters and the radio's own spectrum
+  sweep all work over it.
+- **The radio's USB cable carries receive audio.** The network audio stream
+  stutters on this radio no matter which client you use — wfview included — so
+  receive comes in through the radio's own sound card instead, which is clean.
+- **The radio's USB serial jack carries mode commands.** This is the one
+  non-obvious piece, and the reason is a firmware split: a mode+data frame
+  written over the *network* engages only a superficial data state — the
+  display shows **DV**, and the modulator never opens — while the identical
+  bytes written to the *serial jack* engage the true, panel-equivalent
+  **USB-D**, in which network PTT keys and network transmit audio modulates
+  correctly. The DIG button on the radio's own panel is the manual equivalent
+  of the serial write, and its state is invisible to CI-V reads either way.
+
+##### On the G7250, first
+
+1. **Network mode: wfview** — the radio's network menu offers HDSDR and wfview
+   modes; HDSDR is receive-only by design and this backend needs the wfview
+   one. WiFi connected, and note the IP address from the radio's network screen.
+2. **Network user and password** — as configured on the radio, entered in
+   sdroxide's Icom LAN settings.
+3. **The USB cable to the PC** — the radio presents a sound card and two serial
+   ports; only one of the pair is the CAT jack. In sdroxide's Icom LAN settings,
+   with receive on **USB codec**, set **Serial port for mode** to the CAT one —
+   if mode changes do not land, try the other.
+4. Nothing else by hand: the modulation input menu items are written and
+   restored by the session itself, the same as on an Icom.
+
+##### Living with it
+
+- Picking a digital mode (FT8, RADE, RTTY and friends) writes USB-D or LSB-D
+  over the serial jack **once**, and the radio stays there for the whole
+  digital session — there is no transmit-time mode flipping, and receive is
+  unaffected because the codec tap sounds identical in USB and USB-D.
+  Transmitting keys over the network and the modulation streams over the
+  network, exactly as wfview does it.
+- Voice modes behave as on any other radio of this family.
+- The one thing the design cannot do is key the radio over the serial jack:
+  this firmware ignores serial PTT whenever a network control client is
+  attached, which is why keying is a network job in the first place.
+- If the radio is ever used standalone afterwards, remember the data mode may
+  still be engaged from the last digital session — the DIG button on the panel
+  toggles it.
+
 ##### The rest of the tab
 
 - **Radio address** and **Control port** — the address from the radio's Network

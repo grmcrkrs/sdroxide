@@ -4,8 +4,12 @@ This is a fork of [dividebysandwich/sdroxide](https://github.com/dividebysandwic
 tracking upstream releases while carrying additional work:
 
 - **Xiegu G7250 network backend** — full remote control of the Xiegu G7250 over
-  the wfview/Icom-LAN protocol: receive audio and spectrum, dial tracking, and
-  transmit including PTT, ATU and tuning control.
+  the wfview/Icom-LAN protocol: the network carries control, PTT, the wideband
+  scope and transmit audio, while receive audio rides the radio's USB codec
+  (the network audio path stutters on this firmware, whatever the client) and
+  mode commands go out the radio's serial jack — the one transport combination
+  that actually works on the v2 firmware, validated with live FT8 QSOs. Setup
+  is documented in the user manual (§6.2.10, "Xiegu G7250").
 - **HFDL aircraft table** — a live table of decoded aircraft with photos,
   fixed-height rows and column-aligned data.
 - **HD Radio prompt** — the receiver spots HD Radio digital sidebands on FM
