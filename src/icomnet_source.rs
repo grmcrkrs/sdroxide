@@ -107,11 +107,9 @@ const IF_OUT_RATE: f64 = 24_000.0;
 const METER_MAX_AGE: Duration = Duration::from_millis(1500);
 
 /// How often to ask the radio where it is tuned and what its meter reads.
-// DIAG(test92): contention probe — the G7250 chronically undersends its audio
-// stream. Icom radios process control traffic on the same internal bus as the
-// audio path, and this backend's 5 Hz three-frame poll is the busiest thing a
-// client can do to it. Halving nothing but the guess: 1 Hz for a test build,
-// judged on the wire-rate counter alone.
+/// One a second: the G7250 chronically undersends its audio stream when its
+/// control bus is busy, and control traffic and audio share that bus — so the
+/// poll is as light as a responsive dial and meter allow.
 const POLL_PERIOD: Duration = Duration::from_millis(1000);
 
 /// Match serial CAT's guards against stale PTT replies and a silent radio.
@@ -748,12 +746,6 @@ impl IcomNetSource {
     }
 
     fn send(&self, frame: Vec<u8>) {
-        // DIAG: hex-dump every outbound CI-V frame for the wire-format
-        // comparison against wfview captures. Remove before release.
-        tracing::info!(
-            "civ tx: {}",
-            frame.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ")
-        );
         self.dev.send_civ(frame);
     }
 
@@ -1305,46 +1297,6 @@ impl IcomNetSource {
                     }
                 } else {
                     self.audio_starved_since = None;
-                }
-                // DIAG(test88): delivery-yield probe — asked vs delivered, ring state.
-                {
-                    use std::cell::Cell;
-                    thread_local! {
-                        static DIAG_AT: Cell<Option<Instant>> = const { Cell::new(None) };
-                        static ASKED: Cell<u64> = const { Cell::new(0) };
-                        static GOT: Cell<u64> = const { Cell::new(0) };
-                        static CALLS: Cell<u64> = const { Cell::new(0) };
-                        static ZEROS: Cell<u64> = const { Cell::new(0) };
-                    }
-                    ASKED.with(|c| c.set(c.get() + buf.len() as u64));
-                    GOT.with(|c| c.set(c.get() + n as u64));
-                    CALLS.with(|c| c.set(c.get() + 1));
-                    if n == 0 { ZEROS.with(|c| c.set(c.get() + 1)); }
-                    let fire = DIAG_AT.with(|c| {
-                        let now = Instant::now();
-                        if c.get().is_none_or(|t| now.duration_since(t) > Duration::from_secs(3)) {
-                            c.set(Some(now));
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    if fire {
-                        let (asked, got, calls, zeros) = (ASKED.with(|c| c.get()), GOT.with(|c| c.get()), CALLS.with(|c| c.get()), ZEROS.with(|c| c.get()));
-                        ASKED.with(|c| c.set(0));
-                        GOT.with(|c| c.set(0));
-                        CALLS.with(|c| c.set(0));
-                        ZEROS.with(|c| c.set(0));
-                        tracing::info!(
-                            asked,
-                            got,
-                            calls,
-                            zeros,
-                            ring_fill = self.audio.slots(),
-                            primed = self.audio_primed,
-                            "DIAG icom drain"
-                        );
-                    }
                 }
                 n
             }
