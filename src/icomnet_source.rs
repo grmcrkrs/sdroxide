@@ -417,34 +417,13 @@ impl IcomNetSource {
             (None, None, None)
         };
 
-        // The serial sidecar: on the G7250 the network server intercepts the
-        // CI-V mode+data bytes and turns them into its network-audio data
-        // mode — the DV display, with the codec's transmit path dead — while
-        // the same bytes on the radio's serial jack engage the real,
-        // panel-equivalent mode. With the codec in use the mode therefore
-        // goes out the jack, the way WSJT-X reaches it; everything else stays
-        // on the network, and the network poll reads the result back like
-        // any other state the radio reports.
-        let serial_sidecar = if rx_source == IcomRxSource::UsbCodec && !cfg.serial_port.is_empty()
-        {
-            match sdroxide_cat::SerialWriter::open(&cfg.serial_port, 115_200) {
-                Ok(w) => {
-                    tracing::info!(port = %cfg.serial_port, "Icom LAN: mode commands go over the serial jack");
-                    Some(w)
-                }
-                Err(e) => {
-                    tracing::warn!(port = %cfg.serial_port, "Icom LAN: the serial sidecar would not open: {e}");
-                    notes.push(format!(
-                        "Serial port {} would not open ({e}) — mode commands stay on the network, \
-                         where this radio reads the data switch as its network-audio mode.",
-                        cfg.serial_port
-                    ));
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        // The serial sidecar is closed for good: the experiment showed this
+        // radio ignores serial-jack PTT whenever a network control client is
+        // attached, so a hybrid that keeps its control on the network cannot
+        // key over the jack at all. Transmit instead goes the wfview way —
+        // network data mode, network PTT and network audio — while receive
+        // keeps the codec. Mode commands therefore stay on the network too.
+        let serial_sidecar = None;
 
         let mut src = IcomNetSource {
             dev,
@@ -595,16 +574,12 @@ impl IcomNetSource {
             match model.lan_mod_input {
                 Some((items, lan)) => {
                     // DATA-OFF and every DATA slot the radio has: two on an
-                    // IC-7300MK2, four on an IC-7760. A USB-codec session is
-                    // the exception: its transmit audio arrives over the sound
-                    // card, not the network, so the input belongs on USB (1)
-                    // rather than LAN — the one place the radio will listen to
-                    // it.
-                    let input = match self.preferred_rx_source {
-                        IcomRxSource::UsbCodec => 1,
-                        _ => lan,
-                    };
-                    writes.extend(items.iter().map(|item| (*item, input)));
+                    // IC-7300MK2, four on an IC-7760. Transmit audio arrives
+                    // over the network in every session shape — including the
+                    // USB-codec hybrid, whose transmit goes the network way —
+                    // so the input belongs on LAN wherever the operator is
+                    // not overriding it.
+                    writes.extend(items.iter().map(|item| (*item, lan)));
                 }
                 None => notes.push(
                     "sdroxide does not know this model's menu numbering, so it cannot switch \
@@ -1798,18 +1773,12 @@ impl IqSource for IcomNetSource {
         } else {
             audio
         };
-        // The USB-codec path: transmit audio plays into the radio's sound
-        // card, which in USB-D is what the modulator listens to. The playback
-        // device pulls the ring at its own hardware clock, so pushing here is
-        // paced exactly the way the network ring paces it below — the same
-        // helper the CAT backend uses, duplicated mono-to-stereo included.
-        if self.rx_source == IcomRxSource::UsbCodec {
-            let Some((_, prod)) = self.usb_out.as_mut() else {
-                return Ok(()); // no codec playback — receive only this session
-            };
-            crate::audio_cat_source::write_tx_audio(prod, None, &mut self.usb_tx_scratch, audio);
-            return Ok(());
-        }
+        // Transmit audio goes over the network in every session shape. On
+        // the G7250 the codec only feeds the modulator in the panel-flavoured
+        // data mode, which a network-controlled session cannot use — the
+        // radio ignores serial PTT while a network client is attached — so
+        // the hybrid transmits exactly the wfview way: the data mode engaged
+        // at key-up is the network one, and the modulator listens here.
         let Some(tx) = self.tx.as_mut() else {
             return Ok(()); // receive-only radio; PTT still keyed it
         };
@@ -1839,12 +1808,6 @@ impl IqSource for IcomNetSource {
     }
 
     fn tx_drain(&mut self) {
-        if self.rx_source == IcomRxSource::UsbCodec {
-            if let Some((_, prod)) = self.usb_out.as_ref() {
-                crate::audio_cat_source::drain_tx_audio(prod);
-            }
-            return;
-        }
         // Wait for the ring to empty before unkey, so the tail of a burst —
         // which is exactly what an FT8 decoder needs — is not cut off.
         let Some(tx) = self.tx.as_ref() else { return };
