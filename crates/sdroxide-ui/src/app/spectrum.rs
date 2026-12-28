@@ -1074,6 +1074,7 @@ impl SdroxideApp {
         // before the S/N judgement so a shared id's fade is not stepped once
         // per twin.
         for s in one_label_each(self.all_spots().filter(|s| self.spot_visible(s))) {
+            if self.hunt_dock && matches!(s.kind, sdroxide_types::SpotKind::Pota | sdroxide_types::SpotKind::Sota) { continue; }
             let carrier = ["AM", "CW"].iter().any(|m| s.mode.eq_ignore_ascii_case(m));
             // A TCI label is placed by a program that has already decided it
             // matters — a decoder's result for a burst long gone, or a note to

@@ -23,6 +23,8 @@ use crate::app::util::{date_str, parse_utc, time_str};
 /// resolved DXCC/zones, …) survive a save.
 #[derive(Default)]
 pub(in crate::app) struct LogEditForm {
+    pub(super) pota_source: Option<String>,
+    pub(super) respot: bool,
     /// 0 = new entry; otherwise the id of the record being edited.
     pub(in crate::app) id: u64,
     /// Timestamp fallback if the date/time fields don't parse.
@@ -66,6 +68,7 @@ impl LogEditForm {
     pub(in crate::app) fn from_record(r: &QsoRecord) -> LogEditForm {
         let (y, mo, d, h, mi, _) = sdroxide_types::utc_ymd_hms(r.start_utc);
         LogEditForm {
+            pota_source: None, respot: false,
             id: r.id,
             seed_utc: r.start_utc,
             base: r.clone(),
@@ -414,8 +417,9 @@ impl SdroxideApp {
             &mut open,
             |ui| {
                 ui.horizontal(|ui| {
-                    let adding = self.log_edit.as_ref().is_some_and(|f| f.id == 0);
-                    if crate::chrome::chip(ui, adding, tr!("logbook-new-entry")).clicked() {
+                    if let Some(f)=self.log_edit.as_ref() {
+                        ui.label(RichText::new(if f.id==0 {"NEW CONTACT"} else {"EDIT CONTACT"}).strong().color(crate::theme::CYAN()));
+                    } else if crate::chrome::chip(ui, false, tr!("logbook-new-entry")).on_hover_text("Start a blank contact at the current time, frequency and mode").clicked() {
                         // The frequency of the contact, not the dial. In CW
                         // the dial sits a sidetone-pitch below the signal and
                         // in RTTY a tone pair below it, so logging the readout
@@ -456,6 +460,7 @@ impl SdroxideApp {
                 if self.log_edit.is_some() {
                     ui.add_space(4.0);
                     self.log_entry_form(ui, cmds);
+                    return;
                 }
                 ui.separator();
                 // Virtualised: show_rows lays out only the items the viewport
@@ -478,13 +483,20 @@ impl SdroxideApp {
             },
         );
         self.put_tool_state("LOGBOOK", tool_st);
-        self.show_logbook = open;
+        self.show_logbook = open && self.show_logbook;
     }
 
     /// The new/edit entry form (shown inside the logbook when active).
     fn log_entry_form(&mut self, ui: &mut egui::Ui, cmds: &mut Vec<Command>) {
         if self.log_edit.is_none() {
             return;
+        }
+        let station = &self.digi_cfg_edit;
+        if let Some(f) = &self.log_edit {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong(format!("Station   {}   {}", station.my_call, station.my_grid));
+                if !f.base.sig_info.is_empty() { ui.label(format!("{}   {}",f.base.sig, f.base.sig_info)); }
+            });
         }
         let mut action = 0u8; // 1 = save, 2 = cancel
         let mut set_now = false;
@@ -508,6 +520,8 @@ impl SdroxideApp {
         let mut lookup_call: Option<String> = None;
         {
             let f = self.log_edit.as_mut().unwrap();
+            let height=(ui.available_height()-82.0).max(75.);
+            egui::ScrollArea::vertical().id_salt("contact-fields").max_height(height).auto_shrink([false,true]).show(ui,|ui|{
             egui::Frame::new()
                 .fill(crate::theme::ROW_BG())
                 .stroke(egui::Stroke::new(1.0, crate::theme::RED_DEEP()))
@@ -630,24 +644,22 @@ impl SdroxideApp {
                         lbl(ui, &tr!("logbook-comment"));
                         field(ui, 500.0, &mut f.comment);
                     });
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if crate::chrome::chip_accent(
-                            ui,
-                            false,
-                            RichText::new(tr!("logbook-save")).strong(),
-                            crate::theme::GREEN(),
-                            crate::theme::INK_ON_CYAN(),
-                        )
-                        .clicked()
-                        {
-                            action = 1;
-                        }
-                        if crate::chrome::chip(ui, false, tr!("logbook-cancel")).clicked() {
-                            action = 2;
-                        }
-                    });
                 });
+            });
+            ui.separator();
+            if let Some(call)=&f.pota_source {
+                if call.eq_ignore_ascii_case(f.call.trim()) {
+                    ui.checkbox(&mut f.respot,format!("Re-spot {} on POTA  ·  {}",call,f.base.sig_info))
+                        .on_hover_text("Publish callsigns, park, mode and frequency for this new contact only.");
+                } else { ui.label("Call changed · POTA re-spot disabled"); }
+            }
+            ui.horizontal(|ui|{
+                let save=egui::Button::new(RichText::new(if f.id==0 {"SAVE CONTACT"}else{"SAVE CHANGES"}).strong().size(16.).color(Color32::from_rgb(3,32,24)))
+                    .fill(Color32::from_rgb(72,235,155)).min_size(egui::vec2(178.,38.));
+                if ui.add_enabled(!f.call.trim().is_empty(),save).clicked(){action=1;}
+                if crate::chrome::chip(ui,false,tr!("logbook-cancel")).clicked(){action=2;}
+                if f.call.trim().is_empty(){ui.label("Enter a callsign");}
+            });
             if set_now {
                 let (y, mo, d, h, mi, _) = sdroxide_types::utc_ymd_hms(now_unix());
                 f.date = format!("{y:04}-{mo:02}-{d:02}");
@@ -666,6 +678,16 @@ impl SdroxideApp {
                         if rec.id == 0 {
                             let mut rec = rec;
                             rec.id = self.next_log_id();
+                            self.qso_log.push(rec.clone());
+                            if let Err(e)=sdroxide_config::save_qso_log(&self.qso_log) {
+                                self.qso_log.pop();
+                                self.spot_notice=format!("Save failed · {}",e);
+                                self.log_edit=Some(f);
+                                return;
+                            }
+                            self.hunt_selection=None;
+                            self.after_contact(&rec,f.respot,f.pota_source.as_deref());
+                            self.show_spots=false;
                             // Out to whatever is listening for logged contacts
                             // before it goes in the book, because the record
                             // is about to be moved into it. The digital modes'
@@ -683,7 +705,7 @@ impl SdroxideApp {
                             {
                                 self.pending_uploads.push((qso_id, adif, targets));
                             }
-                            self.qso_log.push(rec);
+                            self.show_logbook=false;
                             // A hand-entered contact is one worked this session
                             // too; an ADIF import is not, and does not count.
                             self.session_qsos += 1;
@@ -692,8 +714,8 @@ impl SdroxideApp {
                             // flags, none of which move the log's length.
                             *e = rec;
                             self.log_content_changed();
+                            persist_qso_log(&self.qso_log);
                         }
-                        persist_qso_log(&self.qso_log);
                     } else {
                         // Empty callsign — keep the form open for correction.
                         self.log_edit = Some(f);

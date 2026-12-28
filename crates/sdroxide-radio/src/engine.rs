@@ -11308,15 +11308,31 @@ impl Engine {
                     });
                 }
             }
+            DigiQueueResume => {
+                if let Some(d) = self.digi.as_mut() { d.resume_queue(); }
+            }
+            DigiQueueSelect(call) => {
+                if let Some(d) = self.digi.as_mut() {
+                    d.queue_select(&call);
+                }
+            }
             DigiQueueRemove(call) => {
                 if let Some(d) = self.digi.as_mut() {
                     d.queue_remove(&call);
                 }
             }
-            DigiStopQso => {
-                if let Some(d) = self.digi.as_mut() {
-                    d.stop_qso();
+            DigiStopQso if self.digi.as_ref().is_some_and(|d| d.mode() == Mode::Ft8) => {
+                if let Some(d) = self.digi.as_mut() { d.stop_qso(); }
+                if self.digi_tx {
+                    self.digi_tx = false;
+                    self.state.tx.ptt = false;
+                    self.sync_tx_state();
                 }
+                self.emit_digi_status();
+                let _ = self.event_tx.send(RadioEvent::State(self.state.clone()));
+            }
+            DigiStopQso => {
+                if let Some(d) = self.digi.as_mut() { d.stop_qso(); }
             }
             DigiAbortTx => {
                 self.cancel_voice_play();
@@ -11328,6 +11344,8 @@ impl Engine {
                     self.digi_tx = false;
                     self.sync_tx_state();
                 }
+                self.emit_digi_status();
+                let _ = self.event_tx.send(RadioEvent::State(self.state.clone()));
             }
             DigiTxText(text) => {
                 if let Some(d) = self.digi.as_mut() {
@@ -21921,7 +21939,25 @@ impl Engine {
             mixer.push_tx(&audio);
         }
 
-        self.source.tx_write_audio(&audio)?;
+        if let Err(err) = self.source.tx_write_audio(&audio) {
+            if self.digi_tx && self.digi.as_ref().is_some_and(|d| d.mode()==Mode::Ft8)
+                && matches!(&err, crate::RadioError::Io(e) if e.kind()==std::io::ErrorKind::TimedOut)
+            {
+                // Unkey immediately. The queue stays disarmed until resumed.
+                if let Some(d) = self.digi.as_mut() { d.audio_fault(); }
+                self.digi_tx = false;
+                self.state.tx.ptt = false;
+                self.tx_pace = None;
+                self.sync_tx_state();
+                self.emit_digi_status();
+                let _ = self.event_tx.send(RadioEvent::State(self.state.clone()));
+                warn!("FT8 audio timeout; requested unkey, queue paused");
+                let _ = self.event_tx.send(RadioEvent::Notice(Some(
+                    "FT8 audio stalled · verify RX at radio".into())));
+                return Ok(());
+            }
+            return Err(err);
+        }
 
         // Wall-clock pace the audio feed to real time. Without this the loop
         // spins far faster than 48 kHz and floods the downstream buffer: an FT8

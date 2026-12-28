@@ -276,6 +276,16 @@ pub fn resolve_prefix(prefix: &str) -> Option<EntityInfo> {
 /// suffixes (`/P`, `/M`, `/MM`, `/QRP`, a lone digit …), then take the shortest
 /// remaining part (the location prefix) over the operator's home call.
 fn dxcc_key(call: &str) -> String {
+    // ARRL state activations such as W1AW/2NJ and W1AW/0IA.
+    if let Some(suffix) = call.strip_prefix("W1AW/") {
+        let state = suffix.trim_start_matches(|c: char| c.is_ascii_digit());
+        if crate::US_STATES.contains(&state) || matches!(state, "PR" | "VI" | "GU" | "AS" | "MP") {
+            return match state {
+                "AK" => "KL7", "HI" => "KH6", "PR" => "KP4", "VI" => "KP2",
+                "GU" => "KH2", "AS" => "KH8", "MP" => "KH0", _ => "W1AW",
+            }.into();
+        }
+    }
     if !call.contains('/') {
         return call.to_string();
     }

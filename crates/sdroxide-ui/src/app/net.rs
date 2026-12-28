@@ -48,7 +48,7 @@ fn auto_upload_targets(cfg: &NetworkConfig) -> Vec<UploadTarget> {
     if cfg.auto_upload_clublog {
         t.push(UploadTarget::ClubLog);
     }
-    if cfg.auto_upload_wrl {
+    if cfg.auto_upload_wrl && !cfg.wrl_api_key.trim().is_empty() {
         t.push(UploadTarget::Wrl);
     }
     if cfg.wavelog.auto_upload && cfg.wavelog.is_configured() {
@@ -157,6 +157,12 @@ impl SdroxideApp {
         // and that station may never have a log entry to merge into.
         self.callsign_cache.insert(info.call.to_ascii_uppercase(), info.clone());
 
+        // A live card reads the session cache only. Do not edit past QSOs.
+        if self.card_requests.remove(&info.call.to_ascii_uppercase()).is_some()
+            && !self.log_edit.as_ref().is_some_and(|f| f.call.trim().eq_ignore_ascii_case(&info.call))
+        {
+            return;
+        }
         // 1) The open entry form, if it's for this call.
         if let Some(f) = self.log_edit.as_mut() {
             if f.call.trim().eq_ignore_ascii_case(&info.call) {
@@ -210,6 +216,12 @@ impl SdroxideApp {
         let status = if r.ok { "OK" } else { &tr!("net-fail") };
         let retry = if r.retryable { tr!("net-will-retry") } else { String::from("") };
         self.push_net_log(format!("{} → {}: {}{retry}", r.target.label(), status, r.message));
+        if r.target == UploadTarget::Wrl {
+            if let Some(rec) = self.qso_log.iter().find(|q| q.id == r.qso_id) {
+                self.wrl_status = if r.ok { format!("WRL · {} submitted", rec.call) }
+                    else { format!("WRL · {} failed{retry} · {}", rec.call, r.message.chars().take(120).collect::<String>()) };
+            }
+        }
         if r.target == UploadTarget::Wavelog && !r.ok && !r.retryable {
             self.wavelog_refused.insert(r.qso_id);
         }

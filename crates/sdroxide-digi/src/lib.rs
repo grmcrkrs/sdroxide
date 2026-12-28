@@ -205,6 +205,9 @@ pub trait DigiEngine: Send {
     fn queue_add(&mut self, _entry: sdroxide_types::QueuedCall) {}
     /// FT8/FT4: drop a station from the call queue (empty callsign clears it).
     fn queue_remove(&mut self, _call: &str) {}
+    fn queue_select(&mut self, _call: &str) {}
+    fn resume_queue(&mut self) {}
+    fn audio_fault(&mut self) { self.abort_tx(); }
     /// Continuous keyboard modes: replace the outgoing text buffer.
     fn set_tx_text(&mut self, _text: String) {}
     /// Continuous keyboard modes: enter/leave transmit.

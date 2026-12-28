@@ -39,3 +39,9 @@ pub use wavelog::{
     Failure as WavelogFailure, RadioNow as WavelogRadioNow, download as wavelog_download,
     probe as wavelog_probe, send_radio as wavelog_send_radio, upload as wavelog_upload,
 };
+
+fn report_time(value: &str, now: i64) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(value).map(|t| t.timestamp())
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S%.f").map(|t| t.and_utc().timestamp()))
+        .unwrap_or(now).min(now)
+}

@@ -9008,6 +9008,7 @@ dependencies = [
 name = "sdroxide-net"
 version = "1.9.0"
 dependencies = [
+ "chrono",
  "crossbeam-channel",
  "ring",
  "roxmltree",

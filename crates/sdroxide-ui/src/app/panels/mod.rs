@@ -732,6 +732,7 @@ impl SdroxideApp {
     /// it was heard, and WSPR band hopping crosses a band edge every slot on
     /// purpose.
     pub(in crate::app) fn clear_digi_band_rx(&mut self) {
+        self.ft8_callers.clear();
         self.digi_decodes.clear();
         self.digi_decode_dials.clear();
         self.digi_stations = Default::default();

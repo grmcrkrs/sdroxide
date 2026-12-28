@@ -342,6 +342,38 @@ impl SdroxideApp {
             }
         });
         ui.add_space(2.0);
+        if let Some(s) = self.digi_status.as_ref().filter(|s| s.mode == Mode::Ft8) {
+            let (r,resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(),38.0),egui::Sense::click());
+            let p = ui.painter_at(r);
+            let track = r.shrink2(egui::vec2(15.0,0.0));
+            let x = |hz:f32| track.left()+track.width()*(hz-200.0)/3300.0;
+            let bar = |lo,hi| egui::Rect::from_min_max(egui::pos2(x(lo),r.top()+2.0),egui::pos2(x(hi),r.top()+17.0));
+            p.rect_filled(bar(200.,3500.),2.,crate::theme::ROW_BG());
+            p.rect_filled(bar(400.,2600.),1.,Color32::from_rgb(12,59,70));
+            let now = now_unix();
+            let dial = self.state.rx_freq_hz();
+            for (d,hz) in self.digi_decodes.iter().zip(&self.digi_decode_dials) {
+                if hz.round()==dial.round() && (0..120).contains(&(now-d.slot_utc)) && (200.0..=3500.0).contains(&d.audio_hz) {
+                    let same = (d.slot_utc.div_euclid(15).rem_euclid(2)==0)==s.tx_even;
+                    p.rect_filled(bar(d.audio_hz,(d.audio_hz+50.).min(3500.)),0.,if same {crate::theme::PINK()} else {crate::theme::gray(100)});
+                }
+            }
+            for hz in [200.,400.,1500.,2600.,3500.] {
+                if r.width()<500. && hz==400. {continue;}
+                let col = if hz==1500. {crate::theme::CYAN()} else {crate::theme::gray(175)};
+                p.text(egui::pos2(x(hz),r.top()+20.),egui::Align2::CENTER_TOP,format!("{hz:.0}"),egui::FontId::monospace(10.),col);
+            }
+            p.vline(x(1500.),r.top()..=r.top()+18.,egui::Stroke::new(1.,crate::theme::CYAN()));
+            p.vline(x(s.audio_hz),r.top()..=r.top()+20.,egui::Stroke::new(3.,crate::theme::YELLOW()));
+            if let Some(pos) = resp.hover_pos().or_else(||resp.interact_pointer_pos()) {
+                let hz = (200.+3300.*((pos.x-track.left())/track.width()).clamp(0.,1.))/10.;
+                let hz = hz.round()*10.;
+                let locked = s.config.hold_tx_freq || s.transmitting || self.state.tx.ptt;
+                if resp.clicked() && !locked { cmds.push(Command::SetDigiAudioFreq(hz)); }
+                resp.on_hover_text(format!("{hz:.0} Hz · {}\nYellow: TX · Cyan: 1500 Hz · Teal: auto range 400–2600 Hz\nRecent decodes: pink in your TX period, grey opposite. Empty space may still be occupied.",
+                    if locked {"Locked during TX or Hold TX"} else {"Click to move · Hold TX to pin"}));
+            }
+        }
         // Call of the currently previewed decode (cloned so the scroll closure
         // doesn't hold a borrow of `self` we need to write back afterwards).
         let preview_call = self.digi_preview.as_ref().map(|(c, _)| c.clone());
@@ -380,6 +412,52 @@ impl SdroxideApp {
         // The band we'd log a contact on, for the "is this one new?" judgement.
         let dial_hz = self.state.active_freq_hz();
         let band = if dial_hz > 0.0 { sdroxide_types::adif_band(dial_hz) } else { "" };
+        if let Some(s) = self.digi_status.as_ref().filter(|s| s.mode == Mode::Ft8 && self.state.rx[0].mode == Mode::Ft8) {
+            let now = now_unix();
+            let dial = self.state.rx_freq_hz();
+            // Read the same rows as the yellow highlights. The separate cache
+            // only extends retention when the rolling list evicts a busy slot.
+            let mut seen = std::collections::HashSet::new();
+            let mut callers: Vec<_> = self.digi_decode_dials.iter().copied()
+                .zip(self.digi_decodes.iter())
+                .chain(self.ft8_callers.iter().map(|(hz,d)| (*hz,d)))
+                .filter_map(|(hz,d)| {
+                    let call = d.from.as_ref()?;
+                    if hz.round() != dial.round() || my_call.is_empty() || d.to.as_ref() != Some(&my_call)
+                        || !(0..60).contains(&(now-d.slot_utc)) { return None; }
+                    Some((call,d))
+                }).collect();
+            callers.sort_by_key(|(_,d)| std::cmp::Reverse(d.slot_utc));
+            callers.retain(|(call,d)| seen.insert(call.as_str())
+                && !self.qso_log.iter().rev().any(|q| q.end_utc >= d.slot_utc
+                    && q.call == **call && q.band.eq_ignore_ascii_case(band)));
+            if !callers.is_empty() {
+                let gold = crate::theme::YELLOW();
+                ui.label(RichText::new("CALLING YOU").strong().color(gold));
+                egui::ScrollArea::vertical().id_salt("pinned_ft8").max_height(100.0).show_themed(ui, |ui| {
+                    for (call,d) in callers {
+                        ui.push_id(call, |ui| ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new(format!("{}  {:+} dB",call,d.snr_db)).strong().color(gold));
+                            if s.dx_call.as_ref() == Some(call) {
+                                ui.colored_label(crate::theme::GREEN(), "ACTIVE");
+                                ui.monospace(&d.message);
+                                return;
+                            }
+                            if tx_gated(ui, tx_ok, |ui| crate::chrome::chip(ui,false,RichText::new("REPLY"))).clicked() {
+                                cmds.push(Command::DigiStartQso {from:call.clone(),grid:d.grid.clone(),snr:d.snr_db,audio_hz:d.audio_hz,wait_for_cq:false});
+                                new_preview = Some(None);
+                                if phone { self.view.digi_pane = crate::app::panels::pane_index(Mode::Ft8,"QSO"); }
+                            }
+                            let queued = queued_calls.contains(call);
+                            if tx_gated(ui,tx_ok,|ui| crate::chrome::chip(ui,queued,RichText::new(if queued {"QUEUED"} else {"+ QUEUE"}))).clicked() {
+                                if queued { cmds.push(Command::DigiQueueRemove(call.clone())); }
+                                else { cmds.push(Command::DigiQueueAdd {from:call.clone(),grid:d.grid.clone(),snr:d.snr_db,audio_hz:d.audio_hz,wait_for_cq:false}); }
+                            }
+                        }));
+                    }
+                });
+            }
+        }
         // Refresh the log index (needs &mut self), then borrow it beside the
         // decodes for the per-row novelty lookups.
         self.log_index();
@@ -434,6 +512,15 @@ impl SdroxideApp {
         // Borrowed out of `self` up front: the closure below already holds the
         // decodes and the log index, and taking the whole app into it would
         // collide with them.
+        let now = now_unix();
+        let mut worked = std::collections::HashMap::<String, i64>::new();
+        for q in &self.qso_log {
+            let stamp = q.end_utc.max(q.start_utc);
+            if stamp > 0 && stamp <= now {
+                let last = worked.entry(q.call.trim().to_ascii_uppercase()).or_default();
+                *last = (*last).max(stamp);
+            }
+        }
         let flags = &mut self.flags;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show_themed(ui, |ui| {
             let mut gi = 0;
@@ -518,7 +605,7 @@ impl SdroxideApp {
                         if d.free_text { tr!("decodes-text") } else { "?".into() }
                     });
                     // What this station would be worth working: one badge, and
-                    // a dupe fades the row back so the new ones carry the eye.
+                    // only recent contacts use the compact, dimmed layout.
                     let (badge, badge_col) = match novelty.highlight() {
                         Some(sdroxide_types::Highlight::NewDxcc) => {
                             (tr!("decodes-dxcc"), crate::theme::PINK())
@@ -537,13 +624,31 @@ impl SdroxideApp {
                         }
                         None => (String::new(), Color32::TRANSPARENT),
                     };
-                    let dupe = novelty.dupe;
+                    let elapsed = worked.get(&who.trim().to_ascii_uppercase()).map(|t| now - *t);
+                    let compact = elapsed.is_some_and(|seconds| seconds < 12 * 3600);
+                    let dupe = compact;
+                    let (badge,badge_col) = match elapsed {
+                        Some(seconds) if compact || novelty.dupe => {
+                            let age = match seconds {
+                                0..60 => "now".to_owned(),
+                                60..3600 => format!("{}m", seconds / 60),
+                                3600..86400 => format!("{}h", seconds / 3600),
+                                _ => format!("{}d", seconds / 86400),
+                            };
+                            (format!("W {age}"), crate::theme::gray(if compact {120} else {185}))
+                        }
+                        _ => (badge,badge_col),
+                    };
+                    let age = ((now-d.slot_utc).max(0) as f64 / period).floor() as usize;
+                    let fade = [1.0, 1.0, 0.89, 0.78, 0.68, 0.60][age.min(5)];
                     let grid = d.grid.clone().unwrap_or_default();
                     // Where in the world they are, from the callsign alone —
                     // most decodes carry no grid, and the entity always knows.
-                    let continent = entity.map(|e| e.continent).unwrap_or("");
+                    let place = who.strip_prefix("W1AW/").map(|v|v.trim_start_matches(|c:char|c.is_ascii_digit()))
+                        .filter(|v|sdroxide_types::US_STATES.contains(v) || matches!(*v,"PR"|"GU"|"VI"|"AS"|"MP"));
+                    let continent = place.unwrap_or_else(||entity.map(|e| e.continent).unwrap_or(""));
                     let flag = entity.map(|e| e.flag).unwrap_or("");
-                    let country = entity.map(|e| e.name).unwrap_or("");
+                    let country = place.unwrap_or_else(||entity.map(|e| e.name).unwrap_or(""));
                     let is_preview =
                         d.from.is_some() && preview_call.as_deref() == d.from.as_deref();
                     let queued = d
@@ -686,16 +791,53 @@ impl SdroxideApp {
                         Some((resp, qresp))
                     };
 
-                    let inner = egui::Frame::new()
-                        .fill(if to_me {
+                    let base = if to_me {
                             crate::theme::TOME_BG()
                         } else if cq {
                             crate::theme::CQ_BG()
                         } else {
                             crate::theme::ROW_BG()
-                        })
-                        .inner_margin(egui::Margin { left: 11, right: 6, top: 6, bottom: 6 })
+                        };
+                    let stripe = if k % 2 == 0 { base } else {
+                        Color32::from_rgb(base.r().saturating_add(6),base.g().saturating_add(7),base.b().saturating_add(9))
+                    };
+                    let pad = if compact { 0 } else { 6 };
+                    let inner = egui::Frame::new()
+                        .fill(if to_me { stripe.gamma_multiply(fade) } else {stripe})
+                        .inner_margin(egui::Margin { left: 11, right: 6, top: pad, bottom: pad })
                         .show(ui, |ui| {
+                            // Keep historical stations bright. Age fading still applies to incoming calls.
+                            if elapsed.is_none() || compact || to_me { ui.multiply_opacity(fade); }
+                            if compact {
+                                let height = if narrow { 41.0 } else { 17.0 };
+                                ui.spacing_mut().interact_size.y = height;
+                                ui.spacing_mut().item_spacing.x = 5.0;
+                                ui.horizontal(|ui| {
+                                    ui.set_min_height(height);
+                                    ui.add(snr_lbl);
+                                    ui.add(call_lbl);
+                                    ui.add(badge_lbl);
+                                    ui.scope(|ui| {
+                                        ui.multiply_opacity(0.45);
+                                        flags.show(ui,flag,11.0);
+                                    });
+                                    if let Some(state) = place { ui.small(state); }
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.scope(|ui| {
+                                            ui.multiply_opacity(0.48);
+                                            if qso_mode {
+                                                let r = tx_gated(ui,tx_ok,|ui|crate::chrome::chip_sized(ui,false,RichText::new("REPLY").size(11.0),egui::vec2(54.0,height.min(22.0))));
+                                                let q = tx_gated(ui,tx_ok,|ui|crate::chrome::chip_sized(ui,queued,RichText::new("+").size(11.0),egui::vec2(28.0,height.min(22.0))));
+                                                reply = r.clicked();
+                                                queue = q.clicked();
+                                                reply_left = Some(q.rect.left());
+                                            }
+                                        });
+                                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.add(msg_lbl); });
+                                    });
+                                });
+                                return;
+                            }
                             // Fixed-width columns so every field lines up down the
                             // list. Right-aligned numbers, then callsign (wide
                             // proportional font), grid, and the message filling the
@@ -1275,6 +1417,16 @@ impl SdroxideApp {
         );
 
         ui.add_space(5.0);
+        if status.as_ref().is_some_and(|s|s.mode==Mode::Ft8){self.ft_stats.show(ui);}
+        if let Some(msg)=status.as_ref().filter(|s|s.mode==Mode::Ft8).and_then(|s|s.tx_refused.as_ref()){
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(crate::theme::ALERT(),msg);
+                if msg.ends_with("· queue paused") && crate::chrome::chip(ui, false, "RESUME")
+                    .on_hover_text("Verify RX first. Resume waiting for fresh calls.").clicked() {
+                    cmds.push(Command::DigiQueueResume);
+                }
+            });
+        }
         // World map — its height is a user-draggable fraction of the QSO area,
         // clamped so the station card + a usable transcript + the action buttons
         // stay visible. On very short windows it shrinks and then disappears.
@@ -1385,7 +1537,7 @@ impl SdroxideApp {
                         }
                         if s.transmitting {
                             ui.label(
-                                RichText::new(tr!("decodes-tx"))
+                                RichText::new("TX requested")
                                     .size(13.0)
                                     .strong()
                                     .color(crate::theme::ALERT()),
@@ -1546,7 +1698,7 @@ impl SdroxideApp {
         }
 
         // The call queue: stations marked to be worked, in the order they will
-        // be taken. Clicking one drops it; CLEAR empties the lot.
+        // be taken. Select a waiting station by name. Removal has a separate button.
         let call_queue = status.as_ref().map(|s| s.call_queue.clone()).unwrap_or_default();
         if !call_queue.is_empty() {
             ui.add_space(4.0);
@@ -1558,22 +1710,30 @@ impl SdroxideApp {
                         .strong()
                         .color(crate::theme::CYAN_DIM()),
                 );
+                if status.as_ref().is_some_and(|s|s.mode==Mode::Ft8 && s.step==sdroxide_types::QsoStep::WaitCq) {
+                    ui.label(RichText::new("4 slots · 60 s").size(10.0))
+                        .on_hover_text("Queued calls rotate every minute. After the first minute any fresh queued CQ can take the turn.");
+                }
                 for (i, q) in call_queue.iter().enumerate() {
                     // The one going next is the one worth reading first.
                     let col = if i == 0 { crate::theme::GREEN() } else { crate::theme::gray(150) };
-                    if crate::chrome::chip(ui, false, RichText::new(&q.call).size(11.5).color(col))
-                        .on_hover_text(tr!(
-                            "decodes-db-hz-click-remove",
-                            waiting = if i == 0 { "next" } else { "waiting" },
-                            snr_db = format!("{:+}", q.snr_db),
-                            audio_hz = format!("{:.0}", q.audio_hz),
-                            unwrap_or_default =
-                                q.grid.as_deref().map(|g| format!(" · {g}")).unwrap_or_default()
-                        ))
-                        .clicked()
-                    {
-                        cmds.push(Command::DigiQueueRemove(q.call.clone()));
-                    }
+                    ui.push_id(&q.call, |ui| {
+                        if status.as_ref().is_some_and(|s|s.mode == Mode::Ft8) {
+                            if crate::chrome::chip(ui, false, RichText::new(&q.call).size(11.5).color(col))
+                                .on_hover_text(format!("Select {} · {:+} dB · {:.0} Hz · switch while waiting, otherwise work next",q.call,q.snr_db,q.audio_hz))
+                                .clicked()
+                            {
+                                cmds.push(Command::DigiQueueSelect(q.call.clone()));
+                            }
+                        } else {
+                            ui.colored_label(col, &q.call);
+                        }
+                        if crate::chrome::chip(ui, false, RichText::new("×").size(12.0))
+                            .on_hover_text(format!("Remove {}",q.call)).clicked()
+                        {
+                            cmds.push(Command::DigiQueueRemove(q.call.clone()));
+                        }
+                    });
                 }
                 if crate::chrome::chip(ui, false, RichText::new(tr!("decodes-clear")).size(10.0))
                     .clicked()
@@ -1605,6 +1765,76 @@ impl SdroxideApp {
         });
     }
 
+    fn ft8_card(&mut self, ui: &mut egui::Ui, s: &sdroxide_types::DigiStatus, call: &str) {
+        let key = call.trim().to_ascii_uppercase();
+        let now = now_unix();
+        let provider = self.net_cfg_edit.auto_lookup && self.net_cfg_edit.lookup_provider != sdroxide_types::LookupProvider::None;
+        let info = self.callsign_cache.get(&key);
+        if info.is_none() && provider && !self.card_requests.contains_key(&key) {
+            self.card_requests.insert(key.clone(), now);
+            self.pending_lookups.push(key.clone());
+        }
+        let prior = self.qso_log.iter().filter(|q| q.call.eq_ignore_ascii_case(&key))
+            .filter(|q| !q.name.trim().is_empty()).max_by_key(|q| q.start_utc);
+        let name = info.and_then(|i| i.name.as_deref()).filter(|n| !n.trim().is_empty())
+            .or_else(|| prior.map(|q|q.name.as_str()));
+        let entity = sdroxide_types::resolve_callsign(&key);
+        let country = entity.map(|e|e.name).or_else(||info.and_then(|i|i.country.as_deref()));
+        let valid = |g: &&str| sdroxide_types::grid_to_latlon(g).is_some();
+        let air = s.dx_grid.as_deref().filter(valid);
+        let grid = air.or_else(|| info.and_then(|i|i.grid.as_deref()).filter(valid));
+        let home = &s.config.my_grid;
+        let w = ui.available_width();
+        let cyan = crate::theme::CYAN();
+        let muted = crate::theme::gray(165);
+        ui.spacing_mut().item_spacing.y = 4.0;
+        // Use the latest local decode, including traffic to other stations.
+        // Their report of us (rpt_rcvd) measures the opposite direction.
+        let dial = self.state.rx_freq_hz();
+        let heard = self.digi_decodes.iter().zip(&self.digi_decode_dials)
+            .filter(|(d,hz)| hz.round() == dial.round()
+                && d.from.as_deref().is_some_and(|from| from.eq_ignore_ascii_case(&key))
+                && (0..60).contains(&(now - d.slot_utc)))
+            .max_by_key(|(d,_)| d.slot_utc)
+            .map(|(d,_)| d.snr_db);
+        let reading = heard.map_or_else(|| "— dB".to_owned(), |db| format!("{db:+} dB"));
+        let call_size = ((w - 76.0) / (0.68 * key.len().max(1) as f32)).clamp(14.0,32.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(&key).monospace().strong().color(cyan).size(call_size));
+            ui.label(RichText::new(reading).monospace().size(16.0).color(Color32::from_gray(205)))
+                .on_hover_text("How you hear this station · latest FT8 signal-to-noise ratio within 60 seconds");
+        });
+        if let Some(n) = name {
+            ui.label(RichText::new(n).strong().size(16.0).color(crate::theme::TEXT_STRONG()));
+        } else {
+            let pending = self.card_requests.get(&key).is_some_and(|t| now-*t < 10);
+            ui.label(RichText::new(if pending {"Looking up operator…"} else {"Name unavailable"}).size(12.0).color(muted));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(e) = entity { self.flags.show(ui,e.flag,14.0); }
+            ui.label(RichText::new(country.unwrap_or("Unknown country")).size(14.0).strong());
+        });
+        if let Some(i) = info {
+            let qth = [i.qth.as_deref(),i.state.as_deref()].into_iter().flatten()
+                .filter(|p|!p.is_empty()).collect::<Vec<_>>().join(", ");
+            if !qth.is_empty() { ui.label(RichText::new(format!("Listed QTH · {qth}")).size(12.0).color(muted)); }
+        }
+        ui.separator();
+        if let Some(g) = grid {
+            let source = if air.is_some() { "On-air grid" } else { "Listed grid" };
+            ui.label(RichText::new(format!("{source}  {g}")).size(12.0).color(cyan));
+            if let (Some(km),Some(brg)) = (sdroxide_types::grid_distance_km(home,g),sdroxide_types::grid_bearing(home,g)) {
+                ui.label(RichText::new(format!("{km:.0} km   ·   {brg:.0}°")).strong().size(16.0).color(crate::theme::YELLOW()))
+                    .on_hover_text(format!("Distance and bearing from {home} to {g}"));
+            }
+        } else { ui.label(RichText::new("Grid unavailable").size(12.0).color(muted)); }
+        if let Some(q) = &s.qso {
+            if let (Some(tx), Some(rx)) = (q.rpt_sent,q.rpt_rcvd) {
+                ui.label(RichText::new(format!("Sent {tx:+}   ·   Rcvd {rx:+} dB")).size(12.0).color(muted));
+            }
+        }
+    }
+
     /// The conversation box: what has been sent and heard this QSO.
     fn transcript(&mut self, ui: &mut egui::Ui, status: Option<&sdroxide_types::DigiStatus>) {
         ui.allocate_ui(egui::vec2(ui.available_width(), ui.available_height()), |ui| {
@@ -1616,6 +1846,23 @@ impl SdroxideApp {
                     ui.set_width(ui.available_width());
                     let budget = ui.available_height();
                     ui.set_min_height(budget);
+                    if let Some(s) = status.filter(|s| s.mode == Mode::Ft8)
+                        && let Some(call) = s.dx_call.as_deref()
+                        && ui.available_width() >= 360.0 && budget >= 48.0
+                    {
+                        let rect = ui.available_rect_before_wrap();
+                        let width = (rect.width() * 0.44).min(310.0);
+                        let split = rect.right() - width;
+                        let right = egui::Rect::from_min_max(egui::pos2(split,rect.top()),rect.right_bottom());
+                        ui.painter().vline(split,rect.y_range(),egui::Stroke::new(1.0,crate::theme::CYAN_DIM()));
+                        let mut card = ui.new_child(egui::UiBuilder::new().id_salt("ft8_card")
+                            .max_rect(right.shrink2(egui::vec2(8.0,2.0)))
+                            .layout(egui::Layout::top_down(egui::Align::Min)));
+                        card.set_clip_rect(card.clip_rect().intersect(right));
+                        egui::ScrollArea::vertical().id_salt(("station",call)).min_scrolled_height(0.0)
+                            .auto_shrink([false,false]).show_themed(&mut card, |ui| self.ft8_card(ui,s,call));
+                        ui.set_max_width(split - rect.left() - 8.0);
+                    }
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         // A scroll area is 64 points tall by default whatever it
@@ -1739,7 +1986,7 @@ impl SdroxideApp {
             if cq.inner.clicked() {
                 cmds.push(Command::DigiCallCq);
             }
-            if crate::chrome::chip(ui, false, RichText::new(tr!("decodes-stop-qso")).size(14.0))
+            if crate::chrome::chip(ui, false, RichText::new(if status.as_ref().is_some_and(|s|s.mode==Mode::Ft8 && !s.call_queue.is_empty()) { "SKIP QSO".to_string() } else { tr!("decodes-stop-qso").to_string() }).size(14.0))
                 .clicked()
             {
                 cmds.push(Command::DigiStopQso);
@@ -1747,7 +1994,7 @@ impl SdroxideApp {
             if crate::chrome::chip_accent(
                 ui,
                 false,
-                RichText::new(tr!("decodes-stop-tx")).size(15.0).strong(),
+                RichText::new(if status.as_ref().is_some_and(|s|s.mode==Mode::Ft8 && !s.call_queue.is_empty()) { "STOP ALL TX".to_string() } else { tr!("decodes-stop-tx").to_string() }).size(15.0).strong(),
                 crate::theme::ALERT(),
                 Color32::WHITE,
             )
@@ -1758,6 +2005,17 @@ impl SdroxideApp {
         });
         ui.spacing_mut().interact_size.y = interact_h;
         ui.add_space(gap);
+        let free_label = |s:&str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_uppercase();
+        let valid = |s:&str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b" +-./?".contains(&b));
+        if !self.digi_free_text.is_empty() {
+            let text=free_label(&self.digi_free_text);
+            let left=13usize.saturating_sub(self.digi_free_text.chars().count());
+            if valid(&self.digi_free_text){
+                ui.label(RichText::new(format!("TX  {text}   ·   {left} left   ·   No calls added")).monospace().size(12.).color(crate::theme::CYAN()));
+            } else {
+                ui.label("Use A–Z, 0–9, spaces or + - . / ?");
+            }
+        }
         // Message picker: choose by hand which message goes next (WSJT-X's
         // Tx1–Tx6), or send a line of free text in the next slot.
         let has_dx = status.as_ref().and_then(|s| s.dx_call.as_ref()).is_some();
@@ -1807,8 +2065,8 @@ impl SdroxideApp {
                 // path onto the air that the greyed chip beside it denies.
                 let entered =
                     tx_ok && entry.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if (send.clicked() || entered) && !self.digi_free_text.trim().is_empty() {
-                    cmds.push(Command::DigiSendText(self.digi_free_text.clone()));
+                if (send.clicked() || entered) && valid(&self.digi_free_text) && !self.digi_free_text.trim().is_empty() {
+                    cmds.push(Command::DigiSendText(free_label(&self.digi_free_text)));
                     self.digi_free_text.clear();
                 }
             });

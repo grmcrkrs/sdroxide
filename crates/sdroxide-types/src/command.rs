@@ -1424,5 +1424,8 @@ pub enum Command {
         rx: RxId,
         notches: Vec<crate::NotchPlacement>,
     },
+    /// Select an existing FT8 queue entry without bypassing CQ wait.
+    DigiQueueSelect(String),
+    DigiQueueResume,
 
 }

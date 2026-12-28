@@ -41,7 +41,7 @@ fn parse(body: &str, now: i64) -> Result<Vec<Spot>, String> {
             reference: (!summit.is_empty()).then_some(summit),
             grid: None,
             loc: None,
-            when_utc: now,
+            when_utc: crate::report_time(&str_field(e, "timeStamp"), now),
             snr_db: None,
             color: None,
         });

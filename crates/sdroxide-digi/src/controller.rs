@@ -246,7 +246,9 @@ pub struct DigiController {
     /// Which slot period we transmit in (even/odd), and a per-slot guard so
     /// we key at most once per slot.
     tx_even: bool,
+    after_burst_reply: Option<sdroxide_types::QueuedCall>,
     tx_fired_slot: i64,
+    queue_fault: Option<&'static str>,
     /// Slot index we last decoded each station in, so a reply always lands in
     /// the slot *opposite* to when the DX actually transmitted — even if
     /// stations run out of the usual even/odd sequence.
@@ -450,7 +452,9 @@ impl DigiController {
             tx_even,
             first_whole_slot: i64::MAX,
             early_sent: (i64::MIN, 0),
+            after_burst_reply: None,
             tx_fired_slot: i64::MIN,
+            queue_fault: None,
             last_heard: std::collections::HashMap::new(),
             recent_activity: Vec::new(),
             job_tx,
@@ -522,6 +526,7 @@ impl DigiController {
     }
 
     pub fn call_cq(&mut self) {
+        self.after_burst_reply = None;
         // Call CQ in our configured period.
         self.tx_even = self.qso.status(false).tx_even;
         self.pick_tx_freq();
@@ -653,16 +658,33 @@ impl DigiController {
     /// Drop a station from the call queue; an empty callsign clears it.
     pub fn queue_remove(&mut self, call: &str) {
         self.qso.queue_remove(call);
+        if self.queue_fault.is_some() && self.qso.status(false).call_queue.is_empty() {
+            self.queue_fault = None;
+        }
         self.status_dirty = true;
     }
 
     pub fn stop_qso(&mut self) {
-        self.qso.stop();
+        self.after_burst_reply = None;
+        if self.mode()==Mode::Ft8 {
+            self.burst=None;
+            self.qso.skip_current();
+        } else { self.qso.stop(); }
+        self.status_dirty = true;
+    }
+
+    fn park_queue(&mut self, reason: &'static str) {
+        self.after_burst_reply = None;
+        self.burst = None;
+        self.qso.park_queue();
+        self.queue_fault = Some(reason);
         self.status_dirty = true;
     }
 
     /// Abort any in-progress burst immediately.
     pub fn abort_tx(&mut self) {
+        self.queue_fault = None;
+        self.after_burst_reply = None;
         self.burst = None;
         // **Stopping the transmission stops the QSO.** The button says TX
         // STOPPEN, and it used to drop the burst and leave the machine where it
@@ -676,6 +698,8 @@ impl DigiController {
 
     /// Hard reset (leaving the mode).
     pub fn abort(&mut self) {
+        self.queue_fault = None;
+        self.after_burst_reply = None;
         self.burst = None;
         self.qso.abort();
     }
@@ -851,6 +875,10 @@ impl DigiController {
     pub fn on_burst_done(&mut self) {
         let now = SlotScheduler::unix_now(SystemTime::now()) as i64;
         self.qso.note_tx_sent(now);
+        if let Some(q) = self.after_burst_reply.take() {
+            self.qso.make_room_for_reply(&q.call);
+            self.start_qso(q.call, q.grid, q.snr_db, q.audio_hz, q.wait_for_cq);
+        }
         self.status_dirty = true;
     }
 
@@ -902,6 +930,15 @@ impl DigiController {
         self.dial_hz = dial_hz;
         let mut actions = Vec::new();
 
+        // A stalled audio sink must never carry a burst into the receive slot.
+        if self.mode() == Mode::Ft8 && self.burst.is_some()
+            && self.scheduler.slot_index(now) != self.tx_fired_slot {
+            tracing::warn!("FT8 burst exceeded slot boundary; unkeying and pausing queue");
+            self.park_queue("FT8 slot ended before TX finished");
+            self.status_dirty = false;
+            return vec![DigiAction::UnkeyTx, DigiAction::Status(self.status())];
+        }
+
         // 0. Advance QSO timeouts (WaitCq give-up, Confirming retire).
         if self.qso.tick(SlotScheduler::unix_now(now) as i64) {
             self.status_dirty = true;
@@ -910,8 +947,9 @@ impl DigiController {
         // 0b. Free, with stations marked: take the next one. This is what makes
         // the queue hands-off — every contact ending, however it ends, walks the
         // sequencer on to the station the operator marked next.
-        if let Some(next) = self.qso.take_next_queued() {
+        if self.queue_fault.is_none() && let Some(next) = self.qso.take_next_queued() {
             self.start_qso(next.call, next.grid, next.snr_db, next.audio_hz, next.wait_for_cq);
+            self.qso.queued_run = true;
         }
 
         // 1. Drain finished decodes from the worker. Batches of one slot that
@@ -940,7 +978,9 @@ impl DigiController {
                 // timing), pruned to stay bounded.
                 for d in &decodes {
                     if let Some(from) = d.from.as_deref().filter(|s| !s.is_empty()) {
-                        self.last_heard.insert(from.to_string(), slot_idx);
+                        // A late deep decode must not undo a newer parity change.
+                        let heard = self.last_heard.entry(from.to_string()).or_insert(slot_idx);
+                        *heard = (*heard).max(slot_idx);
                     }
                     self.recent_activity.push((slot_idx, d.audio_hz));
                 }
@@ -951,7 +991,13 @@ impl DigiController {
                     self.status_dirty = true;
                 }
                 // Advance the QSO from anything addressed to us.
-                if self.qso.on_rx(&decodes, slot_utc) {
+                let waiting=self.qso.waiting_in_queue();
+                let current=self.scheduler.slot_index(now);
+                let fresh = slot_idx==current || slot_idx==current-1;
+                if waiting && fresh && self.qso.choose_waiter(&decodes, SlotScheduler::unix_now(now) as i64) {
+                    self.status_dirty=true;
+                }
+                if (!waiting || fresh) && self.qso.on_rx(&decodes, slot_utc) {
                     self.status_dirty = true;
                 }
                 // Hound: the Fox answered, so finish the contact on its
@@ -966,12 +1012,22 @@ impl DigiController {
                 if let Some(dx) = self.qso.dx_call().map(str::to_string) {
                     if let Some(&slot) = self.last_heard.get(&dx) {
                         self.tx_even = !self.scheduler.is_even(slot);
+                        if waiting && self.qso.step()!=sdroxide_types::QsoStep::WaitCq {
+                            if self.qso.status(false).config.auto_tx_freq {
+                                self.pick_tx_freq();
+                            } else if let Some(d)=decodes.iter().find(|d|d.from.as_deref()==Some(dx.as_str())) {
+                                self.set_audio_hz(d.audio_hz);
+                            }
+                        }
                     }
                 }
                 actions.push(DigiAction::Decodes(decodes));
             }
         }
 
+        if self.burst.is_none() && self.qso.choose_waiter(&[],SlotScheduler::unix_now(now) as i64) {
+            self.status_dirty=true;
+        }
         // 2. Slot boundary: dispatch the just-completed slot for decode.
         let idx = self.scheduler.slot_index(now);
         if idx != self.last_slot_idx {
@@ -1040,19 +1096,22 @@ impl DigiController {
             && self.scheduler.is_even(idx) == self.tx_even
         {
             let into = self.scheduler.secs_into_slot(now);
-            // Start any time from the nominal offset up to the last moment our
-            // burst would end as the DX's next slot begins (`slot_s - burst_s +
-            // tx_offset`). So a reply pressed well after our slot has begun still
-            // goes out *this* slot instead of waiting a full cycle: our transmit
-            // finishes exactly as the DX starts theirs — we don't run into their
-            // slot, and we still hear their next transmission in full. The far
-            // end loses at most `tx_offset` of our burst tail, which its FEC
-            // easily rides out. (Being our opposite slot, this is never the DX's.)
-            let latest = self.params.slot_s - self.params.burst_s + self.params.tx_offset_s;
+            // FT8 must finish before the slot watchdog. Reserve a second
+            // for synthesis, pacing and link jitter. A late reply stays
+            // pending for the next same-parity slot without keying now.
+            let latest = if self.mode()==Mode::Ft8 {
+                self.params.slot_s - self.params.burst_s - 1.0
+            } else {
+                self.params.slot_s - self.params.burst_s + self.params.tx_offset_s
+            };
             if into >= self.params.tx_offset_s && into <= latest {
                 let msgs = self.qso.plan_tx_all();
                 if let Some((samples, sent)) = self.synth_burst_48k(&msgs) {
                     self.burst = Some(BurstPlayer { samples, pos: 0 });
+
+                    tracing::info!(audio_hz=self.audio_hz, slot=idx, dx=?self.qso.dx_call(),
+                        dx_slot=?self.qso.dx_call().and_then(|call|self.last_heard.get(call)),
+                        "digital TX burst prepared");
                     self.tx_fired_slot = idx;
                     for m in &sent {
                         self.qso.record_tx(m);
@@ -1114,6 +1173,9 @@ impl DigiController {
         // had gone out in the right one.
         s.tx_even = self.tx_even;
         s.clock_offset_s = self.clock.offset_s();
+        if let Some(reason) = self.queue_fault {
+            s.tx_refused = Some(format!("{reason} · queue paused"));
+        }
         s
     }
 }
@@ -1172,6 +1234,15 @@ impl crate::DigiEngine for DigiController {
         audio_hz: f32,
         wait_for_cq: bool,
     ) {
+        // Only operator replies arrive through this trait method. Let any
+        // current burst finish against its original contact before switching.
+        if self.mode() == Mode::Ft8 && self.burst.is_some() {
+            self.after_burst_reply = Some(sdroxide_types::QueuedCall {
+                call: from, grid, snr_db: snr, audio_hz, wait_for_cq,
+            });
+            return;
+        }
+        self.qso.make_room_for_reply(&from);
         DigiController::start_qso(self, from, grid, snr, audio_hz, wait_for_cq)
     }
     fn stop_qso(&mut self) {
@@ -1185,6 +1256,15 @@ impl crate::DigiEngine for DigiController {
     }
     fn queue_add(&mut self, entry: sdroxide_types::QueuedCall) {
         DigiController::queue_add(self, entry)
+    }
+    fn audio_fault(&mut self) { self.park_queue("FT8 audio stalled"); }
+    fn resume_queue(&mut self) {
+        if self.queue_fault.take().is_some() { self.status_dirty = true; }
+    }
+    fn queue_select(&mut self, call: &str) {
+        if self.mode() == Mode::Ft8 && self.qso.select_waiter(call, self.burst.is_none(), SlotScheduler::unix_now(SystemTime::now()) as i64) {
+            self.status_dirty = true;
+        }
     }
     fn queue_remove(&mut self, call: &str) {
         DigiController::queue_remove(self, call)
@@ -1411,15 +1491,15 @@ mod tests {
         c.start_qso("W9XYZ".into(), Some("EM48".into()), -10, 1500.0, false);
         assert!(!c.tx_even, "reply slot should be odd (opposite the even DX slot)");
 
-        // Keying in our (odd) slot works even 2.5 s in — well past where the
-        // whole burst still fits (~2.36 s for FT8), and past the old ~2.06 s
-        // window. The point is it fires *this* slot, not a full cycle later.
-        let our_odd = UNIX_EPOCH + Duration::from_secs_f64(EVEN_SLOT_UNIX + 15.0 + 2.5);
-        let actions = c.poll(our_odd, 14_074_000.0);
-        assert!(
-            actions.iter().any(|a| matches!(a, DigiAction::KeyTx)),
-            "should key late in our opposite slot, got {actions:?}"
-        );
+        let t = |sec| UNIX_EPOCH + Duration::from_secs_f64(EVEN_SLOT_UNIX + sec);
+        for sec in [17.5,17.858,30.5] {
+            let actions=c.poll(t(sec),14_074_000.0);
+            assert!(!actions.iter().any(|a| matches!(a,DigiAction::KeyTx)));
+            assert!(c.status().tx_next);
+            assert!(!c.tx_burst_active());
+        }
+        let actions=c.poll(t(45.5),14_074_000.0);
+        assert!(actions.iter().any(|a| matches!(a,DigiAction::KeyTx)));
     }
 
     #[test]

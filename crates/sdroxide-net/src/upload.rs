@@ -238,6 +238,29 @@ const WRL_API: &str = "https://api.worldradioleague.com";
 /// for a station that has one and the only answer sdroxide could give without
 /// a logbook picker. An operator with several logbooks and no default gets
 /// WRL's own `LOGBOOK_REQUIRED`, reported here as the instruction it is.
+fn wrl_destination() -> Result<Option<String>, String> {
+    let Some(dir) = std::env::var_os("SDROXIDE_CONFIG_DIR") else { return Ok(None) };
+    let file = std::path::PathBuf::from(dir).join("wrl-destination.json");
+    let data = match std::fs::read(file) {
+        Ok(b) => b,
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("WRL destination unavailable: {e}")),
+    };
+    let cfg: serde_json::Value=serde_json::from_slice(&data).map_err(|_|"Invalid WRL destination")?;
+    let id=cfg["logbookId"].as_str().ok_or("Missing WRL logbook ID")?;
+    if id.len()!=36 || !id.bytes().enumerate().all(|(i,b)|if matches!(i,8|13|18|23){b==b'-'}else{b.is_ascii_hexdigit()}) {
+        return Err("Invalid WRL logbook ID".into());
+    }
+    Ok(Some(id.to_owned()))
+}
+
+fn wrl_routed_body(body: String, id: Option<&str>) -> Result<String,String> {
+    let Some(id)=id else {return Ok(body)};
+    let mut v:serde_json::Value=serde_json::from_str(&body).map_err(|_|"Invalid WRL payload")?;
+    v["logbookId"]=serde_json::Value::String(id.to_owned());
+    Ok(v.to_string())
+}
+
 fn upload_wrl(cfg: &NetworkConfig, my_call: &str, adif: &str) -> Result<String, String> {
     let key = cfg.wrl_api_key.trim();
     if key.is_empty() {
@@ -249,7 +272,7 @@ fn upload_wrl(cfg: &NetworkConfig, my_call: &str, adif: &str) -> Result<String, 
     }
     // One request per contact, because that is what the API takes.
     for fields in &records {
-        let body = wrl_contact_json(fields, my_call)?;
+        let body = wrl_routed_body(wrl_contact_json(fields, my_call)?, wrl_destination()?.as_deref())?;
         let (status, reply) =
             http::post_json_status(&format!("{WRL_API}/v1/contacts"), key, &body)?;
         if status == 201 {
@@ -696,10 +719,15 @@ fn test_wrl(cfg: &NetworkConfig) -> Result<String, String> {
     if status != 200 {
         return Err(wrl_error(status, &body).trim_start_matches("WRL: ").to_string());
     }
-    // `defaultLogbook` is an object when there is one; the API's own note is
-    // that a null here means a contact sent without a logbook is refused.
-    let has_default =
-        json_field(&body, "defaultLogbook").is_some() || body.contains("\"defaultLogbook\":{");
+    if let Some(id)=wrl_destination()? {
+        let (code, book)=http::get_bearer_status(&format!("{WRL_API}/v1/logbooks/{id}"),key)?;
+        if code!=200 {return Err(wrl_error(code,&book));}
+        let v:serde_json::Value=serde_json::from_str(&book).map_err(|_|"Invalid WRL logbook response")?;
+        if v["data"]["id"].as_str()!=Some(id.as_str()){return Err("WRL logbook mismatch".into());}
+        return Ok(format!("Key accepted · {}",v["data"]["name"].as_str().unwrap_or("WRL logbook")));
+    }
+    let account:serde_json::Value=serde_json::from_str(&body).map_err(|_|"Invalid WRL account response")?;
+    let has_default=account["data"]["defaultLogbook"]["logbookId"].as_str().is_some_and(|s|!s.is_empty());
     let call = json_field(&body, "callsign").unwrap_or_default();
     let who = if call.is_empty() { String::new() } else { format!(" as {call}") };
     if has_default {

@@ -60,7 +60,7 @@ fn parse(body: &str, now: i64) -> Result<Vec<Spot>, String> {
             reference,
             grid,
             loc,
-            when_utc: now,
+            when_utc: crate::report_time(&str_field(e, "spotTime"), now),
             snr_db: None,
             color: None,
         });

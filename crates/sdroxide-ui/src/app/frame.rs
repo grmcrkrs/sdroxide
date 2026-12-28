@@ -6,6 +6,34 @@
 //! what keeps the app idling instead of spinning when no stream is flowing.
 
 use crate::i18n::tr;
+
+// Local system output only. Never block the UI or mix alerts into TCI.
+fn hunter_alert(sound: &'static str) {
+    #[cfg(target_os = "windows")]
+    if std::env::var("SDROXIDE_HUNTER_ALERTS").as_deref() == Ok("1") {
+        #[link(name = "user32")]
+        unsafe extern "system" { fn MessageBeep(kind: u32) -> i32; }
+        let kind = match sound { "Sosumi" => 0x10, "Basso" => 0x30, "Glass" => 0x40, _ => 0x20 };
+        // SAFETY: MessageBeep takes a system sound ID and no pointers.
+        unsafe { MessageBeep(kind); }
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::var_os("SDROXIDE_HUNTER_HOME").is_some() {
+        use std::sync::atomic::{AtomicI64, Ordering};
+        static LAST_FAULT: AtomicI64 = AtomicI64::new(0);
+        if sound == "Sosumi" { LAST_FAULT.store(now_unix(), Ordering::Relaxed); }
+        let _ = std::thread::Builder::new().name("hunter-alert".into()).spawn(move || {
+            if sound == "Basso" {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                if now_unix() - LAST_FAULT.load(Ordering::Relaxed) < 2 { return; }
+            }
+            for _ in 0..if sound == "Sosumi" { 2 } else { 1 } {
+                let _ = std::process::Command::new("/usr/bin/afplay")
+                    .arg(format!("/System/Library/Sounds/{sound}.aiff")).status();
+            }
+        });
+    }
+}
 use eframe::egui::{self, Color32, RichText};
 use sdroxide_types::{Band, Command, Mode, RadioEvent, SpectrumConfig, Spot};
 
@@ -686,6 +714,26 @@ impl eframe::App for SdroxideApp {
         // chrome.
         if self.band_docked && self.band_dock_visible {
             self.band_dock_panel(ui, &mut cmds);
+        }
+        self.hunt_results();
+        let fits_spots = ui.available_width() >= 760.0;
+        if self.hunt_dock && fits_spots {
+            self.hunt_panel(ui, &mut cmds);
+        } else {
+            egui::Panel::top(crate::layout::salted_id(ui.ctx(), "hunter-restore"))
+                .frame(egui::Frame::new().fill(crate::theme::BG_DEEP()).inner_margin(egui::Margin::symmetric(8, 3)))
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if fits_spots { "SHOW SPOTS" } else { "OPEN SPOTS" };
+                        if crate::chrome::chip(ui, true, label).clicked() {
+                            if fits_spots { self.hunt_dock = true; }
+                            else { self.show_spots = true; }
+                        }
+                        if !fits_spots && ui.available_width() > 235.0 {
+                            ui.label("Widen window for sidebar");
+                        }
+                    });
+                });
         }
         // Remaining space: the panadapter (+ FT8/FT4 operating panel).
         if let Some(err) = self.error.clone() {
@@ -2001,6 +2049,9 @@ impl SdroxideApp {
                     }
                 }
                 RadioEvent::ConnectionLost(e) => {
+                    self.state.tx.ptt = false;
+                    self.digi_status = None;
+                    let e = format!("{e} · Radio state unknown, verify PTT at radio");
                     if self.focused {
                         self.speech.announcer.on_error(&e, now);
                     }
@@ -2027,6 +2078,9 @@ impl SdroxideApp {
                 RadioEvent::WavelogProbe(p) => self.wavelog_probe = Some(*p),
                 RadioEvent::WavelogBatch(b) => self.on_wavelog_batch(*b),
                 RadioEvent::Notice(n) => {
+                    if n.as_deref().is_some_and(|v|v.contains("FT8 audio stalled")) {
+                        hunter_alert("Sosumi");
+                    }
                     if self.focused {
                         let spoken = n.as_deref().and_then(|t| {
                             sdroxide_types::notice_to_show(t, self.ui_settings.quiet_off_radios)
@@ -2108,6 +2162,29 @@ impl SdroxideApp {
                     // slot's rows: FT8 streams a slot's slower finds after the
                     // quick ones (#667), and on a slow machine they can land
                     // after the next slot's — they belong under it, not above.
+                    if let Some(s) = self.digi_status.as_ref().filter(|s| s.mode == sdroxide_types::Mode::Ft8) {
+                        let now = crate::time::now_unix();
+                        self.ft8_callers.retain(|(hz,x)| *hz == dial && now - x.slot_utc < 60);
+                        let mut ping = false;
+                        let mut reply = false;
+                        for x in &d {
+                            if s.config.my_call.is_empty() || x.to.as_ref() != Some(&s.config.my_call)
+                                || x.from.is_none() || x.free_text || x.is_cq
+                                || !(0..60).contains(&(now - x.slot_utc)) { continue; }
+                            if self.ft8_callers.iter().any(|(_,old)| old.from == x.from && old.slot_utc >= x.slot_utc) { continue; }
+                            if x.from == s.dx_call {
+                                reply = true;
+                            } else if !s.call_queue.iter().any(|q| Some(&q.call)==x.from.as_ref())
+                                && !self.ft8_callers.iter().any(|(_,old)|old.from==x.from) {
+                                ping = true;
+                            }
+                            self.ft8_callers.retain(|(_,old)| old.from != x.from);
+                            self.ft8_callers.push((dial,x.clone()));
+                        }
+                        if reply { hunter_alert("Glass"); }
+                        else if ping { hunter_alert("Ping"); }
+                        self.ft8_callers.sort_by_key(|(_,x)| std::cmp::Reverse(x.slot_utc));
+                    }
                     for dec in d.into_iter().rev() {
                         let at = self
                             .digi_decodes
@@ -2152,6 +2229,20 @@ impl SdroxideApp {
                     self.pi4_spots.truncate(crate::app::panels::pi4::PI4_SPOT_ROWS);
                 }
                 RadioEvent::Ft8Status(s) => {
+                    if let Some(old) = self.digi_status.as_ref().filter(|o|o.mode==Mode::Ft8 && s.mode==Mode::Ft8) {
+                        let gone = |call: &String| s.dx_call.as_ref()!=Some(call)
+                            && !s.call_queue.iter().any(|q|&q.call==call);
+                        let dropped = old.call_queue.iter().any(|q|gone(&q.call))
+                            || (old.dx_call.as_ref().is_some_and(gone)
+                                && old.step!=sdroxide_types::QsoStep::Confirming
+                                && !old.transcript.iter().any(|l|l.done)
+                                && !s.transcript.iter().any(|l|l.done));
+                        if s.tx_refused != old.tx_refused && s.tx_refused.as_deref().is_some_and(|v|v.contains("slot ended before TX")) {
+                            hunter_alert("Sosumi");
+                        } else if dropped {
+                            hunter_alert("Basso");
+                        }
+                    }
                     // Seed the editable config from the engine's persisted
                     // value once (later edits are UI-owned so typing sticks).
                     if !self.digi_cfg_seeded {
@@ -2161,9 +2252,11 @@ impl SdroxideApp {
                     if self.focused {
                         self.speech.announcer.on_digi(&s, &self.state, now);
                     }
+                    self.ft_stats.observe(&s,self.state.active_freq_hz(),crate::time::now_unix());
                     self.digi_status = Some(s);
                 }
                 RadioEvent::Ft8QsoLogged(mut r) => {
+                    self.ft_stats.finish(&r);
                     // Another tab may have logged since this copy was read;
                     // appending to a stale copy would write its QSOs away. That
                     // reload needs a store to read: where there is none the log

@@ -58,6 +58,8 @@ pub(in crate::app) mod sonde_card;
 pub(in crate::app) mod spectrum;
 pub(in crate::app) mod speech;
 pub(in crate::app) mod spots;
+mod hunter;
+mod ft_stats;
 pub(in crate::app) mod top_bar;
 pub(in crate::app) mod tx_audio;
 pub(in crate::app) mod undocked;
@@ -766,6 +768,7 @@ pub struct SdroxideApp {
     /// `SKIMMER_FADE_SECS` once its signal stops keying instead of vanishing.
     skimmer_active_at: std::collections::HashMap<u64, f64>,
     // FT8/FT4 digital-mode state.
+    ft8_callers: Vec<(f64, Decode)>,
     digi_decodes: Vec<Decode>,
     /// The receive dial each entry of `digi_decodes` arrived on, index for
     /// index. A decode carries only its audio offset, and the list is kept
@@ -1108,6 +1111,17 @@ pub struct SdroxideApp {
     /// Spots window open state.
     show_spots: bool,
     /// Show only spots that fall inside the current panadapter view span.
+    hunt_band: Option<sdroxide_types::Band>,
+    hunt_mode: &'static str,
+    hunt_fresh: bool,
+    show_worked: bool,
+    spot_notice: String,
+    post_jobs: Vec<std::thread::JoinHandle<String>>,
+    hunt_dock: bool,
+    hunt_selection: Option<sdroxide_types::Spot>,
+    ft_stats: ft_stats::Stats,
+    wrl_status: String,
+    hunt_log: bool,
     spot_in_view_only: bool,
     /// The SPOTS window's map: its view, and the spot it marks — picked in
     /// the list or by its label on the waterfall.
@@ -1271,6 +1285,7 @@ pub struct SdroxideApp {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     settings_transfer_note: Option<String>,
     /// Callsigns queued for lookup, drained into commands each frame.
+    card_requests: std::collections::HashMap<String, i64>,
     pending_lookups: Vec<String>,
     /// Everything callsign lookup has resolved this session, by callsign. Kept
     /// because a JS8 station's locator usually never arrives on the air —
@@ -1976,6 +1991,7 @@ impl SdroxideApp {
             mem_clear_armed: None,
             skimmer_spots: Vec::new(),
             skimmer_active_at: std::collections::HashMap::new(),
+            ft8_callers: Vec::new(),
             digi_decodes: Vec::new(),
             digi_decode_dials: Vec::new(),
             digi_status: None,
@@ -2099,6 +2115,17 @@ impl SdroxideApp {
             spots_gen: 0,
             adopted_spots_gen: None,
             show_spots: false,
+            hunt_band: Some(sdroxide_types::Band::M20),
+            hunt_mode: "SSB",
+            hunt_fresh: true,
+            show_worked: false,
+            spot_notice: String::new(),
+            post_jobs: Vec::new(),
+            hunt_dock: true,
+            hunt_selection: None,
+            ft_stats: ft_stats::Stats::load(),
+            wrl_status: String::new(),
+            hunt_log: false,
             spot_in_view_only: false,
             spots_map_view: Default::default(),
             spots_map_pick: Vec::new(),
@@ -2171,6 +2198,7 @@ impl SdroxideApp {
             settings_import_inbox: Arc::new(Mutex::new(None)),
             settings_transfer_note: None,
             chirp_import_inbox: Arc::new(Mutex::new(None)),
+            card_requests: Default::default(),
             pending_lookups: Vec::new(),
             callsign_cache: Default::default(),
             pending_uploads: Vec::new(),

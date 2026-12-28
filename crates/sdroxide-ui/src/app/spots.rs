@@ -7,7 +7,7 @@
 
 use crate::i18n::tr;
 use eframe::egui::{self, RichText};
-use sdroxide_types::{Command, Mode, RxId, Spot, SpotKind};
+use sdroxide_types::{Band, Command, Mode, RxId, Spot, SpotKind};
 
 use crate::theme::ThemedScroll;
 use crate::time::now_unix;
@@ -16,6 +16,21 @@ use crate::app::SdroxideApp;
 use crate::app::logbook::LogEditForm;
 use crate::app::settings::SettingsTab;
 use crate::app::util::fmt_age;
+
+pub(super) fn mode_matches(selection: &str, reported: &str) -> bool {
+    if selection == "All" { return true; }
+    let m = reported.trim().to_ascii_uppercase();
+    match selection {
+        "SSB" => matches!(m.as_str(), "SSB"|"USB"|"LSB"|"PHONE"|"USB/LSB"),
+        "FM" => matches!(m.as_str(), "FM"|"NFM"|"WFM"),
+        "Digital" => matches!(m.as_str(), "FT8"|"FT4"|"FT2"|"RTTY"|"DATA"|"DIGI"|"DIGITAL"|"PSK31"|"JS8"|"JS8CALL"|"MFSK"|"JT65"),
+        _ => m == selection,
+    }
+}
+
+fn frequency_prefix(hz: f64, query: &str) -> Option<i32> {
+    format!("{:.6}", hz / 1e6).starts_with(query).then_some(1)
+}
 
 /// Everything about a spot the search box should be able to find it by.
 ///
@@ -194,6 +209,12 @@ impl SdroxideApp {
     /// The search query is deliberately *not* part of this: it narrows the list
     /// in the SPOTS window only. See [`App::spot_search`].
     pub(in crate::app) fn spot_visible(&self, s: &Spot) -> bool {
+        if let Some(band) = self.hunt_band {
+            if Band::containing(s.freq_hz) != band { return false; }
+        }
+        if !mode_matches(self.hunt_mode, &s.mode) { return false; }
+        if self.hunt_fresh && now_unix().saturating_sub(s.when_utc) > 600 { return false; }
+        if !self.show_worked && self.hunt_worked(s) { return false; }
         if !self.view.spot_kinds_shown[s.kind.index()] {
             return false;
         }
@@ -421,11 +442,25 @@ impl SdroxideApp {
     /// log or look up on QRZ, so clicking one only tunes. Guarding here rather
     /// than at each call site covers both the SPOTS list and the panadapter.
     pub(in crate::app) fn prefill_from_spot(&mut self, spot: &Spot) {
+        self.hunt_selection = Some(spot.clone());
+        if self.hunt_log { self.hunt_entry(spot); }
+    }
+    pub(super) fn hunt_entry(&mut self, spot: &Spot) {
+        if self.log_edit.is_some() { self.show_logbook = true; return; }
         if spot.kind == SpotKind::Broadcast || is_tci_note(spot) {
             return;
         }
         let mut form = LogEditForm::new_entry(now_unix(), spot.freq_hz, &spot.mode);
         form.call = spot.call.clone();
+        if spot.kind == SpotKind::Pota && spot.reference.is_some() {
+            form.pota_source = Some(spot.call.clone());
+            form.respot = false;
+        }
+        if mode_matches("SSB", &spot.mode) { form.mode = "SSB".into(); }
+        if matches!(spot.kind, SpotKind::Pota | SpotKind::Sota) {
+            form.base.sig = spot.kind.label().to_uppercase();
+            form.base.sig_info = spot.reference.clone().unwrap_or_default();
+        }
         if let Some(g) = &spot.grid {
             form.grid = g.clone();
         }
@@ -439,7 +474,7 @@ impl SdroxideApp {
 
     /// Tune the active VFO onto a spot (CW dialed a pitch below, so it lands in
     /// the CW passband), set its mode, and open a pre-filled log entry.
-    fn select_spot(&mut self, spot: &Spot, cmds: &mut Vec<Command>) {
+    pub(super) fn select_spot(&mut self, spot: &Spot, cmds: &mut Vec<Command>) {
         // Already in the spot's mode, the mode is not sent again: setting a
         // mode applies its default filter, which threw away the operator's own
         // width (#916). CW then lands on the operator's own pitch.
@@ -594,6 +629,29 @@ impl SdroxideApp {
                         }
                     });
                 });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Band");
+                    egui::ComboBox::from_id_salt("hunt-band").width(82.0)
+                        .selected_text(self.hunt_band.map_or("All", Band::label)).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.hunt_band, None, "All");
+                            for b in Band::ALL {
+                                if b != Band::Gen { ui.selectable_value(&mut self.hunt_band, Some(b), b.label()); }
+                            }
+                        });
+                    ui.label("Mode");
+                    egui::ComboBox::from_id_salt("hunt-mode").width(94.0)
+                        .selected_text(self.hunt_mode).show_ui(ui, |ui| {
+                            for m in ["All","SSB","CW","FM","AM","FT8","FT4","RTTY","Digital"] {
+                                ui.selectable_value(&mut self.hunt_mode, m, m);
+                            }
+                        });
+                    for (label, state) in [("10 MIN", &mut self.hunt_fresh), ("AUTO LOG", &mut self.hunt_log)] {
+                        if crate::chrome::chip(ui, *state, label).clicked() { *state = !*state; }
+                    }
+                    ui.checkbox(&mut self.hunt_dock, "Right panel");
+                    ui.checkbox(&mut self.show_worked, "Show worked");
+                    ui.label(if self.hunt_log { "Click to tune + open log" } else { "Click to tune only" });
+                });
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 5.0;
                     ui.label(RichText::new("⌕").color(crate::theme::CYAN_DIM()).size(14.0));
@@ -630,9 +688,13 @@ impl SdroxideApp {
                 let mut rows: Vec<(&Spot, i32)> = visible
                     .iter()
                     .filter_map(|s| {
-                        crate::fuzzy::score_terms(&spot_haystack(s), query).map(|sc| (*s, sc))
+                        let score = if query.contains('.') && query.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+                            frequency_prefix(s.freq_hz, query)
+                        } else { crate::fuzzy::score_terms(&spot_haystack(s), query) };
+                        score.map(|sc| (*s, sc))
                     })
                     .collect();
+                rows.sort_by_key(|(s, _)| std::cmp::Reverse(s.when_utc));
                 if !query.is_empty() {
                     rows.sort_by_key(|r| std::cmp::Reverse(r.1));
                     // Counted against what the chips let through, not against
@@ -681,7 +743,7 @@ impl SdroxideApp {
                     if rows.is_empty() {
                         ui.add_space(8.0);
                         let msg = if query.is_empty() {
-                            tr!("spots-no-spots-enable-feed-setup")
+                            "No matches. Try turning off 10 MIN or IN VIEW.".into()
                         } else {
                             tr!("spots-nothing-matches-search")
                         };
