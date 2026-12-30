@@ -6300,6 +6300,7 @@ fn engine_thread(
                             fwd_w,
                             swr,
                             alc,
+                            rig_alc: tele.alc,
                             po: tele.po,
                             rfl_w,
                             fwd_detector: detector_readings.map(|(fwd, _)| fwd),

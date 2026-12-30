@@ -47,6 +47,7 @@ fn meters(swr: Option<f32>, fwd: Option<f32>, keyed: bool) -> Meters {
         tx: keyed.then_some(TxMeters {
             fwd_w: fwd,
             swr,
+            rig_alc: None,
             alc: 0.0,
             po: None,
             rfl_w: None,

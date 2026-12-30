@@ -90,7 +90,7 @@ pub struct AudioCatSource {
     /// Latest SWR the rig reported while keyed (via CI-V meter reads), held so
     /// the engine's 100 ms meter poll sees the most recent value between the
     /// rig's ~5 Hz updates. Cleared on unkey.
-    last_telem: Option<TxTelemetry>,
+    last_telem: Option<(std::time::Instant, TxTelemetry)>,
     /// Latest S-meter reading (dBm) the rig reported while receiving, and when
     /// it arrived. Held for the same reason as `last_telem` — the engine's
     /// meter ticks far faster than the rig answers, and a gap between answers
@@ -1392,9 +1392,9 @@ impl IqSource for AudioCatSource {
         // The CI-V thread polls SWR at ~5 Hz; latch its latest reading so the
         // engine's 100 ms meter tick always has a value to show.
         if let Some(t) = self.cat.poll_telemetry() {
-            self.last_telem = Some(t);
+            self.last_telem = Some((std::time::Instant::now(), t));
         }
-        self.last_telem
+        self.last_telem.filter(|(at, _)| at.elapsed().as_secs_f32() < 1.5).map(|(_, t)| t)
     }
 
     fn rx_signal_dbm(&mut self) -> Option<f32> {

@@ -2096,6 +2096,12 @@ impl SdroxideApp {
         let mut trace = self.smeter_trace();
         let snr = self.smeter_snr();
         crate::chrome::module_bare_flush_h(ui, w, h, |ui| {
+            if !compact && self.radio_cfg.as_ref().is_some_and(|cfg|
+                cfg.backend == sdroxide_types::Backend::Cat && cfg.cat.family == sdroxide_types::CatFamily::Xiegu
+                && cfg.cat.icom_radio_id == 0x70) {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                self.hunter_meter.draw(ui, self.state.rx[0].mode == Mode::Ft8);
+            }
             let hover = tr!(
                 "topbar-smeter-hover",
                 reading = smeter::hover_text(self.meters.as_ref()),

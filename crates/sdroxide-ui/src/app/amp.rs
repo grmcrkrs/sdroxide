@@ -2059,6 +2059,7 @@ mod tests {
         let duo = TxMeters {
             fwd_w: None,
             swr: Some(3.0),
+            rig_alc: None,
             alc: 0.0,
             po: None,
             rfl_w: None,
@@ -2113,6 +2114,7 @@ mod tests {
         let flagged = TxMeters {
             fwd_w: None,
             swr: None,
+            rig_alc: None,
             alc: 0.0,
             po: None,
             rfl_w: None,

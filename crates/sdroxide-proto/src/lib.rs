@@ -2546,6 +2546,7 @@ mod tests {
         let meters = TxMeters {
             fwd_w: Some(42.5),
             swr: Some(1.3),
+            rig_alc: None,
             alc: 0.2,
             po: None,
             rfl_w: Some(1.5),

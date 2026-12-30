@@ -2039,6 +2039,7 @@ impl SdroxideApp {
                     if let Some(swr) = m.tx.and_then(|t| t.swr).filter(|s| *s >= 1.0) {
                         self.last_swr = Some(swr);
                     }
+                    self.hunter_meter.update(m.tx, now);
                     self.meters = Some(m);
                 }
                 RadioEvent::Memories(m) => self.memories = m,

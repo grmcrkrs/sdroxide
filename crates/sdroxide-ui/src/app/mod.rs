@@ -59,6 +59,7 @@ pub(in crate::app) mod spectrum;
 pub(in crate::app) mod speech;
 pub(in crate::app) mod spots;
 mod hunter;
+mod hunter_meter;
 #[cfg(not(target_arch = "wasm32"))]
 mod hunter_qrz;
 mod ft_stats;
@@ -1249,6 +1250,7 @@ pub struct SdroxideApp {
     /// When (egui time) the next Wavelog download is due. 0 until the first
     /// look, which schedules one shortly after start.
     wavelog_sync_at: f64,
+    hunter_meter: hunter_meter::RigStrip,
     #[cfg(not(target_arch = "wasm32"))]
     hunter_qrz: hunter_qrz::Sync,
     /// When the running download was asked for (egui time); `None` when none
@@ -2191,6 +2193,7 @@ impl SdroxideApp {
             wavelog_refused: std::collections::HashSet::new(),
             wavelog_sync: crate::app::persist::load_wavelog_sync(),
             wavelog_sync_at: 0.0,
+            hunter_meter: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             hunter_qrz: Default::default(),
             wavelog_sync_running: None,

@@ -797,6 +797,7 @@ struct Civ {
     /// Whether the mode is set with the G7250's `0x26 V M D K` frame — see
     /// [`civ::set_mode_frame_g7250`]. Its `0x06` form carries no DATA field, so
     /// the Icom pair cannot reach USB-D.
+    xiegu_profile: bool,
     g7250_mode: bool,
 }
 
@@ -829,6 +830,7 @@ impl Civ {
             po_meter: true,
             agc: true,
             probe_antennas: true,
+            xiegu_profile: false,
             g7250_mode: false,
         }
     }
@@ -918,7 +920,7 @@ impl Protocol for Civ {
     }
     fn set_mode(&mut self, m: Mode) -> Vec<u8> {
         self.seen_mode = Some(civ::mode_to_civ(m));
-        if self.g7250_mode {
+        if self.g7250_mode || (self.xiegu_profile && self.radio == 0x70 && matches!(m, Mode::Digu | Mode::Digl)) {
             return civ::set_mode_frame_g7250(self.radio, m);
         }
         civ::set_mode_frames(self.radio, m, self.data_sub).concat()
@@ -951,6 +953,11 @@ impl Protocol for Civ {
         civ::clear_offsets_frames(self.radio)
     }
     fn clear_duplex(&self) -> Vec<Vec<u8>> {
+        // X6100 CI-V specifies 0F 00 for SPLT OFF. Do not send the
+        // Icom repeater-shift subcommand 0F 10 to the Xiegu profile.
+        if self.xiegu_profile {
+            return Vec::new();
+        }
         vec![civ::simplex_frame(self.radio)]
     }
     fn cw_chunk_len(&self) -> usize {
@@ -1221,6 +1228,10 @@ impl Protocol for Civ {
                         out.push(CatUpdate::Swr(swr));
                     } else if let Some(alc) = civ::parse_alc_reply(&reply.data) {
                         out.push(CatUpdate::Alc(alc));
+                    } else if self.xiegu_profile && reply.data.first() == Some(&0x11) {
+                        if self.po_meter && let Some(p) = civ::xiegu_power(&reply.data) {
+                            out.push(CatUpdate::Po(p));
+                        }
                     } else if let Some(po) = civ::parse_po_reply(&reply.data) {
                         out.push(CatUpdate::Po(po));
                     } else if let Some(dbm) = civ::parse_smeter_reply(&reply.data) {
@@ -1346,7 +1357,11 @@ fn make_protocol(cfg: &CatConfig) -> Box<dyn Protocol> {
         // every radio with a selector has at least — which changes nothing,
         // since it NAKs the read.
         CatFamily::Xiegu => {
-            Box::new(Civ::new(cfg.icom_radio_id, None, 2).without_po_meter().without_agc())
+            let mut civ = Civ::new(cfg.icom_radio_id, None, 2).without_po_meter().without_agc();
+            civ.xiegu_profile = true;
+            // Same X6100 address gate as USB-D. Never apply the Icom PO curve.
+            civ.po_meter = cfg.icom_radio_id == 0x70;
+            Box::new(civ)
         }
         CatFamily::Icom => {
             let civ = Civ::new(
@@ -2636,6 +2651,13 @@ fn apply_line(port: &mut dyn Link, forced: LineState, rts: bool) {
 /// so the upper pair is assumed, as it was for every mode before this took a
 /// frequency at all.
 fn commanded_mode(cfg: &CatConfig, app_mode: Mode, dial_hz: Option<f64>) -> Option<Mode> {
+    // Hunter X6100: ordinary USB selects the voice input. The foreground
+    // VFO needs the Xiegu data bit even when the old profile says USB.
+    if cfg.family == CatFamily::Xiegu && cfg.icom_radio_id == 0x70
+        && app_mode == Mode::Ft8 && cfg.digi_mode != DigiMode::Radio
+    {
+        return Some(Mode::Digu);
+    }
     let rides_digi_sideband = (app_mode.is_digital() && !app_mode.is_carrier_centered())
         || (app_mode == Mode::Cw && cfg.cw_keying == CwKeying::Audio);
     if rides_digi_sideband {
@@ -2813,6 +2835,8 @@ fn serial_thread(
     let mut last_swr: Option<f32> = None;
     let mut last_alc: Option<f32> = None;
     let mut last_po: Option<f32> = None;
+    let mut po_at = Instant::now();
+    let mut alc_at = Instant::now();
     let mut last_fwd: Option<f32> = None;
     let mut last_rfl: Option<f32> = None;
     // See `commanded_mode` for the app-mode → rig-mode policy. The dial comes
@@ -3846,17 +3870,22 @@ fn serial_thread(
                 let send = |swr, alc, po, fwd_w, rfl_w| {
                     let _ = telem_tx.send(TxTelemetry { fwd_w, swr, alc, po, rfl_w });
                 };
+                // A different meter replying does not refresh a missing RF/ALC sensor.
+                if po_at.elapsed().as_secs_f32() > 1.5 { last_po = None; }
+                if alc_at.elapsed().as_secs_f32() > 1.5 { last_alc = None; }
                 if let CatUpdate::Swr(v) = u {
                     last_swr = Some(v);
                     send(last_swr, last_alc, last_po, last_fwd, last_rfl);
                     continue;
                 }
                 if let CatUpdate::Alc(v) = u {
+                    alc_at = Instant::now();
                     last_alc = Some(v);
                     send(last_swr, last_alc, last_po, last_fwd, last_rfl);
                     continue;
                 }
                 if let CatUpdate::Po(v) = u {
+                    po_at = Instant::now();
                     last_po = Some(v);
                     send(last_swr, last_alc, last_po, last_fwd, last_rfl);
                     continue;
@@ -4256,17 +4285,50 @@ mod tests {
         h.release(); // and again is harmless
     }
 
+    #[test]
+    fn hunter_ft8_uses_x6100_foreground_usb_data() {
+        let mut cfg = CatConfig { family: CatFamily::Xiegu, icom_radio_id: 0x70,
+            digi_mode: DigiMode::Usb, ..CatConfig::default() };
+        let mut p = make_protocol(&cfg);
+        let m = commanded_mode(&cfg, Mode::Ft8, Some(14_074_000.0)).unwrap();
+        assert_eq!(m, Mode::Digu);
+        assert_eq!(p.set_mode(m), vec![0xfe,0xfe,0x70,0xe0,0x26,0,1,1,1,0xfd]);
+        assert_eq!(p.set_mode(Mode::Usb)[4], 0x06);
+        cfg.digi_mode = DigiMode::Radio;
+        assert_eq!(commanded_mode(&cfg, Mode::Ft8, None), None);
+        cfg.family = CatFamily::Icom;
+        cfg.digi_mode = DigiMode::Usb;
+        assert_eq!(commanded_mode(&cfg, Mode::Ft8, None), Some(Mode::Usb));
+    }
+
+    #[test]
+    fn xiegu_clears_split_only_at_connect() {
+        let family = |family| make_protocol(&CatConfig { family, icom_radio_id: 0x70, ..CatConfig::default() });
+        let p = family(CatFamily::Xiegu);
+        let split: Vec<_> = p.clear_offsets().into_iter().filter(|f| f[4] == 0x0f).collect();
+        assert_eq!(split, vec![vec![0xfe,0xfe,0x70,0xe0,0x0f,0,0xfd]]);
+        assert!(p.clear_duplex().is_empty());
+        assert_eq!(p.ptt(true), civ::ptt_frame(0x70, true));
+        assert_eq!(p.ptt(false), civ::ptt_frame(0x70, false));
+        assert_eq!(family(CatFamily::Icom).clear_duplex(), vec![civ::simplex_frame(0x70)]);
+    }
     /// Issue #430: a Xiegu's `15 11` is not Icom's PO scale, so it is not
     /// asked for; an Icom still reads all three meters.
     #[test]
-    fn a_xiegu_is_not_asked_for_the_power_meter() {
+    fn x6100_asks_for_raw_power_only_on_the_hunter_address() {
         let family = |f| make_protocol(&CatConfig { family: f, ..CatConfig::default() });
         let asks_po = |f| {
             family(f).tx_telemetry_requests().iter().any(|r| r.get(4..6) == Some(&[0x15, 0x11]))
         };
-        assert!(!asks_po(CatFamily::Xiegu));
+        assert!(asks_po(CatFamily::Xiegu));
+        assert_eq!(civ::xiegu_power(&[0x11,0,0]), Some(0.0));
+        assert_eq!(civ::xiegu_power(&[0x11,0x02,0x55]), Some(1.0));
+        assert_eq!(civ::xiegu_power(&[0x11,0x02,0x5f]), None);
+        assert_eq!(civ::xiegu_power(&[0x11,0x02,0x56]), None);
+        let other = make_protocol(&CatConfig { family: CatFamily::Xiegu, icom_radio_id: 0x76, ..Default::default() });
+        assert_eq!(other.tx_telemetry_requests().len(), 2);
         assert!(asks_po(CatFamily::Icom));
-        assert_eq!(family(CatFamily::Xiegu).tx_telemetry_requests().len(), 2, "SWR and ALC stay");
+        assert_eq!(family(CatFamily::Xiegu).tx_telemetry_requests().len(), 3, "SWR and ALC stay");
     }
 
     /// On demod audio the AGC button only means something at the rig. An Icom

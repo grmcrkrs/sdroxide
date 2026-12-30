@@ -150,6 +150,9 @@ pub struct TxMeters {
     pub swr: Option<f32>,
     /// 0.0..=1.0 modulation drive level.
     pub alc: f32,
+    /// Local device reading only. Never substitute the modulator peak for this.
+    #[serde(skip)]
+    pub rig_alc: Option<f32>,
     /// The rig's own power-output meter as a `0.0..=1.0` fraction of full
     /// scale, if it has one. Deliberately not watts: see [`TxTelemetry::po`].
     pub po: Option<f32>,

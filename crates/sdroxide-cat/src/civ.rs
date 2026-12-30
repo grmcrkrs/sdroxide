@@ -2079,3 +2079,10 @@ mod tests {
         assert_eq!(parse_menu_reply(&[0x06, 0x01, 0x01, 0x00]), None);
     }
 }
+
+/// Xiegu CI-V 15 11 reports a BCD meter level, not calibrated watts.
+pub(crate) fn xiegu_power(data: &[u8]) -> Option<f32> {
+    if data.len() != 3 || data[0] != 0x11 { return None; }
+    let v = decode_meter(&data[1..])?;
+    (v <= 255).then_some(v as f32 / 255.0)
+}
