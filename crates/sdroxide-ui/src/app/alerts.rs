@@ -61,6 +61,7 @@ impl AlertStatus {
 /// logged, and a new entity calling CQ all evening would otherwise wail all
 /// evening.
 struct Cooldown {
+    heard_entities: std::collections::HashSet<String>,
     /// (callsign, event) → Unix seconds when it last alarmed.
     ///
     /// Wall-clock seconds rather than `Instant`: `Instant::now()` panics on
@@ -71,7 +72,7 @@ struct Cooldown {
 
 impl Cooldown {
     fn new() -> Self {
-        Cooldown { at: HashMap::new() }
+        Cooldown { at: HashMap::new(), heard_entities: Default::default() }
     }
 
     /// Whether this station may alarm for this event.
@@ -234,6 +235,12 @@ fn render(sound: AlertSound, rate: u32, volume: f32) -> Vec<f32> {
     let mut mono = Vec::new();
     match sound {
         AlertSound::Ding => note_into(&mut mono, r, 880.0, 0.28, volume),
+        AlertSound::DoubleDing => {
+            note_into(&mut mono, r, 880.0, 0.16, volume);
+            silence_into(&mut mono, r, 0.07);
+            note_into(&mut mono, r, 880.0, 0.23, volume);
+        }
+        AlertSound::QuietDong => note_into(&mut mono, r, 392.0, 0.42, volume * 0.32),
         AlertSound::TwoTone => {
             note_into(&mut mono, r, 660.0, 0.12, volume);
             silence_into(&mut mono, r, 0.05);
@@ -297,6 +304,19 @@ impl AlertRuntime {
         let mut slot = STATION.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(core) = slot.upgrade() {
             return AlertRuntime { core };
+        }
+        // Upgrade the original Hunter all-Ding preset. Leave custom sounds alone.
+        let mut settings = settings;
+        let e = &mut settings.events;
+        if cfg!(windows) && e.called.enabled && e.new_dxcc.enabled
+            && e.new_dxcc_band.enabled && e.new_grid.enabled && !e.cq.enabled
+            && [&e.called, &e.new_dxcc, &e.new_dxcc_band, &e.new_grid]
+                .iter().all(|r| r.sound == AlertSound::Ding)
+        {
+            e.called.sound = AlertSound::DoubleDing;
+            e.new_dxcc.sound = AlertSound::QuietDong;
+            e.new_dxcc_band.enabled = false;
+            e.new_grid.enabled = false;
         }
         let runtime = AlertRuntime::new(settings);
         *slot = Arc::downgrade(&runtime.core);
@@ -446,6 +466,10 @@ impl AlertCore {
             if !event.rule(&self.settings.events).enabled {
                 continue;
             }
+            if event == AlertEvent::NewDxcc && self.settings.events.new_dxcc.sound == AlertSound::QuietDong
+                && self.cooldowns.heard_entities.contains(sdroxide_types::entity_name(from).unwrap_or(from)) {
+                continue;
+            }
             if !self.cooldowns.eligible(from, event) {
                 continue;
             }
@@ -460,6 +484,9 @@ impl AlertCore {
             // phrase.
             if reply.plays_tone() {
                 self.play(sound);
+            }
+            if event == AlertEvent::NewDxcc && sound == AlertSound::QuietDong {
+                self.cooldowns.heard_entities.insert(sdroxide_types::entity_name(from).unwrap_or(from).to_owned());
             }
             self.cooldowns.mark(from, event);
             return Some(AlertFired { event, call: from.to_string(), reply, sound });

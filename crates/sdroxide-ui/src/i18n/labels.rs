@@ -383,6 +383,8 @@ impl Tr for AlertSound {
     fn tr(self) -> String {
         match self {
             AlertSound::Ding => tr!("alert-sound-ding"),
+            AlertSound::DoubleDing => "Double ding".into(),
+            AlertSound::QuietDong => "Quiet dong".into(),
             AlertSound::TwoTone => tr!("alert-sound-two-tone"),
             AlertSound::Triplet => tr!("alert-sound-triplet"),
             AlertSound::Warble => tr!("alert-sound-warble"),

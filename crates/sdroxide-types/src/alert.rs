@@ -23,6 +23,8 @@ pub enum AlertSound {
     /// A single soft "ding" — the plainest, least intrusive alert.
     #[default]
     Ding,
+    DoubleDing,
+    QuietDong,
     /// A low-high pair, the classic "attention" signature.
     TwoTone,
     /// Three rising notes.
@@ -34,8 +36,10 @@ pub enum AlertSound {
 }
 
 impl AlertSound {
-    pub const ALL: [AlertSound; 5] = [
+    pub const ALL: [AlertSound; 7] = [
         AlertSound::Ding,
+        AlertSound::DoubleDing,
+        AlertSound::QuietDong,
         AlertSound::TwoTone,
         AlertSound::Triplet,
         AlertSound::Warble,
@@ -45,6 +49,8 @@ impl AlertSound {
     pub fn label(self) -> &'static str {
         match self {
             AlertSound::Ding => "Ding",
+            AlertSound::DoubleDing => "Double ding",
+            AlertSound::QuietDong => "Quiet dong",
             AlertSound::TwoTone => "Two-tone",
             AlertSound::Triplet => "Triplet",
             AlertSound::Warble => "Warble",
