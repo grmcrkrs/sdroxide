@@ -69,7 +69,11 @@ impl SdroxideApp {
                 let has=self.net_cfg_edit.auto_upload;
                 let q=if has && self.net_cfg_edit.auto_upload_qrz && !self.net_cfg_edit.qrz_logbook_key.is_empty() {"QRZ on"}else{"QRZ off"};
                 let w=if self.net_cfg_edit.wrl_api_key.is_empty() {"Set WRL key"}else if has && self.net_cfg_edit.auto_upload_wrl {"WRL on"}else{"WRL off"};
-                if ui.small_button(format!("{q}   ·   {}   ·   {w}","LoTW export")).clicked(){
+                if ui.small_button(q).clicked(){
+                    self.show_settings=true;self.settings_tab=SettingsTab::Uploads;
+                    self.settings_upload_tab=sdroxide_types::UploadTarget::QrzLogbook;
+                }
+                if ui.small_button(format!("LoTW export   ·   {w}")).clicked(){
                     self.show_settings=true;self.settings_tab=SettingsTab::Uploads;
                     self.settings_upload_tab=sdroxide_types::UploadTarget::Wrl;
                 }
@@ -117,7 +121,7 @@ fn same_activation(r:&QsoRecord,s:&sdroxide_types::Spot,now:i64)->bool {
     }
     (r.freq_hz-s.freq_hz).abs()<=250.
 }
-fn pota_body(r:&source:Option<&str>, now:i64)->Option<String>{
+fn pota_body(r:&QsoRecord,source:Option<&str>, now:i64)->Option<String>{
     if !r.sig.eq_ignore_ascii_case("POTA") || !source?.eq_ignore_ascii_case(&r.call)
        || r.my_call.is_empty() || r.my_call.eq_ignore_ascii_case(&r.call)
        || r.sig_info.trim().is_empty() || !r.freq_hz.is_finite() || r.freq_hz<=0.

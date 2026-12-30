@@ -308,6 +308,8 @@ impl SdroxideApp {
             .default_width(crate::layout::window_w(ctx, 420.0))
             .show(ctx, |ui| {
                 crate::chrome::window_body_bg(ui);
+                #[cfg(not(target_arch = "wasm32"))]
+                if mode == sdroxide_types::Mode::Ft8 { self.qrz_controls(ui, cmds); }
                 // Edit the UI-owned copy so keystrokes aren't clobbered by the
                 // engine's status echo; persist on any change.
                 let cfg = &mut self.digi_cfg_edit;

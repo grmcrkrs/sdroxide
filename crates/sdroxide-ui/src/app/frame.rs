@@ -1386,6 +1386,8 @@ impl eframe::App for SdroxideApp {
 
         self.wavelog_retry_tick(now);
         self.wavelog_sync_tick(now, &mut cmds);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.qrz_tick(now);
         // Flush queued lookups / uploads accumulated during window rendering.
         for call in std::mem::take(&mut self.pending_lookups) {
             cmds.push(Command::LookupCallsign { call });

@@ -975,6 +975,8 @@ pub struct UiSettings {
     /// Cycled by clicking the meter; see [`SmeterStyle`] for why it is a
     /// screen preference rather than part of a radio's view.
     pub smeter_style: SmeterStyle,
+    /// Download QRZ logbook records at startup and every five minutes.
+    pub hunter_qrz_download: bool,
     /// How fast the trace face scrolls, on the waterfall's five steps and in
     /// the same proportion as the waterfall's rows (see
     /// [`Self::smeter_trace_hz`]). `Fast` is the quarter-minute the trace
@@ -1235,6 +1237,7 @@ impl Default for UiSettings {
             menu_font_size: FontSize::Medium,
             ui_zoom: 1.0,
             smeter_style: SmeterStyle::Needle,
+            hunter_qrz_download: false,
             smeter_trace_speed: Speed::Fast,
             smeter_trace_newest_left: false,
             smeter_trace_lo: 0,

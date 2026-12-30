@@ -216,6 +216,10 @@ impl SdroxideApp {
         let status = if r.ok { "OK" } else { &tr!("net-fail") };
         let retry = if r.retryable { tr!("net-will-retry") } else { String::from("") };
         self.push_net_log(format!("{} → {}: {}{retry}", r.target.label(), status, r.message));
+        #[cfg(not(target_arch = "wasm32"))]
+        if r.target == UploadTarget::QrzLogbook {
+            self.hunter_qrz.upload_status = format!("QRZ upload {status}{retry} · {}", r.message.chars().take(120).collect::<String>());
+        }
         if r.target == UploadTarget::Wrl {
             if let Some(rec) = self.qso_log.iter().find(|q| q.id == r.qso_id) {
                 self.wrl_status = if r.ok { format!("WRL · {} submitted", rec.call) }
