@@ -292,6 +292,10 @@ pub struct BurstPlayer {
 /// The band plan narrows this further where it has an opinion, so these are the
 /// outer bounds rather than the range actually searched. See
 /// [`DigiController::emission_permitted`].
+// Middle 75% of 200..3500 Hz is 612.5..3087.5. Round inward
+// to 10 Hz and leave 50 Hz above the lowest FT8 tone.
+const FT8_TX_LOW: f32 = 620.0;
+const FT8_TX_HIGH: f32 = 3030.0;
 const TX_PICK_MIN_HZ: f32 = 400.0;
 const TX_PICK_MAX_HZ: f32 = 2600.0;
 const TX_PICK_STEP_HZ: f32 = 10.0;
@@ -479,6 +483,7 @@ impl DigiController {
         }
         self.modem.set_ft8_depth(cfg.ft8_depth);
         self.qso.set_config(cfg);
+        if self.mode() == Mode::Ft8 { self.tune_audio_hz(self.audio_hz); }
         self.status_dirty = true;
     }
 
@@ -516,7 +521,11 @@ impl DigiController {
 
     /// Move the transmit tone with no zone check — the sequencer's own moves.
     fn tune_audio_hz(&mut self, hz: f32) {
-        self.audio_hz = hz.clamp(200.0, 3500.0);
+        self.audio_hz = if self.mode() == Mode::Ft8 && self.qso.dxped() == sdroxide_types::DxpedMode::Normal {
+            hz.clamp(FT8_TX_LOW, FT8_TX_HIGH)
+        } else {
+            hz.clamp(200.0, 3500.0)
+        };
         self.qso.set_audio_hz(self.audio_hz);
         self.status_dirty = true;
     }
@@ -598,7 +607,10 @@ impl DigiController {
             .filter(|(slot, _)| self.scheduler.is_even(*slot) == self.tx_even)
             .map(|(_, hz)| *hz)
             .collect();
-        let hz = clearest_tx_hz(&busy, self.audio_hz, |hz| self.emission_permitted(hz));
+        let hz = clearest_tx_hz(&busy, self.audio_hz, |hz| {
+            (self.mode() != Mode::Ft8 || (FT8_TX_LOW..=FT8_TX_HIGH).contains(&hz))
+                && self.emission_permitted(hz)
+        });
         self.tune_audio_hz(hz);
     }
 
@@ -878,6 +890,7 @@ impl DigiController {
         if let Some(q) = self.after_burst_reply.take() {
             self.qso.make_room_for_reply(&q.call);
             self.start_qso(q.call, q.grid, q.snr_db, q.audio_hz, q.wait_for_cq);
+            self.qso.honor_direct_reply();
         }
         self.status_dirty = true;
     }
@@ -994,7 +1007,7 @@ impl DigiController {
                 let waiting=self.qso.waiting_in_queue();
                 let current=self.scheduler.slot_index(now);
                 let fresh = slot_idx==current || slot_idx==current-1;
-                if waiting && fresh && self.qso.choose_waiter(&decodes, SlotScheduler::unix_now(now) as i64) {
+                if fresh && self.burst.is_none() && self.queue_fault.is_none() && self.qso.choose_waiter(&decodes, SlotScheduler::unix_now(now) as i64) {
                     self.status_dirty=true;
                 }
                 if (!waiting || fresh) && self.qso.on_rx(&decodes, slot_utc) {
@@ -1234,6 +1247,7 @@ impl crate::DigiEngine for DigiController {
         audio_hz: f32,
         wait_for_cq: bool,
     ) {
+        let wait_for_cq = wait_for_cq && !(self.mode() == Mode::Ft8 && self.qso.dxped() == sdroxide_types::DxpedMode::Normal);
         // Only operator replies arrive through this trait method. Let any
         // current burst finish against its original contact before switching.
         if self.mode() == Mode::Ft8 && self.burst.is_some() {
@@ -1243,7 +1257,8 @@ impl crate::DigiEngine for DigiController {
             return;
         }
         self.qso.make_room_for_reply(&from);
-        DigiController::start_qso(self, from, grid, snr, audio_hz, wait_for_cq)
+        DigiController::start_qso(self, from, grid, snr, audio_hz, wait_for_cq);
+        self.qso.honor_direct_reply();
     }
     fn stop_qso(&mut self) {
         DigiController::stop_qso(self)
@@ -1636,6 +1651,24 @@ mod tests {
     }
 
     #[test]
+    fn ft8_middle_window_limits_cq_reply_and_restored_offsets() {
+        let mut c = DigiController::new(Mode::Ft8, cfg(), 12_000.0);
+        c.tune_audio_hz(200.0);
+        assert_eq!(c.audio_hz(), 620.0);
+        c.call_cq();
+        assert!((620.0..=2600.0).contains(&c.audio_hz()));
+        c.set_config(DigiConfig { auto_tx_freq: false, ..cfg() });
+        for (input, expected) in [(200.0,620.0), (1600.0,1600.0), (3500.0,3030.0)] {
+            c.start_qso("W9XYZ".into(), None, -10, input, false);
+            assert_eq!(c.audio_hz(), expected);
+            assert!(c.audio_hz() >= 612.5 && c.audio_hz() + 50.0 <= 3087.5);
+        }
+        let mut other = DigiController::new(Mode::Ft4, cfg(), 12_000.0);
+        other.set_audio_hz(400.0);
+        assert_eq!(other.audio_hz(), 400.0);
+    }
+
+    #[test]
     fn a_hound_is_kept_out_of_the_fox_zone() {
         use sdroxide_types::{DxpedMode, FOX_ZONE_MAX_HZ};
         let mut c = DigiController::new(
@@ -1656,10 +1689,10 @@ mod tests {
         c.tune_audio_hz(700.0);
         assert_eq!(c.audio_hz(), 700.0);
 
-        // Outside Hound mode the whole passband is the operator's.
+        // Normal FT8 can go below the Fox boundary inside the TX window.
         let mut c = DigiController::new(Mode::Ft8, cfg(), 12_000.0);
         c.set_audio_hz(600.0);
-        assert_eq!(c.audio_hz(), 600.0);
+        assert_eq!(c.audio_hz(), FT8_TX_LOW);
     }
 
     #[test]

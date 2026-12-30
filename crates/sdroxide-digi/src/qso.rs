@@ -148,6 +148,7 @@ fn fox_role(mode: Mode, cfg: &DigiConfig) -> bool {
 
 #[derive(Debug, Clone)]
 struct Dx {
+    manual_direct_reply: bool,
     call: String,
     grid: Option<String>,
     rpt_sent: Option<i16>, // report we sent them (their SNR at us)
@@ -190,7 +191,7 @@ pub struct QsoMachine {
     /// [`log_qso`](Self::log_qso), which would otherwise log the contact twice.
     logged: bool,
     pub(crate) queued_run: bool,
-    scan_queue: bool,
+    cq_reply_slot: Option<i64>,
     /// A message the operator queued by hand. It takes the next transmit slot
     /// whatever the sequencer had planned, then the exchange carries on from
     /// where it was.
@@ -250,7 +251,7 @@ impl QsoMachine {
             resend: false,
             logged: false,
             queued_run: false,
-            scan_queue: false,
+            cq_reply_slot: None,
             manual: None,
             manual_signoff: None,
             worked_calls: std::collections::HashSet::new(),
@@ -301,9 +302,8 @@ impl QsoMachine {
             return;
         }
         self.queue.retain(|q| !q.call.eq_ignore_ascii_case(&entry.call));
-        // A CQ heard while another contact is ahead of us will be stale
-        // by the time we get the turn. Require a fresh decode then.
-        if self.mode == Mode::Ft8 && (!self.is_free() || !self.queue.is_empty()) {
+        // A manual + is a watch. Only a new incoming call or CQ activates it.
+        if self.mode == Mode::Ft8 && self.dxped() == DxpedMode::Normal {
             entry.wait_for_cq = true;
         }
         self.queue.push_back(entry);
@@ -404,7 +404,7 @@ impl QsoMachine {
         self.final_msg = None;
         self.resend = false;
         self.queued_run = false;
-        self.scan_queue = false;
+        self.cq_reply_slot = None;
         self.logged = false;
         self.manual = None;
         self.manual_signoff = None;
@@ -470,7 +470,7 @@ impl QsoMachine {
         self.final_msg = None;
         self.resend = false;
         self.queued_run = false;
-        self.scan_queue = false;
+        self.cq_reply_slot = None;
         self.logged = false;
         self.manual = None;
         self.manual_signoff = None;
@@ -496,6 +496,7 @@ impl QsoMachine {
             _ => None,
         };
         self.dx = Some(Dx {
+            manual_direct_reply: false,
             call: from,
             grid,
             rpt_sent: Some(snr),
@@ -512,6 +513,21 @@ impl QsoMachine {
             self.deadline_utc = now_utc + WAIT_CQ_S;
         } else {
             self.step = heard.as_ref().and_then(reply_step).unwrap_or(QsoStep::TxGrid);
+        }
+    }
+
+    // Only the operator's Reply action can override busy-station holding.
+    // A newer decode may address somebody else while our report is still due.
+    pub(crate) fn honor_direct_reply(&mut self) {
+        if self.mode != Mode::Ft8 || self.dxped() != DxpedMode::Normal { return; }
+        let Some(dx) = self.dx.as_mut() else { return };
+        // start_qso already selected the correct report for a recent caller.
+        // A plain manual Reply opens with our grid even if the DX is busy.
+        dx.manual_direct_reply = true;
+        if self.step == QsoStep::WaitCq {
+            self.step = self.called_us.get(&dx.call.to_ascii_uppercase())
+                .filter(|(seen, _)| dx.started_utc - *seen <= RECENT_CALL_S)
+                .and_then(|(_, payload)| reply_step(payload)).unwrap_or(QsoStep::TxGrid);
         }
     }
 
@@ -550,7 +566,7 @@ impl QsoMachine {
     }
 
     pub(crate) fn waiting_in_queue(&self) -> bool {
-        self.mode == Mode::Ft8 && self.queued_run && self.step == QsoStep::WaitCq
+        self.mode == Mode::Ft8 && (self.queued_run || self.cq_reply_slot.is_some()) && self.step == QsoStep::WaitCq
             && self.manual.is_none() && !self.watchdog && self.dxped() == DxpedMode::Normal
     }
 
@@ -575,41 +591,68 @@ impl QsoMachine {
         true
     }
 
-    // Four FT8 slots give the head priority. Once scanning, a fresh CQ
-    // anywhere in the queue wins, with queue order breaking batch ties.
-    pub(crate) fn choose_waiter(&mut self, batch: &[Decode], now: i64) -> bool {
-        if !self.waiting_in_queue() || self.queue.is_empty() { return false; }
-        let Some(dx) = self.dx.as_ref() else {return false};
-        let due = now >= self.deadline_utc - WAIT_CQ_S + 60;
-        if !self.scan_queue && !due { return false; }
-        if batch.iter().any(|d| d.from.as_deref()==Some(dx.call.as_str()) &&
-            (d.is_cq || d.to.as_deref()==Some(self.my_call()))) { return false; }
-        let pick=self.queue.iter().enumerate().find_map(|(i,e)| {
-            batch.iter().find(|d|d.is_cq && d.from.as_deref()==Some(e.call.as_str())).map(|d|(i,d))
+    // dx holds the first watch outside the deque. Put it back before the
+    // other watches, behind any direct callers who are ready for a reply.
+    fn restore_watch(&mut self) {
+        let Some(dx) = &self.dx else { return };
+        let i = self.queue.iter().position(|e| e.wait_for_cq).unwrap_or(self.queue.len());
+        self.queue.insert(i, QueuedCall {
+            call: dx.call.clone(), grid: dx.grid.clone(),
+            snr_db: dx.rpt_sent.unwrap_or_default(), audio_hz: self.audio_hz,
+            wait_for_cq: true,
         });
-        if pick.is_none() && !due {return false;}
-        let old=QueuedCall{call:dx.call.clone(),grid:dx.grid.clone(),
-            snr_db:dx.rpt_sent.unwrap_or_default(),audio_hz:self.audio_hz,wait_for_cq:true};
-        let mut next=self.queue.remove(pick.map_or(0,|(i,_)|i)).unwrap();
-        self.queue.push_back(old);
-        if let Some((_,d))=pick {
-            next.grid=d.grid.clone().or(next.grid);
-            next.snr_db=d.snr_db;
-        }
-        self.start_qso(next.call,next.grid,next.snr_db,true,now);
-        self.queued_run=true;
-        self.scan_queue=true;
-        if pick.is_none() {
-            self.transcript.push(TranscriptLine::note("Listening for CQ from any queued station".to_string()));
-        }
-        true
     }
 
+    // Check every fresh batch immediately. No timers or rotation. Ties
+    // between CQs in this batch are resolved in the operator's + order.
+    pub(crate) fn choose_waiter(&mut self, batch: &[Decode], now: i64) -> bool {
+        let waiting = self.waiting_in_queue();
+        let trying = self.queued_run && self.mode == Mode::Ft8 && self.dxped() == DxpedMode::Normal
+            && self.step == QsoStep::TxGrid && self.manual.is_none() && !self.watchdog;
+        if !waiting && !trying { return false; }
+        let me = self.my_call();
+        if me.is_empty() { return false; }
+        if trying && batch.iter().any(|d| d.from.as_deref() == self.dx_call()
+            && d.to.as_deref() == Some(me)) { return false; }
+        let first = batch.iter().find(|d| is_call_to_us(d, me) && !d.free_text && !d.is_cq
+            && d.from.as_deref() != Some(me));
+        if let Some(d) = first {
+            let call = d.from.clone().unwrap();
+            if self.dx_call() == Some(call.as_str()) { return false; }
+            self.restore_watch();
+            self.start_qso(call, d.grid.clone(), d.snr_db, true, now);
+            self.queued_run = true;
+            return true;
+        }
+        if !waiting { return false; }
+        if let Some(i) = self.queue.iter().position(|q| !q.wait_for_cq &&
+            self.called_us.get(&q.call).is_some_and(|(t,_)| now - t <= RECENT_CALL_S))
+        {
+            let next = self.queue.remove(i).unwrap();
+            self.restore_watch();
+            self.start_qso(next.call, next.grid, next.snr_db, false, now);
+            self.queued_run = true;
+            return true;
+        }
+        let Some(dx) = self.dx.as_ref() else { return false };
+        if batch.iter().any(|d| d.from.as_deref() == Some(dx.call.as_str())
+            && (d.is_cq || d.to.as_deref() == Some(me))) { return false; }
+        let Some((i, d)) = self.queue.iter().enumerate().find_map(|(i, q)| {
+            batch.iter().find(|d| d.is_cq && d.from.as_deref() == Some(q.call.as_str()))
+                .map(|d| (i, d))
+        }) else { return false };
+        let next = self.queue.remove(i).unwrap();
+        self.restore_watch();
+        // on_rx will consume this same CQ before any transmission is planned.
+        self.start_qso(next.call, d.grid.clone().or(next.grid), d.snr_db, true, now);
+        self.queued_run = true;
+        true
+    }
     /// Graceful stop: no new bursts planned, revert to idle.
     pub fn stop(&mut self) {
         self.queue.clear();
         self.queued_run = false;
-        self.scan_queue = false;
+        self.cq_reply_slot = None;
         self.resend = false;
         self.step = QsoStep::Idle;
         self.manual = None;
@@ -620,7 +663,7 @@ impl QsoMachine {
     pub fn abort(&mut self) {
         self.queue.clear();
         self.queued_run = false;
-        self.scan_queue = false;
+        self.cq_reply_slot = None;
         self.resend = false;
         self.step = QsoStep::Idle;
         self.dx = None;
@@ -731,12 +774,46 @@ impl QsoMachine {
                 .iter()
                 .any(|d| d.from.as_deref() == Some(dx) && d.to.as_deref() == Some(my_call.as_str()))
         });
-        // A CQ can be answered by several stations in one slot. Choose between
-        // them once, up front, rather than taking whichever the decoder
-        // happened to report first.
+        // FT8 streams several batches for the same RX slot. Keep decode order
+        // across those batches, including callers heard during the run.
+        let fifo = self.mode == Mode::Ft8 && self.dxped() == DxpedMode::Normal
+            && !self.watchdog && self.manual.is_none();
         let answerer = (self.step == QsoStep::CallingCq && self.dx.is_none())
-            .then(|| self.pick_answerer(decodes, &my_call))
-            .flatten();
+            .then(|| {
+                if fifo {
+                    decodes.iter().find(|d| is_call_to_us(d, &my_call)).and_then(|d| d.from.clone())
+                } else {
+                    self.pick_answerer(decodes, &my_call)
+                }
+            }).flatten();
+        if fifo && answerer.is_some() {
+            self.cq_reply_slot = Some(now_utc);
+        }
+        // Collect later callers throughout an armed run. Keep first-heard order
+        // among callers and refresh their reports without moving them backwards.
+        if fifo && (self.queued_run || self.cq_reply_slot.is_some())
+            && self.step != QsoStep::Idle
+            && let Some(active) = answerer.as_ref().or(dx_call.as_ref())
+        {
+            self.queue.retain(|q| !q.call.eq_ignore_ascii_case(active));
+            for d in decodes.iter().filter(|d| !d.free_text && !d.is_cq && is_call_to_us(d, &my_call)) {
+                let Some(call) = d.from.as_deref() else { continue };
+                if call.eq_ignore_ascii_case(active) || call.eq_ignore_ascii_case(&my_call) { continue; }
+                let existing = self.queue.iter().position(|q| q.call.eq_ignore_ascii_case(call));
+                let old = existing.and_then(|i| self.queue.remove(i));
+                let pos = if old.as_ref().is_some_and(|q| !q.wait_for_cq) {
+                    existing.unwrap()
+                } else {
+                    self.queue.iter().position(|q| q.wait_for_cq).unwrap_or(self.queue.len())
+                };
+                self.queue.insert(pos, QueuedCall {
+                    call: call.to_ascii_uppercase(),
+                    grid: d.grid.clone().or_else(|| old.and_then(|q| q.grid)),
+                    snr_db: d.snr_db, audio_hz: d.audio_hz, wait_for_cq: false,
+                });
+                changed = true;
+            }
+        }
         if let Some(pick) = &answerer {
             let others: Vec<&str> = decodes
                 .iter()
@@ -841,7 +918,8 @@ impl QsoMachine {
             // A Hound is exempt: a Fox is *always* working somebody, and a Hound
             // that stood down each time would never be answered at all. So is an
             // operator who switched the hold off and keeps calling regardless.
-            if let Some(other) = other.filter(|_| !hound && self.cfg.hold_when_dx_busy)
+            if let Some(other) = other.filter(|_| !hound && self.cfg.hold_when_dx_busy
+                && !self.dx.as_ref().is_some_and(|dx| dx.manual_direct_reply))
                 && matches!(self.step, QsoStep::TxGrid | QsoStep::TxReport | QsoStep::TxRReport)
             {
                 self.note_working(from, other);
@@ -880,6 +958,7 @@ impl QsoMachine {
                     _ => d.grid.clone(),
                 };
                 self.dx = Some(Dx {
+            manual_direct_reply: false,
                     call: from.to_string(),
                     grid,
                     rpt_sent: Some(d.snr_db),
@@ -1313,6 +1392,7 @@ impl QsoMachine {
             return;
         }
         self.tx_since_progress += 1;
+        if let Some(dx) = self.dx.as_mut() { dx.manual_direct_reply = false; }
         // The serial belongs to this contact from the first exchange that goes
         // out on the air. See [`Self::serial_for_this_qso`].
         if self.contest() == ContestMode::EuVhf
@@ -1681,8 +1761,74 @@ mod tests {
     }
 
     #[test]
-    fn the_strongest_of_several_answers_is_worked_first() {
+    fn busy_target_does_not_block_a_live_caller() {
         let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        q.call_cq();
+        q.on_rx(&[answer("W9XYZ", -10)], 100);
+        q.on_rx(&[answer("K1ABC", -7), decode("K2BBB W9XYZ -09")], 115);
+        assert!(q.waiting_in_queue());
+        assert!(q.choose_waiter(&[], 116));
+        assert_eq!(q.dx_call(), Some("K1ABC"));
+        assert_eq!(q.step(), QsoStep::TxReport);
+        assert_eq!(q.queue[0].call, "W9XYZ");
+    }
+
+    #[test]
+    fn live_callers_jump_passive_watches_and_preserve_the_queue() {
+        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        q.start_qso("K4DDD".into(), None, -10, true, 100);
+        q.queued_run = true;
+        q.queue_add(queued("K5EEE"));
+        q.queue_add(queued("K6FFF"));
+        let batch = [decode("CQ K4DDD FM18"), answer("W9XYZ", -9), answer("K6FFF", -8)];
+        assert!(q.choose_waiter(&batch, 115));
+        q.on_rx(&batch, 115);
+        assert_eq!(q.dx_call(), Some("W9XYZ"));
+        assert_eq!(q.step(), QsoStep::TxReport);
+        q.on_rx(&[answer("K6FFF", -4),answer("K1ABC", -7)], 145);
+        assert_eq!(q.dx_call(), Some("W9XYZ"));
+        assert_eq!(q.queue.iter().map(|e| e.call.as_str()).collect::<Vec<_>>(),
+            ["K6FFF","K1ABC","K4DDD","K5EEE"]);
+        assert!(!q.queue[0].wait_for_cq && !q.queue[1].wait_for_cq);
+        assert!(q.queue[2].wait_for_cq && q.queue[3].wait_for_cq);
+    }
+
+    #[test]
+    fn ft8_six_cq_replies_and_late_caller_run_in_decode_order() {
+        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        q.call_cq();
+        let calls = ["W9XYZ", "K1ABC", "G4XYZ", "DL1ABC", "K2BBB", "K3CCC", "K4DDD"];
+        q.on_rx(&[answer(calls[0], -18), answer(calls[1], -3), answer(calls[2], -8)], 100);
+        q.on_rx(&[answer(calls[1], -2), decode("AB1CD K9AAA 73"),
+            answer(calls[3], -6), answer(calls[4], -11), answer(calls[5], -4)], 100);
+        assert_eq!(q.queue.len(), 5);
+        q.on_rx(&[answer("K4DDD", -4)], 130);
+        for (i, call) in calls.iter().enumerate() {
+            let now = 130 + 45 * i as i64;
+            assert_eq!(q.dx_call(), Some(*call));
+            assert_eq!(q.step(), QsoStep::TxReport);
+            assert!(q.take_next_queued().is_none());
+            q.on_rx(&[decode(&format!("AB1CD {call} R-12"))], now);
+            q.note_tx_sent(now + 15);
+            assert!(q.take_completed().is_some());
+            if i + 1 < calls.len() {
+                let e = q.take_next_queued().unwrap();
+                assert!(!e.wait_for_cq);
+                q.start_qso(e.call, e.grid, e.snr_db, e.wait_for_cq, now + 16);
+                q.queued_run = true;
+            }
+        }
+        assert!(q.take_next_queued().is_none());
+        q.call_cq();
+        q.on_rx(&[answer("K4DDD", -5), answer("K5EEE", -3)], 500);
+        q.abort();
+        q.on_rx(&[answer("K6FFF", -2)], 500);
+        assert!(q.take_next_queued().is_none());
+    }
+
+    #[test]
+    fn the_strongest_of_several_answers_is_worked_first() {
+        let mut q = QsoMachine::new(Mode::Ft4, cfg());
         q.call_cq();
         q.on_rx(&[answer("W9XYZ", -18), answer("K1ABC", -4), answer("G4XYZ", -21)], 100);
         assert_eq!(q.dx_call(), Some("K1ABC"));
@@ -1697,7 +1843,7 @@ mod tests {
     fn a_station_worked_this_session_waits_its_turn() {
         // Run a full QSO with W9XYZ, then have them answer the next CQ
         // alongside a weaker station we haven't worked.
-        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        let mut q = QsoMachine::new(Mode::Ft4, cfg());
         q.call_cq();
         q.on_rx(&[answer("W9XYZ", -2)], 100);
         q.on_rx(&[decode("AB1CD W9XYZ R-12")], 115);
@@ -1711,7 +1857,7 @@ mod tests {
 
     #[test]
     fn a_new_entity_wins_between_comparable_signals() {
-        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        let mut q = QsoMachine::new(Mode::Ft4, cfg());
         // Work a US station first, so "United States" is no longer new.
         q.call_cq();
         q.on_rx(&[answer("K1ABC", -2)], 100);
@@ -1764,6 +1910,30 @@ mod tests {
         assert_eq!(q.step(), QsoStep::TxGrid);
         assert!(q.wants_tx());
         assert_eq!(q.plan_tx().as_deref(), Some("W9XYZ AB1CD FN42"));
+    }
+
+    #[test]
+    fn direct_reply_overrides_busy_only_for_that_manual_contact() {
+        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        q.on_rx(&[decode("AB1CD W9XYZ -19")], 100);
+        q.on_rx(&[decode("K1ABC W9XYZ -13")], 130);
+        for wait in [true, false] {
+            q.start_qso("W9XYZ".into(), None, -10, wait, 145);
+            q.honor_direct_reply();
+            q.on_rx(&[decode("K1ABC W9XYZ -13")], 160);
+            assert_eq!(q.plan_tx().as_deref(), Some("W9XYZ AB1CD R-10"));
+        }
+        q.start_qso("W9XYZ".into(), None, -10, true, 175);
+        q.queued_run = true;
+        assert_eq!(q.step(), QsoStep::WaitCq);
+        assert!(!q.wants_tx());
+        q.start_qso("K2BBB".into(), None, -10, true, 190);
+        q.honor_direct_reply();
+        q.on_rx(&[decode("K1ABC K2BBB -13")], 195);
+        assert_eq!(q.step(), QsoStep::TxGrid);
+        q.start_qso("W9XYZ".into(), None, -10, true, 101 + RECENT_CALL_S);
+        q.honor_direct_reply();
+        assert_eq!(q.step(), QsoStep::TxGrid);
     }
 
     #[test]
@@ -2502,38 +2672,61 @@ mod tests {
     }
 
     #[test]
-    fn rotating_queue_waits_four_slots_then_follows_a_fresh_cq() {
-        let mut q=QsoMachine::new(Mode::Ft8,cfg());
-        q.start_qso("K4DDD".into(),None,-10,true,100);
-        q.queued_run=true;
-        q.queue_add(queued("K5EEE"));
-        q.queue_add(queued("K6FFF"));
-        let cq=decode("CQ K6FFF FM18");
-        assert!(!q.choose_waiter(&[cq.clone()],159));
-        assert!(q.choose_waiter(&[],160));
-        assert_eq!(q.dx_call(),Some("K5EEE"));
-        assert_eq!(q.queue.back().unwrap().call,"K4DDD");
+    fn plus_waits_but_a_new_direct_call_preempts_a_queue_attempt() {
+        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        q.on_rx(&[answer("W9XYZ", -9)], 100);
+        q.queue_add(queued("W9XYZ"));
+        let e = q.take_next_queued().unwrap();
+        assert!(e.wait_for_cq);
+        q.start_qso(e.call, e.grid, e.snr_db, e.wait_for_cq, 105);
+        q.queued_run = true;
         assert!(!q.wants_tx());
-        assert!(!q.choose_waiter(&[decode("W9XYZ K6FFF -10")],170));
-        assert!(q.choose_waiter(&[cq.clone()],175));
-        q.on_rx(&[cq],175);
-        assert_eq!(q.dx_call(),Some("K6FFF"));
-        assert_eq!(q.step(),QsoStep::TxGrid);
-        assert!(!q.choose_waiter(&[decode("CQ K4DDD FM18")],255));
-        q.skip_current();
-        assert!(!q.wants_tx());
-        assert_eq!(q.take_next_queued().unwrap().call,"K4DDD");
-        assert!(q.take_next_queued().unwrap().wait_for_cq);
+        q.on_rx(&[decode("CQ W9XYZ EM48")], 115);
+        assert_eq!(q.step(), QsoStep::TxGrid);
+        let direct = [answer("K1ABC", -8)];
+        assert!(q.choose_waiter(&direct, 145));
+        q.on_rx(&direct, 145);
+        assert_eq!(q.dx_call(), Some("K1ABC"));
+        assert_eq!(q.step(), QsoStep::TxReport);
+        assert_eq!(q.queue[0].call, "W9XYZ");
+        assert!(q.queue[0].wait_for_cq);
     }
 
     #[test]
-    fn rotation_wraps_and_clear_cancels_waiter() {
-        let mut q=QsoMachine::new(Mode::Ft8,cfg());
-        q.start_qso("K4DDD".into(),None,-10,true,100);
-        q.queued_run=true;
+    fn first_ready_cq_wins_immediately_then_returns_to_plus_order() {
+        let mut q = QsoMachine::new(Mode::Ft8, DigiConfig { max_tx_repeats: 4, ..cfg() });
+        q.start_qso("K4DDD".into(), None, -10, true, 100);
+        q.queued_run = true;
+        for call in ["K5EEE", "K6FFF", "K7AAA"] { q.queue_add(queued(call)); }
+        assert!(!q.choose_waiter(&[decode("W9XYZ K5EEE -10")], 101));
+        let batch = [decode("CQ K7AAA FM18"), decode("CQ K6FFF FM18")];
+        assert!(q.choose_waiter(&batch, 115));
+        q.on_rx(&batch, 115);
+        assert_eq!(q.dx_call(), Some("K6FFF"));
+        assert_eq!(q.step(), QsoStep::TxGrid);
+        assert!(!q.choose_waiter(&[decode("CQ K4DDD FM18")], 117));
+        for t in [130, 160, 190, 220] {
+            assert!(q.wants_tx());
+            q.note_tx_sent(t);
+        }
+        assert!(!q.wants_tx());
+        assert_eq!(q.take_next_queued().unwrap().call, "K4DDD");
+        assert_eq!(q.queue[0].call, "K5EEE");
+        assert_eq!(q.queue[1].call, "K7AAA");
+        assert!(q.queue.iter().all(|q| q.wait_for_cq));
+    }
+
+    #[test]
+    fn silence_never_reorders_watches_and_clear_disarms() {
+        let mut q = QsoMachine::new(Mode::Ft8, cfg());
+        q.start_qso("K4DDD".into(), None, -10, true, 100);
+        q.queued_run = true;
         q.queue_add(queued("K5EEE"));
-        for t in [160,220,280,340] {assert!(q.choose_waiter(&[],t));assert!(!q.wants_tx());}
-        assert_eq!(q.dx_call(),Some("K4DDD"));
+        for t in [160, 220, 280, 340] {
+            assert!(!q.choose_waiter(&[], t));
+            assert!(!q.wants_tx());
+        }
+        assert_eq!(q.dx_call(), Some("K4DDD"));
         q.queue_remove("");
         q.on_rx(&[decode("CQ K4DDD FM18")],355);
         assert!(!q.wants_tx());
