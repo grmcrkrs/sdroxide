@@ -77,7 +77,7 @@ impl SdroxideApp {
                     ui.label(
                         RichText::new(format!("{n} rx")).size(10.0).color(crate::theme::gray(120)),
                     );
-                    // The SWL's export (issue #433): the decode list as received
+                    if self.state.rx[0].mode != Mode::Ft8 {
                     // reports. The ADIF/TXT buttons elsewhere save the logbook,
                     // which is contacts — a listener has none, so they sat dead
                     // on this panel. These write what is actually on screen.
@@ -102,6 +102,7 @@ impl SdroxideApp {
                             self.state.rx[0].mode,
                         );
                         crate::download::save("sdroxide-decodes.csv", csv.as_bytes());
+                    }
                     }
                 });
             });
@@ -349,7 +350,10 @@ impl SdroxideApp {
             let x = |hz:f32| track.left()+track.width()*(hz-200.0)/3300.0;
             let bar = |lo,hi| egui::Rect::from_min_max(egui::pos2(x(lo),r.top()+2.0),egui::pos2(x(hi),r.top()+17.0));
             p.rect_filled(bar(200.,3500.),2.,crate::theme::ROW_BG());
-            p.rect_filled(bar(400.,2600.),1.,Color32::from_rgb(12,59,70));
+            let normal = s.config.dxped_mode == sdroxide_types::DxpedMode::Normal;
+            if normal {
+                p.rect_filled(bar(620.,3080.),1.,Color32::from_rgb(12,59,70));
+            }
             let now = now_unix();
             let dial = self.state.rx_freq_hz();
             for (d,hz) in self.digi_decodes.iter().zip(&self.digi_decode_dials) {
@@ -358,8 +362,8 @@ impl SdroxideApp {
                     p.rect_filled(bar(d.audio_hz,(d.audio_hz+50.).min(3500.)),0.,if same {crate::theme::PINK()} else {crate::theme::gray(100)});
                 }
             }
-            for hz in [200.,400.,1500.,2600.,3500.] {
-                if r.width()<500. && hz==400. {continue;}
+            for hz in [200.,620.,1500.,3030.,3500.] {
+                if (!normal || r.width()<330.) && (hz==620. || hz==3030.) {continue;}
                 let col = if hz==1500. {crate::theme::CYAN()} else {crate::theme::gray(175)};
                 p.text(egui::pos2(x(hz),r.top()+20.),egui::Align2::CENTER_TOP,format!("{hz:.0}"),egui::FontId::monospace(10.),col);
             }
@@ -368,9 +372,10 @@ impl SdroxideApp {
             if let Some(pos) = resp.hover_pos().or_else(||resp.interact_pointer_pos()) {
                 let hz = (200.+3300.*((pos.x-track.left())/track.width()).clamp(0.,1.))/10.;
                 let hz = hz.round()*10.;
+                let hz = if normal { hz.clamp(620.,3030.) } else { hz };
                 let locked = s.config.hold_tx_freq || s.transmitting || self.state.tx.ptt;
                 if resp.clicked() && !locked { cmds.push(Command::SetDigiAudioFreq(hz)); }
-                resp.on_hover_text(format!("{hz:.0} Hz · {}\nYellow: TX · Cyan: 1500 Hz · Teal: auto range 400–2600 Hz\nRecent decodes: pink in your TX period, grey opposite. Empty space may still be occupied.",
+                resp.on_hover_text(format!("{hz:.0} Hz · {}\nYellow: TX · Cyan: 1500 Hz · Teal: normal FT8 TX offsets 620–3030 Hz · auto 620–2600 Hz\nRecent decodes: pink in your TX period, grey opposite. Empty space may still be occupied.",
                     if locked {"Locked during TX or Hold TX"} else {"Click to move · Hold TX to pin"}));
             }
         }
@@ -451,7 +456,7 @@ impl SdroxideApp {
                             let queued = queued_calls.contains(call);
                             if tx_gated(ui,tx_ok,|ui| crate::chrome::chip(ui,queued,RichText::new(if queued {"QUEUED"} else {"+ QUEUE"}))).clicked() {
                                 if queued { cmds.push(Command::DigiQueueRemove(call.clone())); }
-                                else { cmds.push(Command::DigiQueueAdd {from:call.clone(),grid:d.grid.clone(),snr:d.snr_db,audio_hz:d.audio_hz,wait_for_cq:false}); }
+                                else { cmds.push(Command::DigiQueueAdd {from:call.clone(),grid:d.grid.clone(),snr:d.snr_db,audio_hz:d.audio_hz,wait_for_cq:true}); }
                             }
                         }));
                     }
@@ -1031,16 +1036,13 @@ impl SdroxideApp {
                     }
                     if reply {
                         if let Some(from) = &d.from {
-                            // If they're neither calling CQ nor calling us, hold until
-                            // they call CQ rather than barging into their exchange.
-                            // Any CQ counts here, including a "CQ DX" we're local to:
-                            // the operator asked to call them, and they are free now.
+                            // FT8 Reply requests the next eligible transmit slot.
                             cmds.push(Command::DigiStartQso {
                                 from: from.clone(),
                                 grid: d.grid.clone(),
                                 snr: d.snr_db,
                                 audio_hz: d.audio_hz,
-                                wait_for_cq: !d.is_cq && !to_me,
+                                wait_for_cq: self.state.rx[0].mode != Mode::Ft8 && !d.is_cq && !to_me,
                             });
                         }
                         // Starting a QSO promotes the station to the active DX
@@ -1064,9 +1066,7 @@ impl SdroxideApp {
                                     grid: d.grid.clone(),
                                     snr: d.snr_db,
                                     audio_hz: d.audio_hz,
-                                    // Same judgement the reply button makes: a
-                                    // station mid-exchange is not free yet.
-                                    wait_for_cq: !d.is_cq && !to_me,
+                                    wait_for_cq: self.state.rx[0].mode == Mode::Ft8 || (!d.is_cq && !to_me),
                                 });
                             }
                         }
@@ -1324,7 +1324,42 @@ impl SdroxideApp {
         let compact = tier.compact();
         let phone = tier == crate::layout::Tier::Phone;
 
-        // Header: QSO left, session log + downloads centered, SETUP right.
+        if !compact && self.state.rx[0].mode == Mode::Ft8 {
+            let width = ui.available_width();
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                if width >= 420.0 {
+                    ui.label(RichText::new("QSO").size(10.0).strong().color(crate::theme::CYAN_DIM()));
+                }
+                if width >= 355.0 { self.digi_freq_chip(ui, cmds); }
+                self.ft_stats.show(ui);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if !self.hunt_dock || ui.ctx().content_rect().width() < 780.0 {
+                        let (r, resp) = ui.allocate_exact_size(egui::vec2(25.0, 25.0), egui::Sense::click());
+                        let c = r.center();
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, 3.0, crate::theme::CYAN().gamma_multiply(0.16));
+                        }
+                        ui.painter().add(egui::Shape::line(vec![
+                            c + egui::vec2(3.0, -6.0), c - egui::vec2(3.0, 0.0),
+                            c + egui::vec2(3.0, 6.0),
+                        ], egui::Stroke::new(2.0, crate::theme::CYAN())));
+                        if resp.on_hover_text("Show spots").clicked() {
+                            if ui.ctx().content_rect().width() >= 780.0 { self.hunt_dock = true; }
+                            else { self.show_spots = true; }
+                        }
+                    }
+                    if crate::chrome::chip(ui, self.show_digi_settings, tr!("decodes-setup")).clicked() {
+                        self.show_digi_settings = !self.show_digi_settings;
+                    }
+                    if ui.available_width() >= 108.0 {
+                        let session = self.session_qsos;
+                        ui.label(RichText::new(tr!("decodes-session-qso", session = session))
+                            .size(11.0).color(crate::theme::gray(150)));
+                    }
+                });
+            });
+        } else {
         // The count is this run's; the export buttons still save the whole
         // logbook, which is what their hover text says.
         //
@@ -1418,6 +1453,7 @@ impl SdroxideApp {
 
         ui.add_space(5.0);
         if status.as_ref().is_some_and(|s|s.mode==Mode::Ft8){self.ft_stats.show(ui);}
+        }
         if let Some(msg)=status.as_ref().filter(|s|s.mode==Mode::Ft8).and_then(|s|s.tx_refused.as_ref()){
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(crate::theme::ALERT(),msg);
@@ -1711,8 +1747,8 @@ impl SdroxideApp {
                         .color(crate::theme::CYAN_DIM()),
                 );
                 if status.as_ref().is_some_and(|s|s.mode==Mode::Ft8 && s.step==sdroxide_types::QsoStep::WaitCq) {
-                    ui.label(RichText::new("4 slots · 60 s").size(10.0))
-                        .on_hover_text("Queued calls rotate every minute. After the first minute any fresh queued CQ can take the turn.");
+                    ui.label(RichText::new("Watching all CQs").size(10.0))
+                        .on_hover_text("Direct callers first. The first queued station calling CQ in each fresh batch goes next. Silent stations keep their place.");
                 }
                 for (i, q) in call_queue.iter().enumerate() {
                     // The one going next is the one worth reading first.

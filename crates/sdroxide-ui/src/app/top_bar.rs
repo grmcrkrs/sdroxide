@@ -742,6 +742,52 @@ impl SdroxideApp {
         // The desktop plans its own rows; only the compact strips still lean
         // on a wrapping layout.
         if !tier.compact() {
+            if self.state.rx[0].mode == Mode::Ft8 {
+                let tx = self.tx_chrome_ok();
+                let chips = self.menu_chips(tx);
+                let split = chips.len().div_ceil(2);
+                let (upper, lower) = chips.split_at(split);
+                let gap = ui.spacing().item_spacing.x;
+                let width = |row: &[MenuChip]| row.iter().map(|c|
+                    crate::chrome::chip_width(ui, c.label(), None) + gap).sum::<f32>();
+                let top = width(upper) + if tx {
+                    crate::chrome::chip_width(ui, PTT_LABEL, Some(PTT_TEXT)) + gap
+                } else { 0.0 };
+                let bottom = width(lower) + crate::chrome::chip_width(ui, "LOG", None)
+                    + gap + crate::chrome::chip_width(ui, "SETTINGS", None);
+                let controls = top.max(bottom) + 6.0;
+                let avail = ui.available_width();
+                let fit = ReadoutFit::measure(ui, self.readout_digits());
+                let freq = self.freq_box_plan(ui, &fit, avail, controls + 2.0 * gap + 190.0, tier);
+                let meter = avail - freq.box_w - controls - 2.0 * gap;
+                if meter < 150.0 {
+                    self.short_strip(ui, cmds);
+                    return;
+                }
+                ui.horizontal(|ui| {
+                    self.freq_module_at(ui, cmds, &freq);
+                    self.smeter_box(ui, meter, crate::chrome::MODULE_TALL_H, false);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(controls, crate::chrome::MODULE_TALL_H),
+                        egui::Layout::top_down(egui::Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.horizontal(|ui| {
+                                if tx { self.held_ptt(ui, cmds, 0.0); }
+                                self.menu_chip_row(ui, cmds, tier, upper, ChipFit::Hug);
+                            });
+                            ui.horizontal(|ui| {
+                                self.menu_chip_row(ui, cmds, tier, lower, ChipFit::Hug);
+                                if crate::chrome::chip(ui, self.show_logbook, "LOG").clicked() {
+                                    self.show_logbook = !self.show_logbook;
+                                }
+                                if crate::chrome::chip(ui, self.show_settings, "SETTINGS").clicked() {
+                                    self.show_settings = !self.show_settings;
+                                }
+                            });
+                        });
+                });
+                return;
+            }
             self.desktop_strip(ui, cmds);
             return;
         }
@@ -1712,15 +1758,17 @@ impl SdroxideApp {
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
                     ui.add_space(((full_h - readout_h) / 2.0).max(0.0));
-                    edit = freq_display::show(
-                        ui,
-                        crate::layout::salted_id(ui.ctx(), "main-freq"),
-                        shown,
-                        self.input.cfg.wheel,
-                        size,
-                        ink,
-                        self.readout_digits(),
-                    );
+                    let id = crate::layout::salted_id(ui.ctx(), "main-freq");
+                    if self.state.rx[0].mode == Mode::Ft8 {
+                        // A single wheel detent on the MHz digit can leave the FT8 band.
+                        edit.hz = freq_display::show_typed(
+                            ui, id, shown, size, ink, self.readout_digits(),
+                        );
+                    } else {
+                        edit = freq_display::show(
+                            ui, id, shown, self.input.cfg.wheel, size, ink, self.readout_digits(),
+                        );
+                    }
                 },
             );
             // When the VFO sits exactly on a stored memory, say which one.

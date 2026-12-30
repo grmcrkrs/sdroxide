@@ -10,7 +10,7 @@ use crate::i18n::tr;
 // Local system output only. Never block the UI or mix alerts into TCI.
 fn hunter_alert(sound: &'static str) {
     #[cfg(target_os = "windows")]
-    if std::env::var("SDROXIDE_HUNTER_ALERTS").as_deref() == Ok("1") {
+    if !matches!(sound, "Glass" | "Ping") && std::env::var("SDROXIDE_HUNTER_ALERTS").as_deref() == Ok("1") {
         #[link(name = "user32")]
         unsafe extern "system" { fn MessageBeep(kind: u32) -> i32; }
         let kind = match sound { "Sosumi" => 0x10, "Basso" => 0x30, "Glass" => 0x40, _ => 0x20 };
@@ -719,7 +719,7 @@ impl eframe::App for SdroxideApp {
         let fits_spots = ui.available_width() >= 760.0;
         if self.hunt_dock && fits_spots {
             self.hunt_panel(ui, &mut cmds);
-        } else {
+                } else if self.state.rx[0].mode != Mode::Ft8 || crate::layout::tier(ui.ctx()).compact() {
             egui::Panel::top(crate::layout::salted_id(ui.ctx(), "hunter-restore"))
                 .frame(egui::Frame::new().fill(crate::theme::BG_DEEP()).inner_margin(egui::Margin::symmetric(8, 3)))
                 .show(ui, |ui| {

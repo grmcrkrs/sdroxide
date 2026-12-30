@@ -103,8 +103,13 @@ impl Stats {
         use eframe::egui::{self,RichText};
         let today=crate::time::now_unix().div_euclid(86400);
         let day=rate(self.rows.iter().filter(|r|r.first.div_euclid(86400)==today));
-        if ui.button(RichText::new(format!("FT8 STATS    {day} today (UTC)    ›")).color(crate::theme::CYAN())).clicked(){self.open=true}
-        if self.error{ui.label("FT8 stats storage unavailable");}
+        let label = if ui.available_width() >= 415.0 { format!("FT8 STATS   {day}   ›") }
+            else { "FT8 STATS  ›".to_string() };
+        let hint = if self.error { "FT8 stats storage unavailable".to_string() }
+            else { format!("Today (UTC) · {day} · Open station statistics") };
+        if ui.button(RichText::new(label).size(12.0).color(crate::theme::CYAN()))
+            .on_hover_text(hint).clicked() { self.open = true; }
+
         if !self.open{return}
         let mut export=false;
         egui::Window::new("FT8 · Station statistics").open(&mut self.open).resizable(true).vscroll(true).show(ui.ctx(),|ui|{
