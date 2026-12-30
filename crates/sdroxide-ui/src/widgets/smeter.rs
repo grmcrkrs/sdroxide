@@ -1516,8 +1516,11 @@ fn bar_ticks(p: &Painter, bar: Rect, bounds: Rect, scale: &Scale, k: f32, num_to
         );
         if let Some(label) = &t.label {
             let g = p.layout_no_wrap(label.clone(), FontId::monospace(9.0 * k), LABEL()[hot]);
-            let x = (x - g.size().x * 0.5)
-                .clamp(bounds.left() + 1.0, bounds.right() - g.size().x - 1.0);
+            // A collapsed or resizing panel can be narrower than a label.
+            let lo = bounds.left() + 1.0;
+            let hi = bounds.right() - g.size().x - 1.0;
+            if !lo.is_finite() || !hi.is_finite() || hi < lo { continue; }
+            let x = (x - g.size().x * 0.5).clamp(lo, hi);
             p.galley(pos2(x, num_top), g, LABEL()[hot]);
         }
     }
@@ -1972,6 +1975,19 @@ fn show_trace(
 #[cfg(test)]
 mod tests {
     use super::SmeterStyle;
+
+    #[test]
+    fn bar_labels_fit_or_are_skipped_during_layout() {
+        use eframe::egui::{Context, Rect, pos2, vec2};
+        let ctx = Context::default();
+        let _ = ctx.run_ui(Default::default(), |ui| {
+            let scale = super::s_scale();
+            for width in [0.0, 1.0, 4.0, 10.0, 230.0, 508.0] {
+                let rect = Rect::from_min_size(pos2(1225.5, 0.0), vec2(width, 55.0));
+                super::bar_ticks(ui.painter(), rect, rect, &scale, 1.0, 30.0);
+            }
+        });
+    }
 
     /// Proves: the S/N chip names the mean and, after it, the marker's value;
     /// without a marker value only the mean.

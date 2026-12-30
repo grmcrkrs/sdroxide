@@ -2096,38 +2096,42 @@ impl SdroxideApp {
         let mut trace = self.smeter_trace();
         let snr = self.smeter_snr();
         crate::chrome::module_bare_flush_h(ui, w, h, |ui| {
-            if !compact && self.radio_cfg.as_ref().is_some_and(|cfg|
-                cfg.backend == sdroxide_types::Backend::Cat && cfg.cat.family == sdroxide_types::CatFamily::Xiegu
-                && cfg.cat.icom_radio_id == 0x70) {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                self.hunter_meter.draw(ui, self.state.rx[0].mode == Mode::Ft8);
-            }
-            let hover = tr!(
-                "topbar-smeter-hover",
-                reading = smeter::hover_text(self.meters.as_ref()),
-                faces =
-                    if compact { tr!("topbar-bar-trace") } else { tr!("topbar-needle-bar-trace") }
-            );
-            let resp = smeter::show(
-                ui,
-                self.meters.as_ref(),
-                shown,
-                smeter::TraceOpts::of(&self.ui_settings),
-                snr.as_ref(),
-                self.smeter_power_full_scale_w(),
-            )
-            .on_hover_text(smeter_hover(hover, shown));
-            if resp.clicked() {
-                let with = snr.is_some();
-                picked = Some(if compact {
-                    style.next_compact_with(with)
-                } else {
-                    style.next_with(with)
-                });
-            }
-            if shown == sdroxide_types::SmeterStyle::Trace {
-                smeter_trace_menu(&resp, &mut trace);
-            }
+            // module_bare_flush_h supplies a horizontal row. Stack both full-width
+            // readings in a column so the telemetry strip cannot consume the dial.
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                if !compact && self.radio_cfg.as_ref().is_some_and(|cfg|
+                    cfg.backend == sdroxide_types::Backend::Cat && cfg.cat.family == sdroxide_types::CatFamily::Xiegu
+                    && cfg.cat.icom_radio_id == 0x70) {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    self.hunter_meter.draw(ui, self.state.rx[0].mode == Mode::Ft8);
+                }
+                let hover = tr!(
+                    "topbar-smeter-hover",
+                    reading = smeter::hover_text(self.meters.as_ref()),
+                    faces =
+                        if compact { tr!("topbar-bar-trace") } else { tr!("topbar-needle-bar-trace") }
+                );
+                let resp = smeter::show(
+                    ui,
+                    self.meters.as_ref(),
+                    shown,
+                    smeter::TraceOpts::of(&self.ui_settings),
+                    snr.as_ref(),
+                    self.smeter_power_full_scale_w(),
+                )
+                .on_hover_text(smeter_hover(hover, shown));
+                if resp.clicked() {
+                    let with = snr.is_some();
+                    picked = Some(if compact {
+                        style.next_compact_with(with)
+                    } else {
+                        style.next_with(with)
+                    });
+                }
+                if shown == sdroxide_types::SmeterStyle::Trace {
+                    smeter_trace_menu(&resp, &mut trace);
+                }
+            });
         });
         if let Some(style) = picked {
             self.set_smeter_style(style);
